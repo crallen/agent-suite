@@ -1,7 +1,7 @@
 # agent-suite
 
 Software engineering agents, skills, and commands, shared across Claude Code,
-OpenCode, and Codex.
+OpenCode, Codex, and Antigravity.
 
 Extracted from the `dotfiles` repo — it was `claude/.claude/` and the agent-suite
 half of `opencode/.config/opencode/`, with its history intact.
@@ -21,15 +21,15 @@ eval runner described below. [AGENTS.md](AGENTS.md) covers how to work on the re
 `skills/<name>/` is the single source of truth for every shared skill, and each
 platform's copy is a **symlink** to it — so there is nothing to sync and drift is
 impossible. Every skill carries a `name:` matching its directory, which is what lets
-one file serve all three harnesses: OpenCode's loader requires the key, Claude Code
-treats it as a display name, and Codex falls back to the directory name.
+one file serve all four harnesses: OpenCode's loader requires the key, Claude Code
+treats it as a display name, and Codex and Antigravity fall back to the directory name.
 
 Editing `skills/<name>/SKILL.md` changes it everywhere at once.
 
 `scripts/validate-config.py` is the broader check — reference integrity (agent → skill,
-command → agent, skill → reference file), index accuracy across the three index documents, frontmatter validity, and shared-skill link integrity. It runs
+command → agent, skill → reference file), index accuracy across the four index documents, frontmatter validity, and shared-skill link integrity. It runs
 in CI via `.github/workflows/validate.yml`. Run it after any change to an agent, skill,
-command, or any of the three index documents:
+command, or any of the four index documents:
 
 ```sh
 scripts/validate-config.py        # list every check and what it covered; exit 1 on any problem
