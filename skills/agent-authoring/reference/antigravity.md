@@ -45,6 +45,17 @@ tool names), `mainAgent`, `subagent`, `model` (`inherit`, `flash`, or `pro`),
 `commandExecutionPolicy` (`off`, `auto`, `eager`, or `sandbox`), `mcpServers`, `skills`,
 and `plugins`.
 
+## Hooks
+
+Global hooks live at `~/.gemini/config/hooks.json` (in this repo,
+`platforms/antigravity/hooks.json` with its handler script under
+`platforms/antigravity/hooks/`). Antigravity runs hook commands with the directory
+containing `hooks.json` as the working directory and passes a camelCase JSON payload on
+stdin (`toolCall.name`, `toolCall.args`, `cwd`). `PostToolUse` expects `{}` and cannot
+feed feedback back to the model, so guards run on `PreToolUse` and write empty stdout
+to let normal permission handling proceed or `{"decision": "deny", "reason": "..."}` to
+block (returning `{}` without a `decision` key is treated as a denial).
+
 ## Index
 
 `platforms/antigravity/AGENTS.md` omits a Skills table because Antigravity injects the

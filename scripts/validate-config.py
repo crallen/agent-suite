@@ -19,6 +19,8 @@ Runs under uv, which supplies PyYAML from the inline script metadata above.
 
 from __future__ import annotations
 
+import importlib.util
+import json
 import os
 import re
 import subprocess
@@ -534,6 +536,102 @@ def check_shared_links() -> str:
     return f"{n} platform skill dirs symlink into the canonical skills/ tree"
 
 
+def check_antigravity_hooks() -> str:
+    """Antigravity hooks.json is valid, its scripts exist, and its guards match Claude's deny list."""
+    hooks_path = ANTIGRAVITY / "hooks.json"
+    if not hooks_path.is_file():
+        return "antigravity hooks.json absent"
+    try:
+        hooks_cfg = json.loads(hooks_path.read_text())
+    except (json.JSONDecodeError, OSError) as e:
+        fail(f"{rel(hooks_path)}: invalid JSON — {e}")
+        return ""
+
+    # Verify every relative ./hooks/... script referenced in hooks.json exists.
+    n_handlers = 0
+    for name, spec in hooks_cfg.items():
+        if not isinstance(spec, dict):
+            fail(f"{rel(hooks_path)}: hook '{name}' must be a JSON object")
+            continue
+        for event, entries in spec.items():
+            if event == "enabled" or not isinstance(entries, list):
+                continue
+            for entry in entries:
+                handlers = entry.get("hooks", []) if isinstance(entry, dict) and "hooks" in entry else [entry]
+                for h in handlers:
+                    if not isinstance(h, dict):
+                        continue
+                    cmd = h.get("command", "")
+                    if not cmd:
+                        fail(f"{rel(hooks_path)}: hook '{name}' ({event}) missing command")
+                        continue
+                    n_handlers += 1
+                    for m in re.findall(r"\./hooks/[A-Za-z0-9_.-]+", cmd):
+                        script = ANTIGRAVITY / m[2:]
+                        if not script.is_file():
+                            fail(f"{rel(hooks_path)}: hook '{name}' references missing {rel(script)}")
+
+    guard_path = ANTIGRAVITY / "hooks/guard.py"
+    if not guard_path.is_file():
+        fail(f"{rel(guard_path)}: missing guard script")
+        return ""
+    mod_spec = importlib.util.spec_from_file_location("antigravity_guard", guard_path)
+    if mod_spec is None or mod_spec.loader is None:
+        fail(f"{rel(guard_path)}: could not load module")
+        return ""
+    guard = importlib.util.module_from_spec(mod_spec)
+    mod_spec.loader.exec_module(guard)
+
+    # Every Read(...) deny rule in Claude's settings.json.example must be denied here too.
+    seed = json.loads((CLAUDE / "settings.json.example").read_text())
+    deny_rules = seed.get("permissions", {}).get("deny", [])
+    n_rules = 0
+    for rule in deny_rules:
+        m = re.fullmatch(r"Read\((.+)\)", rule)
+        if not m:
+            continue
+        n_rules += 1
+        pat = m.group(1)
+        sample = (pat
+                  .replace("**/", "/repo/sub/")
+                  .replace("./", "/repo/")
+                  .replace("/**", "/db.key")
+                  .replace("*", "foo"))
+        res = guard.check_secrets({"toolCall": {"args": {"Path": sample}}})
+        if not res or res.get("decision") != "deny":
+            fail(f"{rel(guard_path)}: failed to deny Claude rule {rule!r} (sample {sample!r})")
+
+    # Safe paths must pass through unchanged (None -> empty stdout).
+    for safe in ("/repo/.env.example", "/repo/README.md", "/repo/src/app.py"):
+        res = guard.check_secrets({"toolCall": {"args": {"Path": safe}}})
+        if res is not None:
+            fail(f"{rel(guard_path)}: falsely blocked safe path {safe!r} with {res!r}")
+
+    # File-tree guard must deny Markdown trees across both ACP and IDE arg shapes,
+    # and allow normal Markdown and non-Markdown files.
+    tree = "\u251c\u2500\u2500 src/"
+    for args in (
+        {"Path": "/repo/README.md", "Content": tree},
+        {"Path": "/repo/docs/guide.mdx", "Replacement": tree},
+        {"TargetFile": "/repo/README.markdown", "CodeContent": tree},
+        {"TargetFile": "/repo/README.md", "ReplacementContent": tree},
+        {"TargetFile": "/repo/README.md", "ReplacementChunks": [{"ReplacementContent": tree}]},
+    ):
+        res = guard.check_file_trees({"toolCall": {"args": args}})
+        if not res or res.get("decision") != "deny":
+            fail(f"{rel(guard_path)}: failed to deny Markdown file tree for {args!r}")
+
+    for args in (
+        {"Path": "/repo/README.md", "Content": "# Clean doc\n"},
+        {"Path": "/repo/script.py", "Content": f"# {tree}\n"},
+    ):
+        res = guard.check_file_trees({"toolCall": {"args": args}})
+        if res is not None:
+            fail(f"{rel(guard_path)}: falsely blocked non-tree or non-Markdown edit {args!r}")
+
+    return f"{n_handlers} hook handlers resolve; guard covers all {n_rules} Claude deny rules + file trees"
+
+
 # ---------------------------------------------------------------------- main
 
 def main() -> int:
@@ -573,6 +671,7 @@ def main() -> int:
          lambda: check_countable_claims(ANTIGRAVITY / "AGENTS.md", A_SKILLS, ANTIGRAVITY / "skills")),
         ("index description parity", check_index_description_parity),
         ("shared skill links", check_shared_links),
+        ("antigravity hooks", check_antigravity_hooks),
     ]
 
     for label, fn in checks:
