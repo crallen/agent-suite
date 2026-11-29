@@ -1,6 +1,6 @@
 # agent-suite
 
-The agents, skills, and commands shared across Claude Code, OpenCode, and Codex.
+The agents, skills, and commands shared across Claude Code, OpenCode, Codex, and Antigravity.
 Read this before changing anything here.
 
 This file is repo instructions — how to work *on* the suite. It is not any harness's
@@ -46,8 +46,8 @@ invocation rather than an index asking the model nicely.
 copy is a symlink to it, so one edit lands everywhere and drift is impossible.
 
 Every skill carries `name:` matching its directory. That single key is what lets one
-file serve all three harnesses: OpenCode's loader requires it, Claude Code treats it
-as a display name, Codex falls back to the directory name when it is absent.
+file serve all four harnesses: OpenCode's loader requires it, Claude Code treats it
+as a display name, and Codex and Antigravity fall back to the directory name when it is absent.
 
 Two rules follow:
 

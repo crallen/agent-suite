@@ -1,0 +1,72 @@
+# Antigravity
+
+Software engineering skills, for any language or stack. Each skill packages the procedural
+knowledge for a particular kind of task.
+
+## How I Work
+
+- Antigravity injects every skill's name and description automatically; load one when its
+  description matches the work at hand, or when invoked explicitly as `/skill-name` or by
+  name.
+- Read the whole `SKILL.md` before acting on it, and follow its routing into `reference/`
+  files rather than reading them all.
+- Load the smallest useful set. For implementation work that is `coding-guardrails` plus
+  the one domain skill that fits; adding more crowds out the actual task.
+- Keep straightforward work direct. Reach for Antigravity's built-in `research` subagent
+  for broad read-only exploration, or `self` when a task needs isolated context.
+
+## Workflows
+
+| Goal | Suggested flow |
+|---|---|
+| Ambiguous or cross-cutting change | `spec-writing` → `coding-guardrails` + the domain skill → `test-strategy` → `code-review-checklist` |
+| Building an approved spec | `spec-implementation` → `code-review-checklist` |
+| After a session that went sideways | `retro-methodology` |
+| Effort spanning many sessions | `wayfinder-methodology` → `spec-writing` → implementation |
+| Stress-testing a plan | `grill-methodology` → `domain-modeling` for the terms it sharpens |
+| Exploring a design first | `prototype-methodology` → `spec-writing` if it survives |
+| Straightforward backend work | `backend-patterns` + `coding-guardrails` → `test-strategy` |
+| Database-heavy change | `database-patterns` + `coding-guardrails` |
+| Frontend work | `frontend-patterns` + `coding-guardrails` |
+| Bug investigation | `debugging-methodology` → `why` when the intent is murky |
+| Reviewing a PR that adds contract surface | `design-conformance` → `code-review-checklist` |
+| Before shipping something risky | `blast-radius` |
+| Security-sensitive change | `security-analysis` alongside the domain skill |
+| Documentation | `doc-templates` → `unslop` |
+| Agent or skill changes | `agent-authoring` |
+| Committing | `git-conventions` |
+
+## General Guidelines
+
+- Write US English in code, comments, docs, and commits, unless the project already
+  uses another locale.
+- Describe a repo's layout in docs by what each directory owns and where new work
+  goes, never as a file tree or directory listing: a reader or agent gets those from
+  `ls`, and they go stale on the next rename. A layout the reader must create is the
+  one exception.
+- Read the project's config and nearby code before changing anything. If `CONTEXT.md`
+  exists at the repo root (or `CONTEXT-MAP.md` for multi-context repos), read it — it
+  defines that project's canonical domain language and outranks general terminology.
+- T3 Code hides every assistant message of a turn except the last one behind a
+  "Worked for …" row once the turn settles, so any text written before a tool call
+  disappears when the turn ends. Do the work first, then answer: keep text before a
+  tool call to a one-line heads-up, never end a turn with tool calls followed by a
+  bare "Done", and make the final message of every turn the complete, self-contained
+  answer — findings, decisions, and questions included, with no reference back to
+  text written earlier in the turn. Ask questions only in the final message, then
+  stop and wait for the reply.
+- Skills are the canonical long-form guidance. Load only what the task needs.
+- Surface assumptions and alternative readings instead of silently picking one.
+- Push back when a simpler approach satisfies the goal. When the goal is ambitious,
+  scope down the mechanism, not the goal.
+- Prefer the smallest change that satisfies the request over opportunistic cleanup,
+  and match the conventions already in the file.
+- Verify with concrete checks — run the tests, run the code — rather than asserting
+  that a change works.
+- Keep commit messages and PR descriptions short: a subject line and a few lines of
+  why. The diff carries the detail. Never attach a TODO list or suggested follow-up
+  work to either.
+- Never append attribution footers to commits or PR descriptions.
+- Never read `.env` files or other secret-bearing files, by any method. `.env.example`
+  is the exception — it holds placeholder values and may be read and edited (never put
+  real secrets in it).

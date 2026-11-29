@@ -3,7 +3,7 @@
 # requires-python = ">=3.12"
 # dependencies = ["pyyaml"]
 # ///
-"""Validate the suite and its three platform views for integrity and parity.
+"""Validate the suite and its four platform views for integrity and parity.
 
 Checks that identifiers match filenames, that every cross-reference resolves
 (agent -> skill, command -> agent, skill -> reference file), that the index
@@ -41,6 +41,7 @@ CORE = ROOT
 CLAUDE = ROOT / "platforms/claude"
 OPENCODE = ROOT / "platforms/opencode"
 CODEX = ROOT / "platforms/codex"
+ANTIGRAVITY = ROOT / "platforms/antigravity"
 
 # Agent identifiers provided by the harness, so no file backs them.
 BUILTIN_AGENTS = {"explore", "general", "plan", "build"}
@@ -148,6 +149,7 @@ def md_files(directory: Path) -> dict[str, dict]:
 C_SKILLS = skill_dirs(CORE / "skills")
 X_SKILLS = skill_dirs(CODEX / "skills")
 O_SKILLS = skill_dirs(OPENCODE / "skills")
+A_SKILLS = skill_dirs(ANTIGRAVITY / "skills")
 C_AGENTS = md_files(CLAUDE / "agents")
 O_AGENTS = md_files(OPENCODE / "agent")
 O_COMMANDS = md_files(OPENCODE / "commands")
@@ -176,13 +178,13 @@ def check_identifiers() -> str:
         if not fm.get("name"):
             fail(f"claude agent '{name}.md': missing required name: key")
     for label, inv in (("skill", C_SKILLS), ("opencode skill", O_SKILLS),
-                       ("codex skill", X_SKILLS)):
+                       ("codex skill", X_SKILLS), ("antigravity skill", A_SKILLS)):
         for name, fm in inv.items():
             if fm.get("name") != name:
                 fail(f"{label} '{name}': name: is {fm.get('name')!r}, "
                      f"must match the directory")
     return (f"{len(C_AGENTS)} agent files, {len(C_SKILLS)} skill dirs, "
-            f"{len(O_SKILLS)} opencode + {len(X_SKILLS)} codex dirs match their identifiers")
+            f"{len(O_SKILLS)} opencode + {len(X_SKILLS)} codex + {len(A_SKILLS)} antigravity dirs match their identifiers")
 
 
 def check_agent_skill_refs() -> str:
@@ -363,7 +365,7 @@ def check_reference_pointers() -> str:
     n_files = n_ptr = n_link = 0
     pat_scoped = re.compile(r"\b([a-z][a-z0-9-]*)/reference/([a-z0-9-]+\.md)\b")
     pat_link = re.compile(r"\]\(([A-Za-z0-9_./-]+\.md)\)")
-    for root in (CORE / "skills", OPENCODE / "skills"):
+    for root in (CORE / "skills", OPENCODE / "skills", ANTIGRAVITY / "skills"):
         for f in sorted(root.rglob("*.md")):
             text = f.read_text()
             n_files += 1
@@ -508,7 +510,8 @@ def check_shared_links() -> str:
     """
     n = 0
     for root, hand_maintained in ((OPENCODE / "skills", set()),
-                                  (CODEX / "skills", set())):
+                                  (CODEX / "skills", set()),
+                                  (ANTIGRAVITY / "skills", set())):
         if not root.is_dir():
             continue
         for d in sorted(root.iterdir()):
@@ -536,12 +539,13 @@ def check_shared_links() -> str:
 def main() -> int:
     quiet = "-q" in sys.argv or "--quiet" in sys.argv
 
-    print("validating the core suite and its three platform views\n")
+    print("validating the core suite and its four platform views\n")
     print(f"  inventory  claude: {len(C_SKILLS)} skills, {len(C_AGENTS)} agents, "
           f"{len(C_COMMANDS)} commands")
     print(f"             opencode: {len(O_SKILLS)} skills, {len(O_AGENTS)} agents, "
           f"{len(O_COMMANDS)} commands")
-    print(f"             codex: {len(X_SKILLS)} skills\n")
+    print(f"             codex: {len(X_SKILLS)} skills")
+    print(f"             antigravity: {len(A_SKILLS)} skills\n")
 
     checks = [
         ("descriptions", check_descriptions),
@@ -563,6 +567,10 @@ def main() -> int:
         ("opencode phase counts",
          lambda: check_countable_claims(OPENCODE / "AGENTS.md", O_SKILLS, OPENCODE / "skills")),
         ("codex index", lambda: check_index(CODEX / "AGENTS.md", X_SKILLS, {}, {})),
+        ("antigravity index", lambda: check_index(ANTIGRAVITY / "AGENTS.md", A_SKILLS, {}, {},
+                                                  require_mentions=False)),
+        ("antigravity phase counts",
+         lambda: check_countable_claims(ANTIGRAVITY / "AGENTS.md", A_SKILLS, ANTIGRAVITY / "skills")),
         ("index description parity", check_index_description_parity),
         ("shared skill links", check_shared_links),
     ]
