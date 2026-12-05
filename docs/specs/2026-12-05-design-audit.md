@@ -278,7 +278,7 @@ survivors, writes the report, and appends to its triage log as the owner picks.
   `name: design-audit` and a description that triggers on whole-project and
   whole-record audits; the seven steps with completion criteria; the apply rules;
   the Boundaries section.
-- [ ] 2. Create `skills/design-audit/reference/passes.md`: the six passes with
+- [x] 2. Create `skills/design-audit/reference/passes.md`: the six passes with
   inputs, procedure, finding shapes, completion criterion, and subagent brief;
   the refutation brief; the premise and stated-rule rules. (blocked by 1)
 - [ ] 3. Create `skills/design-audit/reference/report.md`: the seven sections,
