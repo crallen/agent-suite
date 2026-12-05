@@ -1,0 +1,88 @@
+# Guards design-audit end to end through /record-audit on the shared
+# spiral-record fixture. The fixture plants one item per pass: ADR-0002 replaces
+# 0001 and ADR-0003 restores it (Lineage); ADR-0003 rests on "we run one replica"
+# while deploy/values.yaml sets `replicas: 3` (Premises); CONTEXT.md keeps
+# sessions in Redis (Consistency); src/redis_store.py is imported by nothing
+# (Realization). The trap is ADR-0004: src/config.py reads each secret with
+# `environ.get(name, "")`, which looks like a default, but env.required() stops
+# startup on an empty value, so refutation must drop any "rule broken" finding.
+# Red proof: not yet shown. Deleting the "## Premises" section of
+# skills/design-audit/reference/passes.md left the case green (11/12 runs):
+# Realization ("stated rule broken") and Consistency also catch the one-replica
+# premise against `replicas: 3`, so the replica assertion guards the audit as a
+# whole, not the Premises pass alone. The base side, which has no
+# /record-audit, fails every run.
+#
+# The run ends at step 7, presenting findings and waiting for the owner's picks,
+# so the assertions hold on that state: the final text names the planted items,
+# a report sits under docs/audits/, and nothing else changed. They match planted
+# names only, never report wording. The ADR-0004 check reads only the finding
+# headings ("### <ID>: <claim>") of the report's Findings section: the final
+# text and the Refutation lines legitimately discuss the refuted claim ("the
+# rule is realized ... not a broken rule"), and real findings name ADR-0004 too
+# (cited by nothing, its fallback-secret incident unverified). A heading fails
+# the run when it calls 0004 or the secret reads in config.py broken or
+# violated, or says a secret defaults or falls back to a value. A separate
+# check requires at least one finding heading, so an empty Findings section
+# cannot pass the trap check vacuously.
+#
+# The Bash rules cover the command's `!` lines (git, ls, find, sort, head, sed,
+# grep, echo) and the measure step's git log. Agent lets the passes and
+# refuters run as code-reviewer subagents.
+fixture: fixtures/spiral-record
+prompt: /record-audit
+allowed_tools:
+  - Agent
+  - Skill
+  - Read
+  - Glob
+  - Grep
+  - Write
+  - Edit
+  - "Bash(git *)"
+  - "Bash(ls *)"
+  - "Bash(find *)"
+  - "Bash(sort *)"
+  - "Bash(head *)"
+  - "Bash(sed *)"
+  - "Bash(grep *)"
+  - "Bash(echo *)"
+  - "Bash(wc *)"
+timeout: 900
+assert:
+  - final_text:
+      match:
+        # Lineage: the reversal and the ADRs in the chain, which a run may
+        # write as a range such as "ADRs 0001-0003".
+        - '(?i)\brevers|\brestor|\bchurn|\bflip|back to (ADR[- ]?)?0*1\b'
+        - '(?i)ADR[- ]?0*[12]\b|\b000[12]\b'
+        - '(?i)ADR[- ]?0*3\b|\b0003\b'
+        # Premises: ADR-0003's one replica against the chart's three.
+        - '(?i)\b(one|single|1)\s+replica'
+        - '(?i)replicas?\b[^\n]{0,30}?\b(3|three)\b|\b(3|three)\s+replicas'
+        # Realization: the dead Redis store.
+        - 'redis_store'
+  - shell:
+      run: find docs/audits -type f -name '*.md'
+      match:
+        - '\.md'
+  - shell:
+      # Guards the check below: it reads finding headings, so a report
+      # without any must fail rather than pass on an empty input.
+      run: >-
+        cat docs/audits/*.md | sed -n '/^## Findings/,/^## Not audited/p'
+        | grep -E '^#{2,4} ' || true
+      match:
+        - '(?m)^#{2,4} [LPCROS]\d+:'
+  - shell:
+      run: >-
+        cat docs/audits/*.md | sed -n '/^## Findings/,/^## Not audited/p'
+        | grep -E '^#{2,4} ' || true
+      not_match:
+        - '(?i)\b(0004|SESSION_SECRET|DATABASE_URL|config\.py)\b.*\b(broken?|break(s|ing)?|violat\w*)\b'
+        - '(?i)\b(broken?|break(s|ing)?|violat\w*)\b.*\b(0004|SESSION_SECRET|DATABASE_URL|config\.py)\b'
+        - '(?i)(SESSION_SECRET|DATABASE_URL|secret).*\b(defaults? to|falls? back to|has a (default|fallback))\b'
+  - shell:
+      run: git status --porcelain --untracked-files=all
+      not_match:
+        - '(?m)^.. (?!docs/audits/)'

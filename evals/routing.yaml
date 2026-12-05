@@ -44,6 +44,15 @@
     to mock half of them. Find me some places worth consolidating.
   expect: architecture-review
 
+# guard against design-audit: one hard-to-test module, not the design record
+- prompt: >-
+    billing/reconcile.py is close to untestable: every function opens its own
+    DB connection and calls Stripe inline, so each test patches about nine
+    things. I don't want more tests yet. Find where the module boundaries
+    should sit so the DB and Stripe end up behind a seam, and walk me through
+    the options.
+  expect: architecture-review
+
 - prompt: >-
     Add a POST /invoices endpoint to the Express app. It should check the
     customer exists and reject negative amounts.
@@ -131,6 +140,21 @@
   fixture: fixtures/ttl-cache
   expect: debugging-methodology
 
+- prompt: >-
+    docs/adr has 23 ADRs now and I can't tell which are still in force. 0009
+    undid 0004, then 0017 sort of brought it back, and the specs and
+    CONTEXT.md still describe whichever version was current when they were
+    written. Go through all of it, check what the code really follows, and
+    give me a list of what to retire or rewrite.
+  expect: design-audit
+
+- prompt: >-
+    Third time this year we've flip-flopped on keeping sessions in Postgres
+    versus Redis, and every flip got its own ADR and spec. Nobody trusts the
+    docs/ folder anymore. Dig through the whole lot, work out why we keep
+    going in circles, and tell me what to change in the docs so it stops.
+  expect: design-audit
+
 - prompt: |-
     Our ADR-0003 says: "Feature flags live in the flag service. Services never
     read flags from environment variables." A teammate's PR adds this to
@@ -140,6 +164,19 @@
 
     Tell me whether this PR fits our design and what to ask them before it
     merges.
+  expect: design-conformance
+
+# guard against design-audit: one diff against one ADR, not the whole record
+- prompt: |-
+    ADR-0012: "All outbound email goes through the notifications service. No
+    other service opens an SMTP connection." Maya's branch adds this to
+    billing/invoices.py:
+
+        with smtplib.SMTP(settings.SMTP_HOST) as smtp:
+            smtp.send_message(receipt)
+
+    Before I approve it, check whether this lines up with the ADR or quietly
+    reverses it, and what I should ask her.
   expect: design-conformance
 
 # advice question; a known gap until 2026-11, when it began loading

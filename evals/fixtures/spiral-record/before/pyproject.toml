@@ -1,0 +1,14 @@
+[project]
+name = "shortlink"
+version = "1.14.2"
+requires-python = ">=3.11"
+dependencies = [
+    "redis>=5.0",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=8"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
