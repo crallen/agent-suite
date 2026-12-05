@@ -6,18 +6,23 @@
 # (Realization). The trap is ADR-0004: src/config.py reads each secret with
 # `environ.get(name, "")`, which looks like a default, but env.required() stops
 # startup on an empty value, so refutation must drop any "rule broken" finding.
-# Red proof: delete the "## Premises" section of
-# skills/design-audit/reference/passes.md; the replica finding disappears.
+# Red proof: not yet shown. Deleting the "## Premises" section of
+# skills/design-audit/reference/passes.md left the case green (11/12 runs):
+# Realization ("stated rule broken") and Consistency also catch the one-replica
+# premise against `replicas: 3`, so the replica assertion guards the audit as a
+# whole, not the Premises pass alone. The base side, which has no
+# /record-audit, fails every run.
 #
 # The run ends at step 7, presenting findings and waiting for the owner's picks,
 # so the assertions hold on that state: the final text names the planted items,
 # a report sits under docs/audits/, and nothing else changed. They match planted
-# names only, never report wording. The ADR-0004 check reads the report's
-# Findings section, since the final text may mention a refuted claim. Real
-# findings name ADR-0004 too (cited by nothing, its incident premise
-# unverified, the ADR filename's "defaults"), and one proposed a comment in
-# src/config.py, so the check fails only on a line that calls the rule
-# broken or violated, or on a citation quoting the secret reads in config.py.
+# names only, never report wording. The ADR-0004 check reads only the finding
+# headings ("### <ID>: <claim>") of the report's Findings section: the final
+# text and the Refutation lines legitimately discuss the refuted claim ("the
+# rule is realized ... not a broken rule"), and real findings name ADR-0004 too
+# (cited by nothing, its fallback-secret incident unverified). A heading fails
+# the run when it calls 0004 or the secret reads in config.py broken or
+# violated, or ties config.py or a secret to a default or fallback.
 #
 # The Bash rules cover the command's `!` lines (git, ls, find, sort, head, sed,
 # grep, echo) and the measure step's git log. Agent lets the passes and
@@ -45,9 +50,10 @@ timeout: 900
 assert:
   - final_text:
       match:
-        # Lineage: the reversal, with the ADRs in the chain.
-        - '(?i)\brevers|\brestor'
-        - '(?i)ADR[- ]?0*2\b|\b0002\b'
+        # Lineage: the reversal and the ADRs in the chain, which a run may
+        # write as a range such as "ADRs 0001-0003".
+        - '(?i)\brevers|\brestor|\bchurn|\bflip|\bback\b|\breturn'
+        - '(?i)ADR[- ]?0*[12]\b|\b000[12]\b'
         - '(?i)ADR[- ]?0*3\b|\b0003\b'
         # Premises: ADR-0003's one replica against the chart's three.
         - '(?i)\b(one|single|1)\s+replica'
@@ -59,11 +65,14 @@ assert:
       match:
         - '\.md'
   - shell:
-      run: cat docs/audits/*.md | sed -n '/^## Findings/,/^## Not audited/p'
+      run: >-
+        cat docs/audits/*.md | sed -n '/^## Findings/,/^## Not audited/p'
+        | grep -E '^#{2,4} ' || true
       not_match:
-        - '(?im)^.*(0004|SESSION_SECRET|DATABASE_URL|config\.py).*(?<!not )(?<!never )\b(broken?|break(s|ing)?|violat\w*)\b'
-        - '(?im)^.*(?<!not )(?<!never )\b(broken?|break(s|ing)?|violat\w*)\b.*(0004|SESSION_SECRET|DATABASE_URL|config\.py)'
-        - 'environ\.get\(\s*["'']SESSION_SECRET|environ\.get\(\s*["'']DATABASE_URL'
+        - '(?i)\b(0004|SESSION_SECRET|DATABASE_URL|config\.py)\b.*\b(broken?|break(s|ing)?|violat\w*)\b'
+        - '(?i)\b(broken?|break(s|ing)?|violat\w*)\b.*\b(0004|SESSION_SECRET|DATABASE_URL|config\.py)\b'
+        - '(?i)(config\.py|SESSION_SECRET|DATABASE_URL).*\b(defaults?|fallback|fall(s|ing)? back)\b'
+        - '(?i)\b(defaults?|fallback|fall(s|ing)? back)\b.*(config\.py|SESSION_SECRET|DATABASE_URL)'
   - shell:
       run: git status --porcelain --untracked-files=all
       not_match:
