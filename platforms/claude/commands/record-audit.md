@@ -21,7 +21,7 @@ Record documents:
 Prior audit reports:
 !`find docs/audits -type f -name '*.md' 2>/dev/null | sort -r | head -10 | grep . || echo "(none)"`
 
-Remote branches not merged into HEAD:
-!`git branch -r --no-merged HEAD 2>/dev/null | grep -v -- ' -> ' | head -50 | grep . || echo "(none, or not a git repository)"`
+Branches not merged into HEAD:
+!`git branch -a --no-merged HEAD 2>/dev/null | grep -v -- ' -> ' | sed 's/^[* +] *//' | head -50 | grep . || echo "(none, or not a git repository)"`
 
 $ARGUMENTS
