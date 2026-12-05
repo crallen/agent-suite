@@ -284,7 +284,7 @@ survivors, writes the report, and appends to its triage log as the owner picks.
 - [ ] 3. Create `skills/design-audit/reference/report.md`: the seven sections,
   the finding ID scheme, the 20-finding cap, and the triage log format.
   (blocked by 1)
-- [ ] 4. Edit `skills/domain-modeling/SKILL.md` "Writing ADRs": remove the Status
+- [x] 4. Edit `skills/domain-modeling/SKILL.md` "Writing ADRs": remove the Status
   line, add the "When a decision changes" rule, add the rewrite-in-place editing
   rule.
 - [ ] 5. Edit `skills/design-conformance/SKILL.md`: replace the status sentence
