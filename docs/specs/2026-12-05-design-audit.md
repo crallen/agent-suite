@@ -278,7 +278,7 @@ survivors, writes the report, and appends to its triage log as the owner picks.
   `name: design-audit` and a description that triggers on whole-project and
   whole-record audits; the seven steps with completion criteria; the apply rules;
   the Boundaries section.
-- [ ] 2. Create `skills/design-audit/reference/passes.md`: the six passes with
+- [x] 2. Create `skills/design-audit/reference/passes.md`: the six passes with
   inputs, procedure, finding shapes, completion criterion, and subagent brief;
   the refutation brief; the premise and stated-rule rules. (blocked by 1)
 - [ ] 3. Create `skills/design-audit/reference/report.md`: the seven sections,
@@ -303,7 +303,7 @@ survivors, writes the report, and appends to its triage log as the owner picks.
 - [ ] 9. Create `platforms/opencode/commands/design-audit.md` with
   `agent: architect`, and add its command and workflow rows to
   `platforms/opencode/AGENTS.md`. (blocked by 2, 3, 8)
-- [ ] 10. Add the four routing cases to `evals/routing.yaml`. (blocked by 1)
+- [x] 10. Add the four routing cases to `evals/routing.yaml`. (blocked by 1)
 - [ ] 11. Create `evals/behavior/design-audit-planted-record/case.yaml` with
   `fixture: fixtures/spiral-record`, the assertions above, `Agent` and `Write` in
   `allowed_tools`, and the red proof in its header comment. (blocked by 6, 7)
