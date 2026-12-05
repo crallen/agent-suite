@@ -112,9 +112,12 @@ If only one or two of these apply, skip the ADR. Most decisions don't need one.
 That's it. An ADR can be a single paragraph. The value is in recording *that* a decision was made and *why* — not in filling out sections.
 
 **Optional ADR sections** (only when they add genuine value — most ADRs won't need them):
-- **Status** (`proposed | accepted | deprecated | superseded by ADR-NNNN`) — useful when decisions are revisited
 - **Considered Options** — only when the rejected alternatives are worth remembering
 - **Consequences** — only when non-obvious downstream effects need to be called out
+
+**When a decision changes**: an ADR states the current decision. When the code moves on, write a new ADR for the new decision, name the dropped approach in its Considered Options, and delete the old ADR; git keeps it. Delete an ADR that fails the three-part test above.
+
+**Editing an ADR**: rewrite the affected text in place so the ADR reads as one current decision. Never append an amendment block or an "Amended by" header.
 
 Before writing an ADR, confirm with the user. Example:
 
