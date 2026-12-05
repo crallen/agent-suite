@@ -71,6 +71,7 @@ Skills are loaded on-demand by agents via the `skill` tool. They provide detaile
 | `domain-modeling` | Active domain-model maintenance: terminology sharpening, CONTEXT.md glossary upkeep, which terms earn a type, and minimal ADRs — both gated by a three-part test |
 | `grill-methodology` | One-question-at-a-time Socratic interrogation of a plan: frontier questioning, recommendation-first questions, codebase cross-referencing, and a shared-understanding gate — pairs with `domain-modeling` |
 | `architecture-review` | Architecture deepening workflow: find shallow modules, propose depth-increasing refactors, present markdown report of candidates, then grill on the chosen one with CONTEXT.md / ADR integration |
+| `design-audit` | Audit a whole project's design record (ADRs, specs, CONTEXT.md, wayfinder maps, roadmaps) against itself and against the code, name the spiral it is in, and end in owner-picked changes to the record |
 | `prototype-methodology` | Throwaway prototype workflow — routes between a terminal app for logic/state questions and multiple UI variants for visual questions |
 | `wayfinder-methodology` | Multi-session effort mapping: chart a destination plus decision tickets in-repo, work the frontier one decision per session, hold unsharpened work as fog of war |
 | `spec-implementation` | Implement a whole spec in one run: tasks as a task graph, parallel implementer subagents across the ready frontier in their own worktrees, one integration branch reviewed against the spec |
@@ -104,6 +105,7 @@ Quick-access commands for common workflows:
 | `/ticket <spec or requirements>` | Turn a spec, requirements, or the conversation into paste-ready JIRA/Linear tickets | architect |
 | `/ship` | Commit and push in one step — same logic as `/commit`, then pushes to the remote | git-manager |
 | `/architecture` | Find deepening opportunities in the codebase, present a markdown report of candidates, then grill on the chosen one | architect |
+| `/record-audit [focus or report path]` | Audit the whole design record (ADRs, specs, CONTEXT.md, wayfinder maps) against itself and the code, then triage owner-picked changes | architect |
 | `/prototype` | Build a throwaway prototype to explore a design question — logic branch for state/data-model questions, UI branch for visual layout questions | tech-lead |
 | `/zoom-out` | Get a map of relevant modules and callers when unfamiliar with an area, using the project's domain vocabulary | — |
 | `/implement-spec [spec file]` | Implement an approved spec end to end: parallel implementers across the task graph, one integration branch, reviewed against the spec | tech-lead |
@@ -136,6 +138,7 @@ These are common starting points, not rigid rules. Pick the smallest workflow th
 | Context is filling up mid-task | `/handoff` → fresh session from the document |
 | Exploring a design before committing to it | `/prototype` → `/spec` if needed → specialist implementation command → `/commit` |
 | Improving codebase architecture or testability | `/zoom-out` (orient first) → `/architecture` → specialist implementation command → `/test` → `/commit` |
+| A project whose design record is spiraling | `/record-audit` → apply the picked changes → `/spec` or `/ticket` for code work → `/commit` |
 
 ## General Guidelines
 

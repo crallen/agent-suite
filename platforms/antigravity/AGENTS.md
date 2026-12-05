@@ -30,6 +30,7 @@ knowledge for a particular kind of task.
 | Frontend work | `frontend-patterns` + `coding-guardrails` |
 | Bug investigation | `debugging-methodology` → `why` when the intent is murky |
 | Reviewing a PR that adds contract surface | `design-conformance` → `code-review-checklist` |
+| A project whose design record is spiraling | `design-audit` |
 | Before shipping something risky | `blast-radius` |
 | Security-sensitive change | `security-analysis` alongside the domain skill |
 | Documentation | `doc-templates` → `unslop` |
