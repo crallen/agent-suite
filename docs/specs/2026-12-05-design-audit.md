@@ -300,7 +300,7 @@ survivors, writes the report, and appends to its triage log as the owner picks.
   `platforms/opencode/skills/design-audit` to `../../../skills/design-audit`. Add
   the identical skill row to each platform's `AGENTS.md`, and bring any
   `domain-modeling` row that mentions status in line. (blocked by 1, 4)
-- [ ] 9. Create `platforms/opencode/commands/design-audit.md` with
+- [x] 9. Create `platforms/opencode/commands/design-audit.md` with
   `agent: architect`, and add its command and workflow rows to
   `platforms/opencode/AGENTS.md`. (blocked by 2, 3, 8)
 - [x] 10. Add the four routing cases to `evals/routing.yaml`. (blocked by 1)
