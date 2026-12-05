@@ -46,10 +46,11 @@
 
 # guard against design-audit: one hard-to-test module, not the design record
 - prompt: >-
-    billing/reconcile.py is close to untestable. Every function opens its own
+    billing/reconcile.py is close to untestable: every function opens its own
     DB connection and calls Stripe inline, so each test patches about nine
-    things. Look at how it's put together and propose a restructure that lets
-    me test it without all the patching.
+    things. I don't want more tests yet. Find where the module boundaries
+    should sit so the DB and Stripe end up behind a seam, and walk me through
+    the options.
   expect: architecture-review
 
 - prompt: >-
