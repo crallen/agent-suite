@@ -274,7 +274,7 @@ survivors, writes the report, and appends to its triage log as the owner picks.
 
 ## Task Checklist
 
-- [ ] 1. Create `skills/design-audit/SKILL.md`: frontmatter with
+- [x] 1. Create `skills/design-audit/SKILL.md`: frontmatter with
   `name: design-audit` and a description that triggers on whole-project and
   whole-record audits; the seven steps with completion criteria; the apply rules;
   the Boundaries section.
@@ -284,10 +284,10 @@ survivors, writes the report, and appends to its triage log as the owner picks.
 - [ ] 3. Create `skills/design-audit/reference/report.md`: the seven sections,
   the finding ID scheme, the 20-finding cap, and the triage log format.
   (blocked by 1)
-- [ ] 4. Edit `skills/domain-modeling/SKILL.md` "Writing ADRs": remove the Status
+- [x] 4. Edit `skills/domain-modeling/SKILL.md` "Writing ADRs": remove the Status
   line, add the "When a decision changes" rule, add the rewrite-in-place editing
   rule.
-- [ ] 5. Edit `skills/design-conformance/SKILL.md`: replace the status sentence
+- [x] 5. Edit `skills/design-conformance/SKILL.md`: replace the status sentence
   in step 2 and change "An accepted ADR" in the verdict table to "An ADR".
   (blocked by 4)
 - [ ] 6. Create the fixture `evals/fixtures/spiral-record/before/` with the five
@@ -295,7 +295,7 @@ survivors, writes the report, and appends to its triage log as the owner picks.
 - [ ] 7. Create `platforms/claude/commands/design-audit.md` as described, and add
   its Commands row and Workflows row to `platforms/claude/CLAUDE.md`.
   (blocked by 1, 2, 3)
-- [ ] 8. Symlink `platforms/codex/skills/design-audit`,
+- [x] 8. Symlink `platforms/codex/skills/design-audit`,
   `platforms/antigravity/skills/design-audit`, and
   `platforms/opencode/skills/design-audit` to `../../../skills/design-audit`. Add
   the identical skill row to each platform's `AGENTS.md`, and bring any
