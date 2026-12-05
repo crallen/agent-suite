@@ -304,7 +304,7 @@ survivors, writes the report, and appends to its triage log as the owner picks.
   `agent: architect`, and add its command and workflow rows to
   `platforms/opencode/AGENTS.md`. (blocked by 2, 3, 8)
 - [x] 10. Add the four routing cases to `evals/routing.yaml`. (blocked by 1)
-- [ ] 11. Create `evals/behavior/design-audit-planted-record/case.yaml` with
+- [x] 11. Create `evals/behavior/design-audit-planted-record/case.yaml` with
   `fixture: fixtures/spiral-record`, the assertions above, `Agent` and `Write` in
   `allowed_tools`, and the red proof in its header comment. (blocked by 6, 7)
 - [ ] 12. Run `scripts/validate-config.py`, `uvx typos@1.52.0`, and
