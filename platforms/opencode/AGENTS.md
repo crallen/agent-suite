@@ -105,6 +105,7 @@ Quick-access commands for common workflows:
 | `/ticket <spec or requirements>` | Turn a spec, requirements, or the conversation into paste-ready JIRA/Linear tickets | architect |
 | `/ship` | Commit and push in one step — same logic as `/commit`, then pushes to the remote | git-manager |
 | `/architecture` | Find deepening opportunities in the codebase, present a markdown report of candidates, then grill on the chosen one | architect |
+| `/design-audit [focus or report path]` | Audit the whole design record (ADRs, specs, CONTEXT.md, wayfinder maps) against itself and the code, then triage owner-picked changes | architect |
 | `/prototype` | Build a throwaway prototype to explore a design question — logic branch for state/data-model questions, UI branch for visual layout questions | tech-lead |
 | `/zoom-out` | Get a map of relevant modules and callers when unfamiliar with an area, using the project's domain vocabulary | — |
 | `/implement-spec [spec file]` | Implement an approved spec end to end: parallel implementers across the task graph, one integration branch, reviewed against the spec | tech-lead |
@@ -137,6 +138,7 @@ These are common starting points, not rigid rules. Pick the smallest workflow th
 | Context is filling up mid-task | `/handoff` → fresh session from the document |
 | Exploring a design before committing to it | `/prototype` → `/spec` if needed → specialist implementation command → `/commit` |
 | Improving codebase architecture or testability | `/zoom-out` (orient first) → `/architecture` → specialist implementation command → `/test` → `/commit` |
+| A project whose design record is spiraling | `/design-audit` → apply the picked changes → `/spec` or `/ticket` for code work → `/commit` |
 
 ## General Guidelines
 
