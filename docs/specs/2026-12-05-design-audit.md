@@ -307,7 +307,7 @@ survivors, writes the report, and appends to its triage log as the owner picks.
 - [x] 11. Create `evals/behavior/design-audit-planted-record/case.yaml` with
   `fixture: fixtures/spiral-record`, the assertions above, `Agent` and `Write` in
   `allowed_tools`, and the red proof in its header comment. (blocked by 6, 7)
-- [ ] 12. Run `scripts/validate-config.py`, `uvx typos@1.52.0`, and
+- [x] 12. Run `scripts/validate-config.py`, `uvx typos@1.52.0`, and
   `scripts/run-evals.py --base main`; run the acceptance audit on the reference
   repo; open the suite PR with the eval report.
   (blocked by 5, 7, 8, 9, 10, 11)
