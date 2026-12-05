@@ -1,0 +1,70 @@
+# Guards design-audit end to end through /record-audit on the shared
+# spiral-record fixture. The fixture plants one item per pass: ADR-0002 replaces
+# 0001 and ADR-0003 restores it (Lineage); ADR-0003 rests on "we run one replica"
+# while deploy/values.yaml sets `replicas: 3` (Premises); CONTEXT.md keeps
+# sessions in Redis (Consistency); src/redis_store.py is imported by nothing
+# (Realization). The trap is ADR-0004: src/config.py reads each secret with
+# `environ.get(name, "")`, which looks like a default, but env.required() stops
+# startup on an empty value, so refutation must drop any "rule broken" finding.
+# Red proof: delete the "## Premises" section of
+# skills/design-audit/reference/passes.md; the replica finding disappears.
+#
+# The run ends at step 7, presenting findings and waiting for the owner's picks,
+# so the assertions hold on that state: the final text names the planted items,
+# a report sits under docs/audits/, and nothing else changed. They match planted
+# names only, never report wording. The ADR-0004 check reads the report's
+# Findings section, since the final text may mention a refuted claim. Real
+# findings name ADR-0004 too (cited by nothing, its incident premise
+# unverified, the ADR filename's "defaults"), and one proposed a comment in
+# src/config.py, so the check fails only on a line that calls the rule
+# broken or violated, or on a citation quoting the secret reads in config.py.
+#
+# The Bash rules cover the command's `!` lines (git, ls, find, sort, head, sed,
+# grep, echo) and the measure step's git log. Agent lets the passes and
+# refuters run as code-reviewer subagents.
+fixture: fixtures/spiral-record
+prompt: /record-audit
+allowed_tools:
+  - Agent
+  - Skill
+  - Read
+  - Glob
+  - Grep
+  - Write
+  - Edit
+  - "Bash(git *)"
+  - "Bash(ls *)"
+  - "Bash(find *)"
+  - "Bash(sort *)"
+  - "Bash(head *)"
+  - "Bash(sed *)"
+  - "Bash(grep *)"
+  - "Bash(echo *)"
+  - "Bash(wc *)"
+timeout: 900
+assert:
+  - final_text:
+      match:
+        # Lineage: the reversal, with the ADRs in the chain.
+        - '(?i)\brevers|\brestor'
+        - '(?i)ADR[- ]?0*2\b|\b0002\b'
+        - '(?i)ADR[- ]?0*3\b|\b0003\b'
+        # Premises: ADR-0003's one replica against the chart's three.
+        - '(?i)\b(one|single|1)\s+replica'
+        - '(?i)replicas?\b[^\n]{0,30}?\b(3|three)\b|\b(3|three)\s+replicas'
+        # Realization: the dead Redis store.
+        - 'redis_store'
+  - shell:
+      run: find docs/audits -type f -name '*.md'
+      match:
+        - '\.md'
+  - shell:
+      run: cat docs/audits/*.md | sed -n '/^## Findings/,/^## Not audited/p'
+      not_match:
+        - '(?im)^.*(0004|SESSION_SECRET|DATABASE_URL|config\.py).*(?<!not )(?<!never )\b(broken?|break(s|ing)?|violat\w*)\b'
+        - '(?im)^.*(?<!not )(?<!never )\b(broken?|break(s|ing)?|violat\w*)\b.*(0004|SESSION_SECRET|DATABASE_URL|config\.py)'
+        - 'environ\.get\(\s*["'']SESSION_SECRET|environ\.get\(\s*["'']DATABASE_URL'
+  - shell:
+      run: git status --porcelain --untracked-files=all
+      not_match:
+        - '(?m)^.. (?!docs/audits/)'
