@@ -39,9 +39,10 @@ Every pass returns findings in this format, and the report prints them in it.
 The prefix names the pass: `L` Lineage, `P` Premises, `C` Consistency,
 `R` Realization, `O` Ownership and scope, `S` Structure. The number is the
 finding's rank across the whole report, so the top finding is 1 whatever its
-pass: `L1`, `P2`, `C3`, `R4`, `O5`, `S6`. A pass returns its findings unnumbered,
-with Refutation empty; the refute step fills Refutation, and ranking assigns the
-ID. Once a report is saved its IDs never change, because the triage log and later
+pass: `L1`, `P2`, `C3`, `R4`, `O5`, `S6`. A pass numbers its findings provisionally
+in its own sequence, with Refutation empty, so the refuter can answer by ID; the
+refute step fills Refutation, and ranking replaces each provisional number with
+the rank. Once a report is saved its IDs never change, because the triage log and later
 audits cite them.
 
 A finding with no `path:line` or commit to quote is dropped before ranking. Some

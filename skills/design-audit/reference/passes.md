@@ -27,7 +27,7 @@ Read in full: <the measured list for this pass>
 <the pass's "Brief adds" line, filled in>
 
 Return each finding with:
-- an ID prefixed by pass: <letter>1, <letter>2, ...
+- a provisional ID prefixed by pass: <letter>1, <letter>2, ... (ranking renumbers it)
 - the finding shape, named as in the pass's table
 - the claim, in one sentence
 - the citation: path:line or commit, with the cited text quoted
