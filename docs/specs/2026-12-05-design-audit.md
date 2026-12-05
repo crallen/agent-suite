@@ -274,7 +274,7 @@ survivors, writes the report, and appends to its triage log as the owner picks.
 
 ## Task Checklist
 
-- [ ] 1. Create `skills/design-audit/SKILL.md`: frontmatter with
+- [x] 1. Create `skills/design-audit/SKILL.md`: frontmatter with
   `name: design-audit` and a description that triggers on whole-project and
   whole-record audits; the seven steps with completion criteria; the apply rules;
   the Boundaries section.
