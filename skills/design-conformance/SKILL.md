@@ -40,8 +40,9 @@ and the stated intent is quoted or recorded as absent.
 
 Read every ADR title. Read in full each ADR, spec, and design doc that touches a
 concept from step 1, and search the record for each concept's term and its
-synonyms. Note each ADR's status: a superseded or rejected ADR is history, and
-the one that replaced it is the precedent.
+synonyms. Every ADR in `docs/adr/` is in force. One that still carries a
+superseded or rejected status line is history, and its presence is a finding
+against the record.
 
 Done when every record document touching a step-1 concept has been read in full,
 or the record is confirmed absent. An absent record is a finding in its own right.
@@ -87,7 +88,7 @@ record.
 |---|---|
 | **fits** | Every check finds a cited fit, or a silence on surface that is easy to reverse. |
 | **fits with conditions** | It fits once named, specific changes land: a missing doc row, a typed shape in place of a raw string, an ADR for surface the record already leans toward. |
-| **conflicts** | An accepted ADR, ownership rule, or spec non-goal decides against the change under its evidenced intent. |
+| **conflicts** | An ADR, ownership rule, or spec non-goal decides against the change under its evidenced intent. |
 | **needs a decision** | The record is silent and the change adds hard-to-reverse contract surface, or reasonable intents lead to different verdicts. The outcome is an ADR before the merge. |
 
 When the intent is unconfirmed and the paths diverge, give the verdict for the
