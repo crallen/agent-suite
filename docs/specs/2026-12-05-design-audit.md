@@ -295,7 +295,7 @@ survivors, writes the report, and appends to its triage log as the owner picks.
 - [ ] 7. Create `platforms/claude/commands/design-audit.md` as described, and add
   its Commands row and Workflows row to `platforms/claude/CLAUDE.md`.
   (blocked by 1, 2, 3)
-- [ ] 8. Symlink `platforms/codex/skills/design-audit`,
+- [x] 8. Symlink `platforms/codex/skills/design-audit`,
   `platforms/antigravity/skills/design-audit`, and
   `platforms/opencode/skills/design-audit` to `../../../skills/design-audit`. Add
   the identical skill row to each platform's `AGENTS.md`, and bring any
