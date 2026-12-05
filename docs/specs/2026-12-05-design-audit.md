@@ -290,7 +290,7 @@ survivors, writes the report, and appends to its triage log as the owner picks.
 - [x] 5. Edit `skills/design-conformance/SKILL.md`: replace the status sentence
   in step 2 and change "An accepted ADR" in the verdict table to "An ADR".
   (blocked by 4)
-- [ ] 6. Create the fixture `evals/fixtures/spiral-record/before/` with the five
+- [x] 6. Create the fixture `evals/fixtures/spiral-record/before/` with the five
   planted items and no symlinks.
 - [ ] 7. Create `platforms/claude/commands/design-audit.md` as described, and add
   its Commands row and Workflows row to `platforms/claude/CLAUDE.md`.
