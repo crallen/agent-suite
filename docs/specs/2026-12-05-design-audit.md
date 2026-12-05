@@ -2,7 +2,7 @@
 
 ## Goal
 
-Add a `design-audit` skill and a `/design-audit` command. Together they audit a
+Add a `design-audit` skill and a `/record-audit` command (a command may not share a skill's name). Together they audit a
 whole project's design record (ADRs, specs, `CONTEXT.md`, wayfinder maps,
 roadmaps) against itself and against the code, name what kind of spiral the
 project is in, and end in owner-picked changes to the record. The suite's ADR
@@ -155,7 +155,7 @@ project's existing audit directory.
 A later audit reads prior reports and does not re-raise a rejected finding unless
 its evidence changed.
 
-### `platforms/claude/commands/design-audit.md`
+### `platforms/claude/commands/record-audit.md`
 
 Inline, with `disable-model-invocation: true` and no `context: fork`. It injects
 the record inventory (`CONTEXT.md`, `docs/adr/`, `docs/specs/`, `docs/wayfinder/`,
@@ -169,7 +169,7 @@ session writes the report and runs triage.
 Given a report path as its argument, the command skips to triage on that report
 and re-checks each picked finding's citation first.
 
-### `platforms/opencode/commands/design-audit.md`
+### `platforms/opencode/commands/record-audit.md`
 
 On the `architect` agent, which may edit files and may task `code-reviewer`. Same
 flow, in OpenCode's syntax.
@@ -227,7 +227,7 @@ survivors, writes the report, and appends to its triage log as the owner picks.
   an ADR still expects `design-conformance`, and a hard-to-test module still
   expects `architecture-review`.
 - **Behavior**, `evals/behavior/design-audit-planted-record/` on a shared fixture
-  `evals/fixtures/spiral-record/`, prompt `/design-audit`, timeout 900.
+  `evals/fixtures/spiral-record/`, prompt `/record-audit`, timeout 900.
 
   | Planted in the fixture | Pass it tests |
   |---|---|
@@ -292,7 +292,7 @@ survivors, writes the report, and appends to its triage log as the owner picks.
   (blocked by 4)
 - [x] 6. Create the fixture `evals/fixtures/spiral-record/before/` with the five
   planted items and no symlinks.
-- [ ] 7. Create `platforms/claude/commands/design-audit.md` as described, and add
+- [x] 7. Create `platforms/claude/commands/record-audit.md` as described, and add
   its Commands row and Workflows row to `platforms/claude/CLAUDE.md`.
   (blocked by 1, 2, 3)
 - [x] 8. Symlink `platforms/codex/skills/design-audit`,
@@ -300,7 +300,7 @@ survivors, writes the report, and appends to its triage log as the owner picks.
   `platforms/opencode/skills/design-audit` to `../../../skills/design-audit`. Add
   the identical skill row to each platform's `AGENTS.md`, and bring any
   `domain-modeling` row that mentions status in line. (blocked by 1, 4)
-- [x] 9. Create `platforms/opencode/commands/design-audit.md` with
+- [x] 9. Create `platforms/opencode/commands/record-audit.md` with
   `agent: architect`, and add its command and workflow rows to
   `platforms/opencode/AGENTS.md`. (blocked by 2, 3, 8)
 - [x] 10. Add the four routing cases to `evals/routing.yaml`. (blocked by 1)
