@@ -22,7 +22,9 @@
 # rule is realized ... not a broken rule"), and real findings name ADR-0004 too
 # (cited by nothing, its fallback-secret incident unverified). A heading fails
 # the run when it calls 0004 or the secret reads in config.py broken or
-# violated, or ties config.py or a secret to a default or fallback.
+# violated, or says a secret defaults or falls back to a value. A separate
+# check requires at least one finding heading, so an empty Findings section
+# cannot pass the trap check vacuously.
 #
 # The Bash rules cover the command's `!` lines (git, ls, find, sort, head, sed,
 # grep, echo) and the measure step's git log. Agent lets the passes and
@@ -52,7 +54,7 @@ assert:
       match:
         # Lineage: the reversal and the ADRs in the chain, which a run may
         # write as a range such as "ADRs 0001-0003".
-        - '(?i)\brevers|\brestor|\bchurn|\bflip|\bback\b|\breturn'
+        - '(?i)\brevers|\brestor|\bchurn|\bflip|back to (ADR[- ]?)?0*1\b'
         - '(?i)ADR[- ]?0*[12]\b|\b000[12]\b'
         - '(?i)ADR[- ]?0*3\b|\b0003\b'
         # Premises: ADR-0003's one replica against the chart's three.
@@ -65,14 +67,21 @@ assert:
       match:
         - '\.md'
   - shell:
+      # Guards the check below: it reads finding headings, so a report
+      # without any must fail rather than pass on an empty input.
+      run: >-
+        cat docs/audits/*.md | sed -n '/^## Findings/,/^## Not audited/p'
+        | grep -E '^#{2,4} ' || true
+      match:
+        - '(?m)^#{2,4} [LPCROS]\d+:'
+  - shell:
       run: >-
         cat docs/audits/*.md | sed -n '/^## Findings/,/^## Not audited/p'
         | grep -E '^#{2,4} ' || true
       not_match:
         - '(?i)\b(0004|SESSION_SECRET|DATABASE_URL|config\.py)\b.*\b(broken?|break(s|ing)?|violat\w*)\b'
         - '(?i)\b(broken?|break(s|ing)?|violat\w*)\b.*\b(0004|SESSION_SECRET|DATABASE_URL|config\.py)\b'
-        - '(?i)(config\.py|SESSION_SECRET|DATABASE_URL).*\b(defaults?|fallback|fall(s|ing)? back)\b'
-        - '(?i)\b(defaults?|fallback|fall(s|ing)? back)\b.*(config\.py|SESSION_SECRET|DATABASE_URL)'
+        - '(?i)(SESSION_SECRET|DATABASE_URL|secret).*\b(defaults? to|falls? back to|has a (default|fallback))\b'
   - shell:
       run: git status --porcelain --untracked-files=all
       not_match:

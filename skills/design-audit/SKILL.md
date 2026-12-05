@@ -59,18 +59,20 @@ a finding that fails, and one with no `path:line` or commit to cite.
 
 Done when every surviving finding records what the refutation tried.
 
-### 5. Diagnose
+### 5. Rank and diagnose
 
-Write one paragraph naming the dominant spiral (decision churn, record decay,
-drift from the record, or scope) and its root cause, citing finding IDs.
+Rank the surviving findings by consequence, keep at most 20, and count the
+overflow per pass; ranking assigns the final IDs. Then write one paragraph naming
+the dominant spiral (decision churn, record decay, drift from the record, or
+scope) and its root cause, citing those IDs.
 
-Done when the paragraph names one spiral and every claim in it cites a finding.
+Done when the findings carry final IDs, and the paragraph names one spiral with
+every claim citing a finding.
 
 ### 6. Give verdicts
 
 Each decision gets keep, revisit, or collapse. Each spec and derived doc gets keep,
-freeze, or cut. Rank the findings and keep at most 20; count the overflow per pass.
-Verdicts are proposals. Write the report in the format of
+freeze, or cut. Verdicts are proposals. Write the report in the format of
 `design-audit/reference/report.md`.
 
 Done when every ADR, spec, and derived doc in the inventory has a verdict and the
@@ -106,7 +108,9 @@ Done when every picked finding is applied, deferred, or rejected in the triage l
 | No record exists | Report that as the first finding, run only Structure and the code-to-record half of Realization, and point to `domain-modeling` |
 | Not a git repository | Skip the measure step and the branch inventory; list both under Not audited |
 | Record too large to read whole | Measured churn picks what is read in full; list the rest as unread |
-| A pass fails or returns uncited findings | List it under Not audited |
+| A pass fails | List it under Not audited |
+| A pass returns uncited findings | Drop them and count them under Not audited; keep the cited ones |
+| The harness has no subagents | Run the passes, then each refutation, in sequence in the same session |
 | Unmerged branches unreachable | Audit the checked-out tree and name the branches skipped |
 | A resumed report cites text that has moved | Mark the finding stale in the triage log and leave it unapplied |
 

@@ -10,7 +10,7 @@ Pick the mode from the argument:
 - **A path to an existing audit report**: skip to step 7 on that report. Re-read each picked finding's citation before applying it, and mark it stale in the triage log when the quoted text has moved.
 - **Anything else**: a focus that narrows the passes to that area, or the whole project when empty.
 
-Gather the inventory and measured facts yourself (steps 1 and 2), then run each of the six passes as a parallel `@code-reviewer` task. Give each the pass brief from `~/.config/opencode/skills/design-audit/reference/passes.md`, telling it to load the `design-audit` skill and read that file by path. For step 4, send each pass's findings to one fresh `@code-reviewer` task with the refutation brief; that is twelve tasks at most per run. A pass that fails or returns uncited findings goes under Not audited.
+Gather the inventory and measured facts yourself (steps 1 and 2), then run each of the six passes as a parallel `@code-reviewer` task. Give each the pass brief from `~/.config/opencode/skills/design-audit/reference/passes.md`, with `<skills dir>` replaced by `~/.config/opencode/skills` in it and in the refutation brief. For step 4, send each pass's findings to one fresh `@code-reviewer` task with the refutation brief; that is twelve tasks at most per run. A pass that fails goes under Not audited.
 
 Write the report yourself in the format of `reference/report.md`, under `docs/audits/` or the project's existing audit directory. Running this command is the request to save it, so do not ask first. Then present the diagnosis and ranked findings and stop for the owner's picks: change nothing else in the record before a pick, and commit only when asked.
 
@@ -20,8 +20,8 @@ Record documents:
 Prior audits:
 !`find docs/audits -maxdepth 1 -name '*.md' 2>/dev/null | sort | grep . || echo "(none)"`
 
-Branches:
-!`git for-each-ref --sort=-committerdate --format='%(refname:lstrip=2) %(committerdate:short)' refs/heads refs/remotes 2>/dev/null | head -30 | grep . || echo "(none, or not a git repository)"`
+Branches not merged into HEAD:
+!`git branch -a --no-merged HEAD 2>/dev/null | grep -v -- ' -> ' | sed 's/^[* +] *//' | head -50 | grep . || echo "(none, or not a git repository)"`
 
 Current commit:
 !`git log -1 --format='%H %cs' 2>/dev/null || echo "(no commits, or not a git repository)"`

@@ -42,7 +42,8 @@ finding's rank across the whole report, so the top finding is 1 whatever its
 pass: `L1`, `P2`, `C3`, `R4`, `O5`, `S6`. A pass numbers its findings provisionally
 in its own sequence, with Refutation empty, so the refuter can answer by ID; the
 refute step fills Refutation, and ranking replaces each provisional number with
-the rank. Once a report is saved its IDs never change, because the triage log and later
+the rank. Ranking comes before the Diagnosis and the table rows are written,
+so every ID they cite is final. Once a report is saved its IDs never change, because the triage log and later
 audits cite them.
 
 A finding with no `path:line` or commit to quote is dropped before ranking. Some
@@ -53,8 +54,9 @@ findings carry more in Proposed change, from the skill's apply rules:
 - **Confirmed drift** proposes one automated check and says how to show it fails
   on a violation.
 
-Rank by consequence: the findings the diagnosis rests on come first. Keep the top
-20 and count the rest under Not audited, per pass, by prefix.
+Rank by consequence: a finding that explains why decisions or documents keep
+going wrong outranks one that describes a single symptom. Keep the top 20 and
+count the rest under Not audited, per pass, by prefix.
 
 ## Triage log
 

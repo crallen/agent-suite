@@ -2,7 +2,8 @@
 
 The procedure for each of the six passes in `design-audit/SKILL.md` step 3, the
 brief a pass subagent receives, and the refutation brief for step 4. Each pass is
-its own section; a pass reads only its own section and the shared brief.
+its own section; a pass reads only its own section, the shared brief, and the
+files the brief names.
 
 Every finding a pass returns uses the finding format in
 `design-audit/reference/report.md`. A finding without a `path:line` or commit to
@@ -12,11 +13,14 @@ cite is not a finding; leave it out rather than return it uncited.
 
 The main session sends each pass subagent the same brief with the pass's fields
 filled in. Point at material that already lives in the repo; paste only what the
-main session produced in steps 1 and 2.
+main session produced in steps 1 and 2. Replace `<skills dir>`, in this brief and
+the refutation brief, with the absolute path where the harness installs skills;
+the command that runs the audit names it.
 
 ```text
-Read design-audit/SKILL.md, then the "<Pass>" section of
-design-audit/reference/passes.md, and run that pass. Change no file.
+Read <skills dir>/design-audit/SKILL.md, then the "<Pass>" section of
+<skills dir>/design-audit/reference/passes.md, and run that pass. Change no
+file, and do not read or write any persistent memory in this run.
 
 Repository: <path>, commit <sha>. Focus: <area, or "whole project">.
 
@@ -32,7 +36,8 @@ Return each finding with:
 - the claim, in one sentence
 - the citation: path:line or commit, with the cited text quoted
 - the proposed change to the record or the code
-Use the finding format in design-audit/reference/report.md. Then list what
+Use the finding format in <skills dir>/design-audit/reference/report.md, not
+any review format of your own. Then list what
 you could not read and why. If there are no findings, say so and list what
 you read.
 ```
@@ -244,7 +249,8 @@ One refuter per pass, fresh, sees only the claims and citations, never the pass'
 reasoning. Strip every other field before sending.
 
 ```text
-Read the "Refutation" section of design-audit/reference/passes.md. Change no file.
+Read the "Refutation" section of <skills dir>/design-audit/reference/passes.md.
+Change no file, and do not read or write any persistent memory in this run.
 
 Repository: <path>, commit <sha>.
 
@@ -270,10 +276,13 @@ For each claim:
    - an importer, caller, or dynamic load the claim missed;
    - a reading of the quoted text that does not say what the claim says.
 3. A premise reported as falsified whose citation does not show the contrary fact
-   gets the verdict **unverified**, not refuted; the main session keeps it with
-   that status.
+   gets the verdict **unverified**, not refuted. The verdict applies to premises
+   only.
 
 The main session drops a finding that is refuted or whose citation is broken, and
-records what the refuter tried on each finding that stands.
+records what the refuter tried on each finding that stands. A premise judged
+unverified is kept, its claim rewritten in the "Premise unverified when decided"
+shape so the report never calls it falsified. An unverified verdict on any other
+finding counts as refuted.
 
 **Done when** every finding has a verdict and a note of what was tried.
