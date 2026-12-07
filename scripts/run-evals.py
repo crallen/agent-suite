@@ -75,6 +75,7 @@ BUILTIN_PLUGINS = (
     "cc-plugin-agents-md@builtin",
     "cc-plugin-telemetry@builtin",
     "cc-plugin-privacy@builtin",
+    "cc-plugin-verbs@builtin",
 )
 
 # The tool that spawns a subagent: `Task` in the init event's tool list,
