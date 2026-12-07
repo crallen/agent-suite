@@ -14,7 +14,7 @@ Start by listing the maps in `docs/wayfinder/` and reading the repository state 
 
 ## When a map earns its keep
 
-A map costs a file and a session spent charting, so chart one only when the effort will not fit in one session and the shape is fogged. Wayfinder tickets are decisions, never build slices; `ticket-writing` splits a settled spec into those.
+A map costs a file and a session spent charting, so chart one only when the effort will not fit in one session and the shape is fogged. Wayfinder tickets are decisions, never build slices; the `ticket` skill splits a settled spec into those.
 
 If charting surfaces no fog — the way is already clear, the whole journey fits one session — say so and stop. An unfogged effort wants `spec`, not a map.
 
