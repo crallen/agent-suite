@@ -20,24 +20,26 @@ index document, skill directories symlinked back to `skills/`, and anything the
 harness needs in a shape the canonical tree does not provide.
 
 Skills are the only canonical tree. Claude Code has no skill directory of its own
-because it consumes that tree whole; its index, agents, and commands are the
+because it consumes that tree whole; its index and agents are the
 platform-specific part. Agent rosters are per-platform because nothing has ever
 been shared between them — each harness has its own frontmatter schema, and the
 two rosters have diverged in both size and membership.
 
 An agent must earn its slot by a capability, not by a topic. If a definition only
-carries a persona and preloads a skill, it is a skill and a command, not an agent
+carries a persona and preloads a skill, it is a workflow skill, not an agent
 — an agent is worth its always-loaded description only when it expresses something
 instructions cannot: tool restrictions the harness enforces, an MCP server,
 persistent memory, or a model pin. Claude Code's roster holds to this; it is the
 only harness here with a roster.
 
-Commands are not skills. A command is a single `.md` file under
-`platforms/<harness>/commands/`, invoked only by the user as `/name`, and it is
-platform-specific by nature — it names that harness's agents and uses its
-invocation syntax. Claude Code's set carries `disable-model-invocation: true`, which
-is the whole point of keeping them as commands: the harness enforces explicit-only
-invocation rather than an index asking the model nicely.
+Skills are the only invocable unit ([ADR 0003](docs/adr/0003-skills-are-the-only-invocable-unit.md)).
+A **workflow skill** is one the user invokes by name, `/name` or `$name`, to run a
+task: it carries `disable-model-invocation: true` for Claude Code and an
+`agents/openai.yaml` setting `policy.allow_implicit_invocation: false` for Codex,
+so the harness enforces explicit-only invocation rather than an index asking the
+model nicely. A **method skill** is one the model loads when its description
+matches. A workflow that only wrapped one method skill is that skill, under the
+workflow's name.
 
 ## Editing skills
 
@@ -53,8 +55,9 @@ Two rules follow:
 - **Never edit a platform's copy.** It is a symlink; you are editing the canonical
   file without realizing which one you changed.
 - **Keep shared content harness-neutral.** No tool names, invocation syntax, or
-  machinery specific to one harness. Anything that cannot be said neutrally belongs
-  in a platform's index, not in a skill.
+  machinery specific to one harness in a skill's body. Frontmatter may carry keys
+  one harness reads and the others ignore, such as Claude's `context:` and
+  `agent:`. Anything that cannot be said neutrally belongs in a platform's index.
 
 Harness-specific schemas live in `agent-authoring/reference/<harness>.md`, so
 even that skill is shared; its core stays neutral.

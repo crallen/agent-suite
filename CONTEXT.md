@@ -18,6 +18,16 @@ The prompt `spec-implementation` gives each implementer subagent: spec path, tas
 number, and the skills to load. The path most implementation-skill loads arrive by.
 _Avoid_: task prompt
 
+**Workflow skill**:
+A skill the user invokes by name to run a task, explicit-only on every harness that
+can enforce it. Named after the slash command it replaced.
+_Avoid_: command
+
+**Method skill**:
+A skill the model loads when its description matches the work, carrying a method,
+house rules, or a report format.
+_Avoid_: knowledge skill
+
 ### Evals
 
 **Style case**:
