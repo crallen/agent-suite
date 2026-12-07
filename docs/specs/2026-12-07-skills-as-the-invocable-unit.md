@@ -139,7 +139,7 @@ spec later.
 
 **Dotfiles branch `chore/retire-opencode`**
 
-- [ ] 3. Unstow and remove the `opencode` package, then bump the pointer
+- [x] 3. Unstow and remove the `opencode` package, then bump the pointer
   (blocked by 2 merged):
   - Run `stow -D opencode` and delete `opencode/`.
   - Drop it from `ALL` and `SUITE_PKGS` in `Makefile` and from `scripts/links.py`.
@@ -148,9 +148,9 @@ spec later.
 
 **Suite branch `feat/skills-invocable`**
 
-- [ ] 4. Write ADR 0003, rewrite the "Commands are not skills" section of
+- [x] 4. Write ADR 0003, rewrite the "Commands are not skills" section of
   `AGENTS.md`, and add the two terms to `CONTEXT.md`. (blocked by 2 merged)
-- [ ] 4b. Teach `scripts/validate-config.py` the transition, so tasks 5–7 commit
+- [x] 4b. Teach `scripts/validate-config.py` the transition, so tasks 5–7 commit
   green (blocked by 4):
   - Allow `argument-hint`, `disable-model-invocation`, `context`, and `agent` as
     skill keys, and check that a skill's `agent:` resolves to a Claude agent.
