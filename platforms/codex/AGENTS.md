@@ -40,7 +40,7 @@ plus the one domain skill that fits; adding more crowds out the actual task.
 | `test-strategy` | House rules for proving correctness — test-first vertical slices, the mock limit, coverage targets by category, test naming, and reserved fixture placeholders. Load when deciding how a change will be verified, writing or reviewing tests, or setting a coverage gate. | Choosing test types, coverage targets, or mocking approach |
 | `ticket-writing` | Spec-to-ticket splitting, story/task and bug templates, naming and identifier rules, testable acceptance-criteria rules, and JIRA/Linear platform notes | Splitting a spec into tracker tickets |
 | `unslop` | Cut AI tells from any writing (puffery, AI vocabulary, punctuation/list overuse, hedging, voiceless prose), then restore a human voice | Finalizing prose a human will read |
-| `wayfinder-methodology` | Multi-session effort mapping: chart a destination plus decision tickets in-repo, work the frontier one decision per session, hold unsharpened work as fog of war | Planning an effort too big for one session |
+| `wayfinder` | Multi-session effort mapping: chart a destination plus decision tickets in-repo, work the frontier one decision per session, hold unsharpened work as fog of war | Planning an effort too big for one session |
 | `why` | Reconstruct why code is shaped as it is — recover rationale from git history, PRs, issues, comments, and ADRs, each claim cited with stated confidence and gaps named | The intent behind existing code is unclear |
 
 ## Workflows
@@ -50,7 +50,7 @@ plus the one domain skill that fits; adding more crowds out the actual task.
 | Ambiguous or cross-cutting change | `spec-writing` → `coding-guardrails` + the domain skill → `test-strategy` → `code-review-checklist` |
 | Building an approved spec | `spec-implementation` → `code-review-checklist` |
 | After a session that went sideways | `retro-methodology` |
-| Effort spanning many sessions | `wayfinder-methodology` → `spec-writing` → implementation |
+| Effort spanning many sessions | `wayfinder` → `spec-writing` → implementation |
 | Stress-testing a plan | `grill` → `domain-modeling` for the terms it sharpens |
 | Exploring a design first | `prototype-methodology` → `spec-writing` if it survives |
 | Straightforward backend work | `backend-patterns` + `coding-guardrails` → `test-strategy` |

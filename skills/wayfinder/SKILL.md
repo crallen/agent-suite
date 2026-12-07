@@ -1,11 +1,16 @@
 ---
-name: wayfinder-methodology
-description: Chart an effort too big for one session as a map of decision tickets in the repo, then resolve one decision per session — destination, fog of war, frontier, and the four ticket types. Load when planning work that spans multiple sessions, including advice on where to begin an effort whose key decisions are still open, or when working through an existing wayfinder map.
+name: wayfinder
+description: Chart an effort too big for one session as a map of decision tickets in the repo, then resolve one decision per session — destination, fog of war, frontier, and the four ticket types. Load when planning work that spans multiple sessions, including advice on where to begin an effort whose key decisions are still open, when working through an existing wayfinder map, or when the user invokes it by name.
+argument-hint: [loose idea, or a path to an existing map]
 ---
 
-# Wayfinder Methodology
+# Wayfinder
 
 A loose idea has arrived, too big for one session and wrapped in fog: the way from here to the **destination** is not visible yet. Wayfinding finds that way rather than charging at the destination. This skill charts the way as a **map** in the repo, then works its **decision tickets** — questions whose resolution is a decision, not slices of a build to execute — one at a time until the route is clear.
+
+## Pick the mode
+
+Start by listing the maps in `docs/wayfinder/` and reading the repository state with `git status --short`. A path or effort name the user gave that matches an existing map means **work through the map**; anything else means **chart** a new one. With nothing given, list the maps and ask which to work.
 
 ## When a map earns its keep
 
