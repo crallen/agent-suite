@@ -128,13 +128,13 @@ spec later.
 
 **Suite branch `chore/retire-opencode`**
 
-- [ ] 1. In one commit:
+- [x] 1. In one commit:
   - Delete `platforms/opencode/` and `skills/agent-authoring/reference/opencode.md`,
     and drop the OpenCode pointer from `skills/agent-authoring/SKILL.md`.
   - Strip from `scripts/validate-config.py`: `OPENCODE`, the `O_*` inventories,
     the opencode frontmatter key sets, the hex-color check, the opencode index
     and phase-count checks, and `check_index_description_parity`.
-- [ ] 2. Update `AGENTS.md`, `README.md`, and `CONTEXT.md` to name three
+- [x] 2. Update `AGENTS.md`, `README.md`, and `CONTEXT.md` to name three
   harnesses. (blocked by 1)
 
 **Dotfiles branch `chore/retire-opencode`**
