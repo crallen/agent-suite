@@ -46,6 +46,7 @@ plus the one domain skill that fits; adding more crowds out the actual task.
 | `handoff` | Compact this conversation into a handoff document a fresh session can pick up; explicit-only | Passing work to a fresh session |
 | `prototype-methodology` | Throwaway prototype workflow — routes between a terminal app for logic/state questions and multiple UI variants for visual questions | Answering a design question with throwaway code |
 | `release` | Prepare a release with changelog, version bump, and release notes from the commits since the last tag; explicit-only | Cutting a release |
+| `research` | Research a question against primary sources in the background and save cited findings as Markdown; explicit-only | A question needs cited answers from primary sources |
 | `retro-methodology` | Session retrospective aimed at the agent's environment, not the code: list the session's friction, then propose the navigation pointer, automated check, review standard, or steering-file cut that removes it | A session went sideways and the environment should learn from it |
 | `security` | Run a security assessment on code, configuration, and dependencies; explicit-only | Getting a read-only security assessment |
 | `security-analysis` | The security report format and severity matrix, a source-to-sink method, and the vulnerability categories to cover with their CWE ids. Load when performing a security review, auditing dependencies, or investigating a suspected vulnerability. | Auditing code, config, or dependencies for vulnerabilities |
