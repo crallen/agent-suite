@@ -194,7 +194,7 @@ spec later.
 - [x] 11. In `scripts/run-evals.py`, drop `"commands"` from the link loop. Retarget
   renamed skills in `evals/routing.yaml`, then run `scripts/test_evals.py`.
   (blocked by 5, 6)
-- [ ] 12. Update every mention of commands in `README.md`, `AGENTS.md`,
+- [x] 12. Update every mention of commands in `README.md`, `AGENTS.md`,
   `docs/roadmap.md` item 9, and `scripts/doctor-audit.sh`. Run the full evals
   and put the report in the PR body. (blocked by 9, 10, 11)
 
