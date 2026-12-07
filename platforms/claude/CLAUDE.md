@@ -50,7 +50,7 @@ Every command sets `disable-model-invocation: true`, so I reach them and you do 
 | `/frontend-polish` | Apply focused frontend polish before handoff with verification and restraint | frontend-engineer |
 | `/agent-builder` | Create or modify an agent, skill, or command | — (inline) |
 | `/agent-review` | Review agents, skills, and commands for correctness and consistency | agent-reviewer |
-| `/eval-triage` | Turn an eval findings file into a fix brief: a section per suite target for `/agent-builder`, eval-case changes applied by hand | — (fork) |
+| `/eval-triage` | Turn an eval findings file into a fix brief: a section per suite target for `/skill-builder`, eval-case changes applied by hand | — (fork) |
 | `/spec` | Research a goal and produce a design spec with task checklist | — (inline) |
 | `/implement-spec` | Implement an approved spec: parallel implementers across its task graph, one integration branch, reviewed against the spec | implementers + code-reviewer (+ security-analyst) |
 | `/grill` | Stress-test a plan with relentless one-question-at-a-time interrogation, sharpening domain language and writing CONTEXT.md / ADRs as decisions crystallize | — (inline) |
