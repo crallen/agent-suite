@@ -232,7 +232,7 @@ every ADR.
 2. For each hotspot, read the commits behind its churn. Tie it to a decision when
    the commits cite one, follow one, or implement or undo one.
 3. Report only hotspots tied to a decision. Name any deepening candidate and hand
-   it to `architecture-review`; design no refactor here.
+   it to `architecture`; design no refactor here.
 
 | Finding shape | Cite |
 |---|---|

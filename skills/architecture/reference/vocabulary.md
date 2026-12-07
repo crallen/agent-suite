@@ -1,6 +1,6 @@
 # Architecture Vocabulary
 
-Shared language for every suggestion the `architecture-review` skill makes. Use these terms exactly — don't substitute "component," "service," "API," or "boundary." Consistent language is the point.
+Shared language for every suggestion the `architecture` skill makes. Use these terms exactly — don't substitute "component," "service," "API," or "boundary." Consistent language is the point.
 
 ## Terms
 

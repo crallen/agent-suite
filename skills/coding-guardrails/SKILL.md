@@ -22,7 +22,7 @@ Understand the real constraint, then fight for the smallest model that makes the
 - Pull in builders, generics, dependencies, and feature flags when a present caller needs them, not ahead of need.
 - Handle the failures there is evidence for; skip elaborate handling for hypothetical ones.
 
-Simplicity governs *ceremony*, not *architecture*. Build the system properly — reach for the seam, port, or layer when it earns its keep; abstraction with a payoff is not speculative. Strip only the indirection that buys nothing. When a seam's payoff is unclear, `architecture-review` holds the test: one adapter is a hypothetical seam, two is a real one.
+Simplicity governs *ceremony*, not *architecture*. Build the system properly — reach for the seam, port, or layer when it earns its keep; abstraction with a payoff is not speculative. Strip only the indirection that buys nothing. When a seam's payoff is unclear, the `architecture` skill holds the test: one adapter is a hypothetical seam, two is a real one.
 
 ### Simplicity Test
 
@@ -48,7 +48,7 @@ These bound your **reach** — which code you may touch — not the **shape** of
 
 ## Structure, Errors, and Safety
 
-Defaults for how code is shaped — starting points, not straitjackets. Match the repo, and reach for `architecture-review` (structure) or `backend-patterns` (layer boundaries) when a decision needs depth.
+Defaults for how code is shaped — starting points, not straitjackets. Match the repo, and reach for `architecture` (structure) or `backend-patterns` (layer boundaries) when a decision needs depth.
 
 - **Thin composition root.** `main`/entry wires dependencies and delegates to a `run()`-style function. Business logic does not live in the entrypoint.
 - **Modules as facades.** Expose a curated public surface; keep the parts a caller doesn't need private. The public API is the seam, not the internals.

@@ -26,7 +26,7 @@ Third-party services (Stripe, Twilio, etc.) you don't control. The deepened modu
 
 ## Seam Discipline
 
-- The principles in `architecture-review/reference/vocabulary.md` apply: one adapter is a hypothetical seam, two make a real one, and the interface is the test surface.
+- The principles in `architecture/reference/vocabulary.md` apply: one adapter is a hypothetical seam, two make a real one, and the interface is the test surface.
 - **Internal seams vs external seams.** A deep module can have internal seams (private to its implementation, used by its own tests) as well as the external seam at its interface. Don't expose internal seams through the interface just because tests use them.
 
 ## Testing Strategy: Replace, Don't Layer

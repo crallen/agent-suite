@@ -65,7 +65,7 @@ starting a pass.
 | Consistency | Does the record agree with itself? | Contradiction, with the winner named by the authority order; term drift; artifact past its own stated expiry; ADR referenced by nothing |
 | Realization | Do record and code match, in both directions? | Decision never built; stated rule broken in code; stated status wrong in either direction; code serving a dropped decision; hard-to-reverse structure with no decision |
 | Ownership and scope | Does this repo own what it records, and what is in flight? | Decision or doc owned by another repo; ADR carrying spec-level mechanism; ADR that fails `domain-modeling`'s three-part test; spec inventory with carry cost |
-| Structure | Where does complexity concentrate, and did a decision cause it? | Hotspot tied to a decision; deepening candidates go to `architecture-review` |
+| Structure | Where does complexity concentrate, and did a decision cause it? | Hotspot tied to a decision; deepening candidates go to `architecture` |
 
 Done when every pass has returned findings or is listed under Not audited.
 
@@ -136,6 +136,6 @@ Done when every picked finding is applied, deferred, or rejected in the triage l
 ## Boundaries
 
 One change judged against the record is `design-conformance`. Refactor design is
-`architecture-review`; the Structure pass hands deepening candidates to it. The
+`architecture`; the Structure pass hands deepening candidates to it. The
 rationale behind one piece of code is `why`. Writing glossary entries and ADRs is
 `domain-modeling`.

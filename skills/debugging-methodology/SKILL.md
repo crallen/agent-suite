@@ -102,7 +102,7 @@ Test each hypothesis systematically, starting with the most likely. **Change one
 
 Write the regression test **before the fix** — but only if there is a **correct seam** for it. A correct seam is one where the test exercises the *real bug pattern* as it occurs at the call site. A shallow seam (unit test that can't replicate the chain that triggered the bug) gives false confidence.
 
-**If no correct seam exists, that itself is the finding.** Note it — the codebase architecture is preventing the bug from being locked down. This is a candidate for `architecture-review` work.
+**If no correct seam exists, that itself is the finding.** Note it — the codebase architecture is preventing the bug from being locked down. This is a candidate for `architecture` work.
 
 With a seam: minimized repro becomes a failing test there, minimal root-cause fix, test passes, then re-run the Phase 0 loop against the original un-minimized scenario and search the codebase for variants of the same pattern.
 
@@ -116,5 +116,5 @@ Required before declaring done:
 - [ ] Throwaway prototypes or harnesses deleted
 - [ ] The hypothesis that turned out correct is stated in the commit / PR message — so the next debugger learns
 
-**Then ask: what would have prevented this bug?** If the answer involves architectural change (no good test seam, tangled callers, hidden coupling), hand off to `architecture-review` with the specifics. If it is a missing check, pointer, or standard in the agent's environment, that is a `retro` finding. Make the recommendation *after* the fix is in — you have more information now than when you started.
+**Then ask: what would have prevented this bug?** If the answer involves architectural change (no good test seam, tangled callers, hidden coupling), hand off to `architecture` with the specifics. If it is a missing check, pointer, or standard in the agent's environment, that is a `retro` finding. Make the recommendation *after* the fix is in — you have more information now than when you started.
 

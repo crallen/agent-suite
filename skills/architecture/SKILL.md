@@ -1,17 +1,18 @@
 ---
-name: architecture-review
-description: Architecture deepening workflow — finds shallow modules, proposes refactors that increase depth (leverage + locality), then grills on the chosen one. Load when the user wants to improve architecture, find refactoring opportunities, or make a codebase more testable.
+name: architecture
+description: Architecture deepening workflow — finds shallow modules, proposes refactors that increase depth (leverage + locality), then grills on the chosen one. Load when the user wants to improve architecture, find refactoring opportunities, or make a codebase more testable, and when the user invokes it by name.
+argument-hint: [area or concern to focus on, optional]
 ---
 
-# Architecture Review
+# Architecture
 
-Surface architectural friction and propose **deepening opportunities** — refactors that turn shallow modules into deep ones. The aim is testability and AI-navigability.
+Surface architectural friction and propose **deepening opportunities** — refactors that turn shallow modules into deep ones. The aim is testability and AI-navigability. This is analysis and design dialogue only, no implementation; narrow it to the area or concern the user names, if any.
 
 ## Process
 
 ### 1. Orient
 
-Read `architecture-review/reference/vocabulary.md` and use its terms exactly in every suggestion; consistent language is the whole point.
+Start by reading the repository state with `git status --short`. Read `architecture/reference/vocabulary.md` and use its terms exactly in every suggestion; consistent language is the whole point.
 
 If `CONTEXT.md` exists at the repo root (or `CONTEXT-MAP.md` for multi-context repos), read it — use domain vocabulary throughout the review. Check `docs/adr/` for any decisions that constrain what you can suggest.
 
@@ -47,13 +48,13 @@ Hold interface proposals until the user picks a candidate; the grilling loop des
 
 ### 4. Grilling Loop
 
-Once the user picks a candidate, drop into a grilling conversation, run by `grill`. Walk the design tree with them — constraints, dependencies, the shape of the deepened module, what sits behind the seam, what tests survive.
+Once the user picks a candidate, drop into a grilling conversation, run by the `grill` skill. Walk the design tree with them — constraints, dependencies, the shape of the deepened module, what sits behind the seam, what tests survive.
 
-Read `architecture-review/reference/deepening.md` to classify the candidate's dependencies and determine the right testing strategy across the seam.
+Read `architecture/reference/deepening.md` to classify the candidate's dependencies and determine the right testing strategy across the seam.
 
 Side effects happen inline as decisions crystallize — follow `domain-modeling` for the CONTEXT.md and ADR formats:
 
 - **Naming a deepened module after a concept not in CONTEXT.md?** Add the term to CONTEXT.md.
 - **Sharpening a fuzzy term?** Update CONTEXT.md right there.
 - **User rejects a candidate with a load-bearing reason?** Offer an ADR: *"Want me to record this so future architecture reviews don't re-suggest it?"* Only when the reason would actually help a future explorer — skip ephemeral reasons ("not worth it right now") and self-evident ones.
-- **Want to explore alternative interfaces for the deepened module?** Read `architecture-review/reference/interface-design.md` for the parallel sub-agent pattern.
+- **Want to explore alternative interfaces for the deepened module?** Read `architecture/reference/interface-design.md` for the parallel sub-agent pattern.
