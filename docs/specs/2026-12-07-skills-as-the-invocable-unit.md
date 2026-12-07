@@ -128,13 +128,13 @@ spec later.
 
 **Suite branch `chore/retire-opencode`**
 
-- [ ] 1. In one commit:
+- [x] 1. In one commit:
   - Delete `platforms/opencode/` and `skills/agent-authoring/reference/opencode.md`,
     and drop the OpenCode pointer from `skills/agent-authoring/SKILL.md`.
   - Strip from `scripts/validate-config.py`: `OPENCODE`, the `O_*` inventories,
     the opencode frontmatter key sets, the hex-color check, the opencode index
     and phase-count checks, and `check_index_description_parity`.
-- [ ] 2. Update `AGENTS.md`, `README.md`, and `CONTEXT.md` to name three
+- [x] 2. Update `AGENTS.md`, `README.md`, and `CONTEXT.md` to name three
   harnesses. (blocked by 1)
 
 **Dotfiles branch `chore/retire-opencode`**
@@ -149,15 +149,22 @@ spec later.
 **Suite branch `feat/skills-invocable`**
 
 - [ ] 4. Write ADR 0003, rewrite the "Commands are not skills" section of
-  `AGENTS.md`, and add the two terms to `CONTEXT.md`. (blocked by 3)
-- [ ] 5. Fold the nine pairs, one commit each (blocked by 4):
+  `AGENTS.md`, and add the two terms to `CONTEXT.md`. (blocked by 2 merged)
+- [ ] 4b. Teach `scripts/validate-config.py` the transition, so tasks 5–7 commit
+  green (blocked by 4):
+  - Allow `argument-hint`, `disable-model-invocation`, `context`, and `agent` as
+    skill keys, and check that a skill's `agent:` resolves to a Claude agent.
+  - Resolve a `/name` token in an index to a skill or a command.
+- [ ] 5. Fold the nine pairs, one commit each (blocked by 4b):
   - `git mv` the directory and set `name:`.
   - Merge in the wrapper's mode logic and scope line.
-  - Delete the command file.
+  - Delete the command file, and update its platform links and index rows in the
+    same commit.
   - Fix references across `skills/`: `coding-guardrails`,
     `debugging-methodology`, `frontend-patterns`, `skill-design`, and the
     references of `architecture-review` and `design-audit`.
-- [ ] 6. Build `skill-builder` and its reviewer (blocked by 4):
+- [ ] 6. Build `skill-builder` and its reviewer, updating links and index rows
+  in the same commits (blocked by 4b):
   - Create `skill-builder` from `agent-authoring` plus `/agent-builder`: drop the
     command artifact type, document workflow-skill frontmatter, and add
     `reference/codex.md`.
@@ -165,14 +172,16 @@ spec later.
     update its preloads.
   - Add the thin skill `skill-review`.
 - [ ] 7. Convert the 19 thin skills and `eval-triage` from their command files,
-  following the neutral body rules (blocked by 4):
+  following the neutral body rules, each commit updating its own links and
+  index rows (blocked by 4b):
   - Give each shared one an `agents/openai.yaml` with the policy set to false.
   - Delete `platforms/claude/commands/full-review.md`.
   - Verify argument passing on the first skill before converting the rest.
-- [ ] 8. Delete `platforms/claude/commands/`. Rename and add the symlinks under
-  `platforms/codex/skills/` and `platforms/antigravity/skills/`, leaving
-  `eval-triage` unlinked. (blocked by 5, 6, 7)
-- [ ] 9. Rewrite the indexes (blocked by 8):
+- [ ] 8. Delete the emptied `platforms/claude/commands/`, and confirm every
+  shared skill has its links under `platforms/codex/skills/` and
+  `platforms/antigravity/skills/`, with `eval-triage` unlinked.
+  (blocked by 5, 6, 7)
+- [ ] 9. Restructure the indexes around the new skills (blocked by 8):
   - In `platforms/claude/CLAUDE.md`, replace the Commands section with Workflow
     skills and update the routing text.
   - Update the skills table and workflow rows in `platforms/codex/AGENTS.md`.
@@ -181,9 +190,7 @@ spec later.
   - Drop `C_COMMANDS`, `check_command_agent_refs`, and `check_command_invocation`.
   - Add `check_explicit_only`: a skill with `disable-model-invocation: true` and
     a Codex link has its `openai.yaml` policy set to false, and the reverse.
-  - Allow `argument-hint`, `disable-model-invocation`, `context`, and `agent` as
-    skill keys, and check that a skill's `agent:` resolves to a Claude agent.
-  - Resolve `/name` tokens in the indexes to skills.
+  - Resolve `/name` tokens in the indexes to skills only.
 - [ ] 11. In `scripts/run-evals.py`, drop `"commands"` from the link loop. Retarget
   renamed skills in `evals/routing.yaml`, then run `scripts/test_evals.py`.
   (blocked by 5, 6)

@@ -1,6 +1,6 @@
 # agent-suite
 
-The agents, skills, and commands shared across Claude Code, OpenCode, Codex, and Antigravity.
+The agents, skills, and commands shared across Claude Code, Codex, and Antigravity.
 Read this before changing anything here.
 
 This file is repo instructions — how to work *on* the suite. It is not any harness's
@@ -29,9 +29,8 @@ An agent must earn its slot by a capability, not by a topic. If a definition onl
 carries a persona and preloads a skill, it is a skill and a command, not an agent
 — an agent is worth its always-loaded description only when it expresses something
 instructions cannot: tool restrictions the harness enforces, an MCP server,
-persistent memory, or a model pin. Claude Code's roster holds to this. OpenCode's
-does not, deliberately: it routes every command structurally with `agent:` plus
-`subtask: true`, which makes a per-topic agent the unit that routing acts on.
+persistent memory, or a model pin. Claude Code's roster holds to this; it is the
+only harness here with a roster.
 
 Commands are not skills. A command is a single `.md` file under
 `platforms/<harness>/commands/`, invoked only by the user as `/name`, and it is
@@ -46,8 +45,8 @@ invocation rather than an index asking the model nicely.
 copy is a symlink to it, so one edit lands everywhere and drift is impossible.
 
 Every skill carries `name:` matching its directory. That single key is what lets one
-file serve all four harnesses: OpenCode's loader requires it, Claude Code treats it
-as a display name, and Codex and Antigravity fall back to the directory name when it is absent.
+file serve all three harnesses: Claude Code treats it as a display name, and Codex
+and Antigravity fall back to the directory name when it is absent.
 
 Two rules follow:
 
@@ -72,8 +71,8 @@ Do not port machinery across: an index that explains an agent roster to a harnes
 with no agent roster spends context on an absence and invites the model to reach
 for something that is not there.
 
-What they must agree on is the description of a shared skill — the validator
-enforces that a skill's row reads identically in every index that lists it.
+Codex's is the only index with a skills table, since Claude Code and Antigravity
+inject the listing from frontmatter themselves.
 
 ## Validating
 
@@ -86,7 +85,7 @@ scripts/validate-config.py -q     # only failures and the summary
 
 It covers reference integrity (agent → skill, command → agent, skill → reference
 file), index accuracy in both directions, frontmatter validity and known keys, tool
-names, color uniqueness, bare injection lines, description parity across indexes,
+names, color uniqueness, bare injection lines,
 that every platform skill directory is a live symlink into `skills/`, and that no doc
 outside `evals/` draws a file tree. It runs
 under `uv`, the one prerequisite, which supplies PyYAML from the script's inline

@@ -3,7 +3,7 @@
 # requires-python = ">=3.12"
 # dependencies = ["pyyaml"]
 # ///
-"""Validate the suite and its four platform views for integrity and parity.
+"""Validate the suite and its three platform views for integrity and parity.
 
 Checks that identifiers match filenames, that every cross-reference resolves
 (agent -> skill, command -> agent, skill -> reference file), that the index
@@ -41,12 +41,11 @@ ROOT = Path(
 # whatever else that harness needs in its own shape.
 CORE = ROOT
 CLAUDE = ROOT / "platforms/claude"
-OPENCODE = ROOT / "platforms/opencode"
 CODEX = ROOT / "platforms/codex"
 ANTIGRAVITY = ROOT / "platforms/antigravity"
 
 # Agent identifiers provided by the harness, so no file backs them.
-BUILTIN_AGENTS = {"explore", "general", "plan", "build"}
+BUILTIN_AGENTS = {"Explore", "general-purpose", "Plan"}
 
 # Tool names from the Claude Code tools reference, checked 2026-09-22. MCP tools
 # are matched by their mcp__ prefix instead.
@@ -82,11 +81,6 @@ ALLOWED_KEYS = {
         "user-invocable", "allowed-tools", "model", "effort", "context", "agent",
         "hooks", "license", "metadata",
     },
-    "opencode agent": {
-        "description", "mode", "model", "temperature", "top_p", "tools", "permission",
-        "disable", "hidden", "color", "prompt", "steps", "options",
-    },
-    "opencode command": {"description", "agent", "subtask", "model", "template"},
 }
 
 problems: list[str] = []
@@ -150,11 +144,8 @@ def md_files(directory: Path) -> dict[str, dict]:
 
 C_SKILLS = skill_dirs(CORE / "skills")
 X_SKILLS = skill_dirs(CODEX / "skills")
-O_SKILLS = skill_dirs(OPENCODE / "skills")
 A_SKILLS = skill_dirs(ANTIGRAVITY / "skills")
 C_AGENTS = md_files(CLAUDE / "agents")
-O_AGENTS = md_files(OPENCODE / "agent")
-O_COMMANDS = md_files(OPENCODE / "commands")
 C_COMMANDS = md_files(CLAUDE / "commands")
 
 
@@ -162,10 +153,8 @@ C_COMMANDS = md_files(CLAUDE / "commands")
 
 def check_descriptions() -> str:
     n = 0
-    for label, inv in (("claude skill", C_SKILLS), ("opencode skill", O_SKILLS),
-                       ("claude agent", C_AGENTS), ("opencode agent", O_AGENTS),
-                       ("claude command", C_COMMANDS),
-                       ("opencode command", O_COMMANDS)):
+    for label, inv in (("claude skill", C_SKILLS), ("claude agent", C_AGENTS),
+                       ("claude command", C_COMMANDS)):
         for name, fm in inv.items():
             n += 1
             if not fm.get("description"):
@@ -179,14 +168,14 @@ def check_identifiers() -> str:
             fail(f"claude agent '{name}.md': name: is '{fm['name']}', must match the filename")
         if not fm.get("name"):
             fail(f"claude agent '{name}.md': missing required name: key")
-    for label, inv in (("skill", C_SKILLS), ("opencode skill", O_SKILLS),
-                       ("codex skill", X_SKILLS), ("antigravity skill", A_SKILLS)):
+    for label, inv in (("skill", C_SKILLS), ("codex skill", X_SKILLS),
+                       ("antigravity skill", A_SKILLS)):
         for name, fm in inv.items():
             if fm.get("name") != name:
                 fail(f"{label} '{name}': name: is {fm.get('name')!r}, "
                      f"must match the directory")
     return (f"{len(C_AGENTS)} agent files, {len(C_SKILLS)} skill dirs, "
-            f"{len(O_SKILLS)} opencode + {len(X_SKILLS)} codex + {len(A_SKILLS)} antigravity dirs match their identifiers")
+            f"{len(X_SKILLS)} codex + {len(A_SKILLS)} antigravity dirs match their identifiers")
 
 
 def check_agent_skill_refs() -> str:
@@ -207,14 +196,8 @@ def check_command_agent_refs() -> str:
         a = fm.get("agent")
         if a and a not in C_AGENTS and a not in BUILTIN_AGENTS:
             fail(f"claude command '{name}' routes to unknown agent '{a}'")
-    for name, fm in O_COMMANDS.items():
-        a = fm.get("agent")
-        if a and a not in O_AGENTS and a not in BUILTIN_AGENTS:
-            fail(f"opencode command '{name}' routes to unknown agent '{a}'")
-    total = len(C_COMMANDS) + len(O_COMMANDS)
-    routed = sum(1 for fm in list(C_COMMANDS.values()) + list(O_COMMANDS.values()) if fm.get("agent"))
-    return (f"{routed} of {total} commands name an agent, all resolving "
-            f"({len(C_COMMANDS)} claude + {len(O_COMMANDS)} opencode commands)")
+    routed = sum(1 for fm in C_COMMANDS.values() if fm.get("agent"))
+    return f"{routed} of {len(C_COMMANDS)} claude commands name an agent, all resolving"
 
 
 def check_command_invocation() -> str:
@@ -244,8 +227,7 @@ def check_frontmatter_keys() -> str:
     """Every key is one the harness reads, and every tool name is a real tool."""
     n_keys = n_tools = 0
     inventories = (("claude agent", C_AGENTS), ("claude command", C_COMMANDS),
-                   ("skill", C_SKILLS), ("opencode agent", O_AGENTS),
-                   ("opencode command", O_COMMANDS))
+                   ("skill", C_SKILLS))
     for label, inv in inventories:
         allowed = ALLOWED_KEYS[label]
         for name, fm in inv.items():
@@ -261,11 +243,11 @@ def check_frontmatter_keys() -> str:
                     n_tools += 1
                     if tool not in KNOWN_TOOLS and not tool.startswith("mcp__"):
                         fail(f"{label} '{name}': {field} names unknown tool '{tool}'")
-    return f"{n_keys} keys across five artifact types are known; {n_tools} tool names resolve"
+    return f"{n_keys} keys across three artifact types are known; {n_tools} tool names resolve"
 
 
 def check_colors() -> str:
-    """Claude colors come from the fixed palette; OpenCode colors are hex; both unique.
+    """Claude colors come from the fixed palette and are unique.
 
     Uniqueness on Claude downgrades to a warning once the roster outgrows the
     eight-name palette, since a collision is then unavoidable.
@@ -285,17 +267,7 @@ def check_colors() -> str:
             else:
                 fail(msg)
         seen[color] = name
-    hexes: dict[str, str] = {}
-    for name, fm in O_AGENTS.items():
-        color = fm.get("color")
-        if not isinstance(color, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
-            fail(f"opencode agent '{name}': color must be a six-digit hex string, got {color!r}")
-            continue
-        low = color.lower()
-        if low in hexes:
-            fail(f"opencode agent '{name}': color '{color}' already used by '{hexes[low]}'")
-        hexes[low] = name
-    return f"{len(seen)} claude and {len(hexes)} opencode agent colors are valid and unique"
+    return f"{len(seen)} claude agent colors are valid and unique"
 
 
 def check_injection_lines() -> str:
@@ -305,7 +277,7 @@ def check_injection_lines() -> str:
     outside a code fence either runs it unexpectedly or ships a dead literal.
     """
     n = 0
-    roots = (CORE / "skills", CLAUDE / "agents", OPENCODE / "agent")
+    roots = (CORE / "skills", CLAUDE / "agents")
     for root in roots:
         for f in sorted(root.rglob("*.md")):
             n += 1
@@ -367,7 +339,7 @@ def check_reference_pointers() -> str:
     n_files = n_ptr = n_link = 0
     pat_scoped = re.compile(r"\b([a-z][a-z0-9-]*)/reference/([a-z0-9-]+\.md)\b")
     pat_link = re.compile(r"\]\(([A-Za-z0-9_./-]+\.md)\)")
-    for root in (CORE / "skills", OPENCODE / "skills", ANTIGRAVITY / "skills"):
+    for root in (CORE / "skills", ANTIGRAVITY / "skills"):
         for f in sorted(root.rglob("*.md")):
             text = f.read_text()
             n_files += 1
@@ -468,41 +440,6 @@ def check_countable_claims(index: Path, skills: dict, root: Path) -> str:
     return f"{n} phase claim(s) in {rel(index)} match their skill's headings"
 
 
-def check_index_description_parity() -> str:
-    """A shared skill carries the same description in the OpenCode and Codex indexes.
-
-    The skill files are symlinks and cannot drift, but the two index tables are
-    separate documents. Claude's index carries no skill table: the harness injects
-    the listing from frontmatter, so there is nothing there to compare.
-    """
-    def desc(text: str, skill: str) -> str | None:
-        m = re.search(r"^\| `" + re.escape(skill) + r"` \| (.*?) \|(?: .*)?$", text, re.M)
-        return m.group(1).strip() if m else None
-
-    o_text = (OPENCODE / "AGENTS.md").read_text()
-    x_index = CODEX / "AGENTS.md"
-    if not x_index.is_file():
-        return "codex index absent; nothing to compare"
-    x_text = x_index.read_text()
-    n = 0
-    for name in sorted(set(O_SKILLS) & set(X_SKILLS)):
-        o_desc, x_desc = desc(o_text, name), desc(x_text, name)
-        if o_desc is None or x_desc is None:
-            continue  # coverage is already enforced by check_index
-        n += 1
-        if o_desc != x_desc:
-            i = next((k for k, (a, b) in enumerate(zip(o_desc, x_desc)) if a != b),
-                     min(len(o_desc), len(x_desc)))
-            start = max(0, i - 15)
-            fail(f"index descriptions disagree for shared skill '{name}' at char {i}: "
-                 f"opencode {'...' if start else ''}{o_desc[start:i + 45]!r}, "
-                 f"codex {'...' if start else ''}{x_desc[start:i + 45]!r}")
-    if not n:
-        fail("no shared skill descriptions were compared: the index tables parsed "
-             "as zero rows, so this check is silently passing on nothing")
-    return f"{n} shared skill descriptions agree between the opencode and codex indexes"
-
-
 def check_shared_links() -> str:
     """Every platform skill dir is a symlink into the canonical skills/ tree.
 
@@ -511,8 +448,7 @@ def check_shared_links() -> str:
     still break is a dangling link, or a real directory that quietly forked.
     """
     n = 0
-    for root, hand_maintained in ((OPENCODE / "skills", set()),
-                                  (CODEX / "skills", set()),
+    for root, hand_maintained in ((CODEX / "skills", set()),
                                   (ANTIGRAVITY / "skills", set())):
         if not root.is_dir():
             continue
@@ -637,11 +573,9 @@ def check_antigravity_hooks() -> str:
 def main() -> int:
     quiet = "-q" in sys.argv or "--quiet" in sys.argv
 
-    print("validating the core suite and its four platform views\n")
+    print("validating the core suite and its three platform views\n")
     print(f"  inventory  claude: {len(C_SKILLS)} skills, {len(C_AGENTS)} agents, "
           f"{len(C_COMMANDS)} commands")
-    print(f"             opencode: {len(O_SKILLS)} skills, {len(O_AGENTS)} agents, "
-          f"{len(O_COMMANDS)} commands")
     print(f"             codex: {len(X_SKILLS)} skills")
     print(f"             antigravity: {len(A_SKILLS)} skills\n")
 
@@ -659,17 +593,13 @@ def main() -> int:
         ("file trees", check_file_trees),
         ("claude index", lambda: check_index(CLAUDE / "CLAUDE.md", C_SKILLS, C_AGENTS, C_COMMANDS,
                                              require_mentions=False)),
-        ("opencode index", lambda: check_index(OPENCODE / "AGENTS.md", O_SKILLS, O_AGENTS, O_COMMANDS)),
         ("claude phase counts",
          lambda: check_countable_claims(CLAUDE / "CLAUDE.md", C_SKILLS, CORE / "skills")),
-        ("opencode phase counts",
-         lambda: check_countable_claims(OPENCODE / "AGENTS.md", O_SKILLS, OPENCODE / "skills")),
         ("codex index", lambda: check_index(CODEX / "AGENTS.md", X_SKILLS, {}, {})),
         ("antigravity index", lambda: check_index(ANTIGRAVITY / "AGENTS.md", A_SKILLS, {}, {},
                                                   require_mentions=False)),
         ("antigravity phase counts",
          lambda: check_countable_claims(ANTIGRAVITY / "AGENTS.md", A_SKILLS, ANTIGRAVITY / "skills")),
-        ("index description parity", check_index_description_parity),
         ("shared skill links", check_shared_links),
         ("antigravity hooks", check_antigravity_hooks),
     ]

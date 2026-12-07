@@ -7,8 +7,7 @@ description: Conventions, body templates, and the validation checklist for creat
 
 Conventions for the three artifact types this suite ships, and the per-harness
 schemas behind them. The harness-specific half is disclosed: read
-`agent-authoring/reference/claude.md` when working on Claude Code artifacts,
-`agent-authoring/reference/opencode.md` for OpenCode, and
+`agent-authoring/reference/claude.md` when working on Claude Code artifacts and
 `agent-authoring/reference/antigravity.md` for Antigravity. Codex consumes skills only.
 
 For the design of a skill's content (predictability, information hierarchy,
@@ -26,7 +25,7 @@ mechanics.
 Skills are harness-neutral by rule: no tool names, invocation syntax, or machinery
 specific to one harness. Anything that cannot be said neutrally belongs in a
 platform's index or in this skill's references. Every skill carries `name:`
-matching its directory, which is what lets one file serve all four harnesses.
+matching its directory, which is what lets one file serve all three harnesses.
 
 Commands are platform-specific by nature. A command names its harness's agents and
 uses its invocation syntax, so each platform keeps its own set. Commands are short
