@@ -34,7 +34,6 @@ Every command sets `disable-model-invocation: true`, so I reach them and you do 
 |---|---|---|
 | `/code-review` | Review pending changes, changes since a base ref, or the full codebase when the working tree is clean | code-reviewer |
 | `/security` | Run a security assessment on code and dependencies | security-analyst |
-| `/full-review` | Run a code quality review and security audit in parallel | code-reviewer + security-analyst |
 | `/design-review` | Judge whether a PR, branch, or changes since a base ref fit the recorded design: ADRs, ownership, existing mechanisms, contract growth, spec scope | code-reviewer |
 | `/record-audit` | Audit the whole design record (ADRs, specs, CONTEXT.md, maps) against itself and the code, diagnose its spiral, then apply the picks | inline + code-reviewer subagents |
 | `/test` | Run tests and analyze results | — (fork) |
@@ -51,7 +50,7 @@ Every command sets `disable-model-invocation: true`, so I reach them and you do 
 | `/frontend-polish` | Apply focused frontend polish before handoff with verification and restraint | frontend-engineer |
 | `/skill-builder` | Create or modify a skill or an agent | — (inline) |
 | `/skill-review` | Review skills and agents for correctness and consistency | skill-reviewer |
-| `/eval-triage` | Turn an eval findings file into a fix brief: a section per suite target for `/agent-builder`, eval-case changes applied by hand | — (fork) |
+| `/eval-triage` | Turn an eval findings file into a fix brief: a section per suite target for `/skill-builder`, eval-case changes applied by hand | — (fork) |
 | `/spec` | Research a goal and produce a design spec with task checklist | — (inline) |
 | `/implement-spec` | Implement an approved spec: parallel implementers across its task graph, one integration branch, reviewed against the spec | implementers + code-reviewer (+ security-analyst) |
 | `/grill` | Stress-test a plan with relentless one-question-at-a-time interrogation, sharpening domain language and writing CONTEXT.md / ADRs as decisions crystallize | — (inline) |
@@ -82,7 +81,7 @@ Every command sets `disable-model-invocation: true`, so I reach them and you do 
 | Bug investigation | `/debugger` → specialist follow-up if needed → `/test` → `/code-review` → `/commit` |
 | Reviewing a PR that adds contract surface (API fields, claims, schema, events) | `/design-review <n>` → `gh pr checkout <n>` → `/code-review <base>` |
 | A project whose design record is spiraling | `/record-audit` → `/spec` or the implementation command for any code work → `/commit` |
-| Security-sensitive change | `/spec` or implementation command → `/full-review` → `/test` → `/commit` |
+| Security-sensitive change | `/spec` or implementation command → `/code-review` + `/security` → `/test` → `/commit` |
 | Documentation update | `/docs` → `/code-review` if the doc change affects technical accuracy significantly → `/commit` |
 | Skill or agent changes | `/skill-review` → `/skill-builder` → `/skill-review` → `/commit` |
 | Eval failures → fixes | `scripts/run-evals.py --findings <file>` → `/eval-triage <file>` → `/skill-builder` per brief section → `scripts/run-evals.py --only <glob>` → `/commit` |
