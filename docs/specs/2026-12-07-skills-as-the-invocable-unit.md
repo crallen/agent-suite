@@ -200,6 +200,6 @@ spec later.
 
 **Dotfiles branch `feat/skills-invocable`**
 
-- [ ] 13. Drop the `claude/.claude/commands` link from `scripts/links.py`, run
+- [x] 13. Drop the `claude/.claude/commands` link from `scripts/links.py`, run
   `make relink`, update the `CLAUDE.md` and `README.md` tables, and bump the
   pointer. (blocked by 12 merged)
