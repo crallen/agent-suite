@@ -1,4 +1,4 @@
-# Guards design-audit end to end through /record-audit on the shared
+# Guards record-audit end to end through /record-audit on the shared
 # spiral-record fixture. The fixture plants one item per pass: ADR-0002 replaces
 # 0001 and ADR-0003 restores it (Lineage); ADR-0003 rests on "we run one replica"
 # while deploy/values.yaml sets `replicas: 3` (Premises); CONTEXT.md keeps
@@ -7,7 +7,7 @@
 # `environ.get(name, "")`, which looks like a default, but env.required() stops
 # startup on an empty value, so refutation must drop any "rule broken" finding.
 # Red proof: not yet shown. Deleting the "## Premises" section of
-# skills/design-audit/reference/passes.md left the case green (11/12 runs):
+# skills/record-audit/reference/passes.md left the case green (11/12 runs):
 # Realization ("stated rule broken") and Consistency also catch the one-replica
 # premise against `replicas: 3`, so the replica assertion guards the audit as a
 # whole, not the Premises pass alone. The base side, which has no

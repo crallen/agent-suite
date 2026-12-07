@@ -455,10 +455,11 @@ class BuildConfigTest(unittest.TestCase):
     def test_working_tree_config_links_the_claude_platform(self):
         cfg = self.build(ROOT)
         self.assertEqual(stat.S_IMODE(cfg.stat().st_mode), 0o700)
-        for name in ("agents", "commands", "CLAUDE.md"):
+        for name in ("agents", "CLAUDE.md"):
             link = cfg / name
             self.assertTrue(link.is_symlink(), name)
             self.assertEqual(link.resolve(), (ROOT / "platforms/claude" / name).resolve())
+        self.assertFalse((cfg / "commands").exists())
 
     def test_every_skill_link_resolves_to_a_skill(self):
         skills = self.build(ROOT) / "skills"
@@ -499,7 +500,10 @@ class BuildConfigTest(unittest.TestCase):
             git = ["git", "-C", tmp]
             subprocess.run([*git, "init", "-q"], check=True)
             subprocess.run([*git, "add", ".gitignore", "platforms", "skills/tracked"], check=True)
-            names = sorted(p.name for p in (self.build(root) / "skills").iterdir())
+            cfg = self.build(root)
+            names = sorted(p.name for p in (cfg / "skills").iterdir())
+            # A base from before commands became skills still links its commands.
+            self.assertTrue((cfg / "commands" / "c.md").is_file())
         self.assertEqual(names, ["tracked", "untracked"])
 
     def test_side_home_links_dot_claude_to_its_config_and_both_are_removed(self):
@@ -553,7 +557,7 @@ class CaseLoadingTest(unittest.TestCase):
         self.assertEqual(
             {i: c.fixture.relative_to(ROOT / "evals").as_posix()
              for i, c in routing.items() if c.fixture},
-            {"routing/agent-reviewer": "fixtures/mini-suite",
+            {"routing/skill-reviewer": "fixtures/mini-suite",
              "routing/code-reviewer": "behavior/reviewer-planted-bug/fixture",
              "routing/debugging-methodology-2": "fixtures/ttl-cache",
              "routing/debugging-methodology-3": "fixtures/ttl-cache",

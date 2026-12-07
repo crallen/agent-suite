@@ -195,8 +195,9 @@ def suite_skills(root: Path) -> list[str]:
 def build_config(root: Path) -> Path:
     """Build a CLAUDE_CONFIG_DIR exposing the Claude Code suite at `root`.
 
-    The directory is private (mode 0700) and holds links to the agents,
-    commands, and index under platforms/claude/, one link per suite_skills() name,
+    The directory is private (mode 0700) and holds links to the agents and
+    index under platforms/claude/, to its commands when a base from before
+    commands became skills still has them, one link per suite_skills() name,
     and settings.json from the example with the builtin plugins disabled.
     The caller removes it with remove_tree().
     """
@@ -204,8 +205,10 @@ def build_config(root: Path) -> Path:
     platform = root / "platforms" / "claude"
     config = Path(tempfile.mkdtemp(prefix="evals-cfg-"))
     config.chmod(0o700)
-    for name in ("agents", "commands", "CLAUDE.md"):
+    for name in ("agents", "CLAUDE.md"):
         (config / name).symlink_to(platform / name)
+    if (platform / "commands").is_dir():
+        (config / "commands").symlink_to(platform / "commands")
     skills = config / "skills"
     skills.mkdir()
     for name in suite_skills(root):
@@ -241,8 +244,9 @@ def base_worktree(head: Path, sha: str) -> Iterator[Path]:
 class Side:
     """One side of the comparison: its config dir and the HOME its runs use.
 
-    home/.claude links to config, because command `!` lines name
-    `~/.claude/...` literally and would otherwise run the live suite's files.
+    home/.claude links to config, because a skill or an older base's command
+    may name `~/.claude/...` literally and would otherwise run the live suite's
+    files.
     """
 
     name: str
