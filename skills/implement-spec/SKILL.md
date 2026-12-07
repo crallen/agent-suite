@@ -1,9 +1,10 @@
 ---
-name: spec-implementation
-description: Implement a whole spec in one run — read its tasks as a task graph, work the ready frontier with parallel implementer subagents in their own worktrees, and land everything on one integration branch that is reviewed against the spec. Load when asked to implement a spec or a set of tickets end to end.
+name: implement-spec
+description: Implement a whole spec in one run — read its tasks as a task graph, work the ready frontier with parallel implementer subagents in their own worktrees, and land everything on one integration branch that is reviewed against the spec. Load when asked to implement a spec or a set of tickets end to end, or when the user invokes it by name.
+argument-hint: [spec file (optional; defaults to the most recent)]
 ---
 
-# Spec Implementation
+# Implement Spec
 
 Build an approved spec on a single **integration branch**. The spec's tasks are a **task graph**, not a list of steps: each task names the tasks that block it, so there is always a **frontier** of tasks whose blockers are done and which can be worked at once.
 
@@ -11,7 +12,7 @@ You orchestrate; subagents implement. Brief them with **context pointers** (the 
 
 ## Steps
 
-1. **Read the graph.** The source is the spec's Task Checklist with its "blocked by" edges, or a set of tickets with their Depends on lines. Where tasks carry no edges, derive them: a task that consumes another's interface or edits the same files is blocked by it, and everything else is independent. Show the user the graph and the first frontier. Done when every task has its edges and the user has confirmed them.
+1. **Read the graph.** Start with `git status --short --branch`. Use the spec the user names; with none named, list `docs/specs/*.md` newest first, take the most recent, and confirm it with the user before going on. The source is the spec's Task Checklist with its "blocked by" edges, or a set of tickets with their Depends on lines. Where tasks carry no edges, derive them: a task that consumes another's interface or edits the same files is blocked by it, and everything else is independent. Show the user the graph and the first frontier. Done when every task has its edges and the user has confirmed them.
 
 2. **Explore once.** When several tasks need the same background (how a module works, what an external API accepts), send one exploration subagent to write notes into a directory outside the repo that every later subagent can read. Skip this when the spec's Context section already covers it. Done when the notes answer every question two or more tasks share.
 
@@ -28,6 +29,8 @@ You orchestrate; subagents implement. Brief them with **context pointers** (the 
    | A CI/CD pipeline | `ci-pipeline` |
    | READMEs, API docs, changelogs | `doc-templates` |
 
+   Run implementers as background subagents with worktree isolation: UI tasks go to the harness's frontend agent where it has one, the rest to a general-purpose subagent. A subagent starts without skills, so its brief names every skill below.
+
    Each implementer:
    - confirms its worktree is based on the integration branch tip, and resets onto it if not;
    - loads `coding-guardrails`, `test-strategy`, and its domain skills, and builds the task test-first where it has testable behavior; a docs or config task proves itself with its own check instead (build, lint, link check, the image starting);
@@ -38,7 +41,7 @@ You orchestrate; subagents implement. Brief them with **context pointers** (the 
 
 5. **Merge and advance.** As each implementer reports, merge its branch into the integration branch, one merge at a time, and run the checks there. Tick the task in the spec. Recompute the frontier and start an implementer for every task this unblocked, without waiting for the rest of the previous frontier. Done when every task is ticked.
 
-6. **Review the whole.** Run the full test suite on the integration branch, then review its diff against the spec with `code-review-checklist`, through the harness's reviewer agent where it has one. When the spec touches auth, untrusted input, secrets, or a new dependency, run a security review with `security-analysis` alongside it, through the harness's security agent where it has one. Fix every CRITICAL and WARNING review finding and every CRITICAL and HIGH security finding in a single pass, then re-run the suite. Done when the suite is green and none of those findings remain.
+6. **Review the whole.** Run the full test suite on the integration branch, then review its diff against the spec with `code-review-checklist`, through the harness's reviewer agent where it has one, passing the integration branch's base ref and the spec path. When the spec touches auth, untrusted input, secrets, or a new dependency, run a security review with `security-analysis` alongside it, through the harness's security agent where it has one, in parallel with the same inputs. Fix every CRITICAL and WARNING review finding and every CRITICAL and HIGH security finding in a single pass, then re-run the suite. Done when the suite is green and none of those findings remain.
 
 7. **Close out.** Remove the task worktrees with `git worktree remove` and delete the merged task branches. Report the integration branch, the tasks landed, the review result, and any safety claim left unproven. Open a pull request when the project lands work through them or the user asks; merging to the default branch is the user's call. Done when `git worktree list` shows no task worktree and the report is delivered.
 

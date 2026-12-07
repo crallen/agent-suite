@@ -20,7 +20,7 @@ knowledge for a particular kind of task.
 | Goal | Suggested flow |
 |---|---|
 | Ambiguous or cross-cutting change | `spec` → `coding-guardrails` + the domain skill → `test-strategy` → `code-review-checklist` |
-| Building an approved spec | `spec-implementation` → `code-review-checklist` |
+| Building an approved spec | `implement-spec` → `code-review-checklist` |
 | After a session that went sideways | `retro` |
 | Effort spanning many sessions | `wayfinder` → `spec` → implementation |
 | Stress-testing a plan | `grill` → `domain-modeling` for the terms it sharpens |

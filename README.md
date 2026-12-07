@@ -94,7 +94,7 @@ to the next machine, and leave machine-local additions out of it.
 
 The suite draws inspiration from Matt Pocock's
 [skills](https://github.com/mattpocock/skills) repo (MIT) — several skills (`skill-design`,
-`code-review-checklist`, `domain-modeling`, `retro`, `spec-implementation`,
+`code-review-checklist`, `domain-modeling`, `retro`, `implement-spec`,
 the grill skills, and the wayfinder skills) adapt material from it directly. The PR
 body guidance in `git-conventions` reworks ideas from Humanlayer's
 [show-me](https://github.com/humanlayer/skills) skill (MIT), by way of that repo.

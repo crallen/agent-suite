@@ -86,7 +86,7 @@ How correctness will be proven. Unit/integration/e2e split if applicable.
 
 Each task names the actual files, functions, and interfaces: "modify `src/auth/session.ts` to add a `refresh()` method that returns a new access token", never "update the auth module".
 
-Number the tasks, and mark a task "(blocked by N)" only when task N must land before it can start: it consumes N's interface or edits the same code. Unmarked tasks can start immediately. The checklist is then a task graph that `spec-implementation` can work in parallel, and a reader working it by hand still goes top to bottom.
+Number the tasks, and mark a task "(blocked by N)" only when task N must land before it can start: it consumes N's interface or edits the same code. Unmarked tasks can start immediately. The checklist is then a task graph that `implement-spec` can work in parallel, and a reader working it by hand still goes top to bottom.
 
 ## Phase 6: Self-Review
 
