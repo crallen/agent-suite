@@ -89,4 +89,4 @@ a commit boundary; the spec's checklist records where.
 - [x] 6. Eval failure triage and routing fixes (merged 2026-11-09, PR #19; dotfiles 4716393)
 - [x] 7. Implementation balance, branch 1: evals and roster (merged 2026-11-09, PR #21)
 - [x] 8. Implementation balance, branch 2: skill cut (merged 2026-11-10, PR #22)
-- [ ] 9. Skills as the invocable unit (retire OpenCode, then migrate commands)
+- [x] 9. Skills as the invocable unit (retire OpenCode, then migrate commands)
