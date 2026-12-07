@@ -1,20 +1,23 @@
 ---
-name: prototype-methodology
-description: Throwaway prototype workflow — routes between a terminal app for logic/state questions and multiple UI variants for visual questions. Load when building a prototype to answer a design question before committing to it.
+name: prototype
+description: Throwaway prototype workflow — routes between a terminal app for logic/state questions and multiple UI variants for visual questions. Load when building a prototype to answer a design question before committing to it, or when the user invokes it by name.
+argument-hint: [question or design to prototype]
 ---
 
-# Prototype Methodology
+# Prototype
 
-A prototype is **throwaway code that answers a question**. The question decides the shape.
+A prototype is **throwaway code that answers a question**. The question decides the shape. Start by reading the repository state with `git status --short`, and state the question being answered before building anything. Once the prototype runs, hand it to the user to drive.
 
 ## Pick a Branch
 
 Identify which question is being answered — from the user's prompt, the surrounding code, or by asking if the user is around:
 
-- **"Does this logic / state model feel right?"** → Read `prototype-methodology/reference/logic.md`. Build a tiny interactive terminal app that pushes the state machine through cases that are hard to reason about on paper.
-- **"What should this look like?"** → Read `prototype-methodology/reference/ui.md`. Generate several radically different UI variations on a single route, switchable via a URL search param and a floating bottom bar.
+- **"Does this logic / state model feel right?"** → Read `prototype/reference/logic.md`. Build a tiny interactive terminal app that pushes the state machine through cases that are hard to reason about on paper.
+- **"What should this look like?"** → Read `prototype/reference/ui.md`. Generate several radically different UI variations on a single route, switchable via a URL search param and a floating bottom bar.
 
 The two branches produce very different artifacts — getting this wrong wastes the whole prototype. If the question is genuinely ambiguous and the user isn't reachable, default to whichever branch better matches the surrounding code (a backend module → logic; a page or component → UI) and state the assumption at the top of the prototype.
+
+Build the logic branch yourself. Hand the UI branch to the harness's frontend agent where it has one, since that agent carries the browser tool to check the variants.
 
 ## Rules That Apply to Both Branches
 

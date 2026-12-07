@@ -24,7 +24,7 @@ knowledge for a particular kind of task.
 | After a session that went sideways | `retro-methodology` |
 | Effort spanning many sessions | `wayfinder` → `spec-writing` → implementation |
 | Stress-testing a plan | `grill` → `domain-modeling` for the terms it sharpens |
-| Exploring a design first | `prototype-methodology` → `spec-writing` if it survives |
+| Exploring a design first | `prototype` → `spec-writing` if it survives |
 | Straightforward backend work | `backend-patterns` + `coding-guardrails` → `test-strategy` |
 | Database-heavy change | `database-patterns` + `coding-guardrails` |
 | Frontend work | `frontend-patterns` + `coding-guardrails` |
