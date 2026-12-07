@@ -1,6 +1,6 @@
 # agent-suite
 
-The agents, skills, and commands shared across Claude Code, Codex, and Antigravity.
+The agents and skills shared across Claude Code, Codex, and Antigravity.
 Read this before changing anything here.
 
 This file is repo instructions — how to work *on* the suite. It is not any harness's
@@ -79,15 +79,16 @@ inject the listing from frontmatter themselves.
 
 ## Validating
 
-Run after any change to an agent, skill, command, or index document:
+Run after any change to an agent, skill, or index document:
 
 ```sh
 scripts/validate-config.py        # every check and what it covered; exit 1 on a problem
 scripts/validate-config.py -q     # only failures and the summary
 ```
 
-It covers reference integrity (agent → skill, command → agent, skill → reference
-file), index accuracy in both directions, frontmatter validity and known keys, tool
+It covers reference integrity (agent → skill, skill → agent, skill → reference
+file), index accuracy in both directions, explicit-only parity between Claude and
+Codex, frontmatter validity and known keys, tool
 names, color uniqueness, bare injection lines,
 that every platform skill directory is a live symlink into `skills/`, and that no doc
 outside `evals/` draws a file tree. It runs
@@ -103,7 +104,7 @@ conventions.
 ### The model's own audit
 
 `scripts/doctor-audit.sh` asks Claude Code to judge the suite: `claude plugin
-validate --strict` on `skills/` and the Claude agents and commands, then
+validate --strict` on `skills/` and the Claude agents, then
 `/doctor prompt-audit`, the harness's check for instructions that are outdated,
 conflicting, or redundant for the current model. The audit takes no path. It
 reads `~/.claude`, so it sees the installed checkout rather than a worktree, and
@@ -117,7 +118,7 @@ it every time.
 The validator checks structure. It cannot tell whether a request still loads the
 right skill, or whether `/debugger` still reproduces a bug before editing. The evals
 check that behavior. Routing cases send a prompt and check which skill or agent
-loads. Behavior cases run a command against a fixture repo and assert on its tool
+loads. Behavior cases run a workflow skill or a prompt against a fixture repo and assert on its tool
 calls, final text, and the files it leaves.
 
 Run them on any PR that touches `skills/` or `platforms/`, and paste the report into
