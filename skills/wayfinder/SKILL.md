@@ -16,7 +16,7 @@ Start by listing the maps in `docs/wayfinder/` and reading the repository state 
 
 A map costs a file and a session spent charting, so chart one only when the effort will not fit in one session and the shape is fogged. Wayfinder tickets are decisions, never build slices; `ticket-writing` splits a settled spec into those.
 
-If charting surfaces no fog — the way is already clear, the whole journey fits one session — say so and stop. An unfogged effort wants `spec-writing`, not a map.
+If charting surfaces no fog — the way is already clear, the whole journey fits one session — say so and stop. An unfogged effort wants `spec`, not a map.
 
 ## Plan, don't do
 
@@ -148,4 +148,4 @@ The user arrives with a map, and optionally a ticket. Without one, you pick the 
 3. **Resolve it.** Work it by its type, loading whichever skills the **Notes** block names; when in doubt, `grill` and `domain-modeling`.
 4. **Record the resolution** per *Recording a resolution*: remove the ticket's section, add its line to **Decisions so far**, and write the ADR or CONTEXT.md entry if the decision earns one.
 5. **Advance the frontier.** Add newly surfaced tickets, and graduate any fog the answer made specifiable — clearing each graduated patch from **Not yet specified** so it lives only as its ticket. If the answer puts a ticket past the destination, rule it out of scope rather than resolving it. If it invalidates part of the map, update or delete the affected tickets.
-6. **Report** the decision made, what it unblocked, and the new frontier. When no tickets remain, say the way is clear and name the handoff — usually `spec-writing`.
+6. **Report** the decision made, what it unblocked, and the new frontier. When no tickets remain, say the way is clear and name the handoff — usually `spec`.

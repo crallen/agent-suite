@@ -1,11 +1,12 @@
 ---
-name: spec-writing
-description: Dialogue-to-spec workflow — scope gate, one-question-at-a-time clarification with lettered options, recommended approaches, staged design, self-review, and a dated spec file. Load when a request needs a design before implementation, or when asked for a spec, plan, or design doc.
+name: spec
+description: Dialogue-to-spec workflow — scope gate, one-question-at-a-time clarification with lettered options, recommended approaches, staged design, self-review, and a dated spec file. Load when a request needs a design before implementation, when asked for a spec, plan, or design doc, or when the user invokes it by name.
+argument-hint: [goal]
 ---
 
-# Spec Writing
+# Spec
 
-Work through the phases in order; drafting before scope and approach are settled is the failure this skill exists to prevent. The spec can be a few sentences for trivial work, but the design step still happens.
+Work through the phases in order for the goal the user names: design dialogue only, no implementation. Drafting before scope and approach are settled is the failure this skill exists to prevent. The spec can be a few sentences for trivial work, but the design step still happens. Start by reading the repository state with `git status --short` and `git log --oneline -10`.
 
 ## Phase 1: Scope Gate
 

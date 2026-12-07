@@ -19,12 +19,12 @@ knowledge for a particular kind of task.
 
 | Goal | Suggested flow |
 |---|---|
-| Ambiguous or cross-cutting change | `spec-writing` → `coding-guardrails` + the domain skill → `test-strategy` → `code-review-checklist` |
+| Ambiguous or cross-cutting change | `spec` → `coding-guardrails` + the domain skill → `test-strategy` → `code-review-checklist` |
 | Building an approved spec | `spec-implementation` → `code-review-checklist` |
 | After a session that went sideways | `retro` |
-| Effort spanning many sessions | `wayfinder` → `spec-writing` → implementation |
+| Effort spanning many sessions | `wayfinder` → `spec` → implementation |
 | Stress-testing a plan | `grill` → `domain-modeling` for the terms it sharpens |
-| Exploring a design first | `prototype` → `spec-writing` if it survives |
+| Exploring a design first | `prototype` → `spec` if it survives |
 | Straightforward backend work | `backend-patterns` + `coding-guardrails` → `test-strategy` |
 | Database-heavy change | `database-patterns` + `coding-guardrails` |
 | Frontend work | `frontend-patterns` + `coding-guardrails` |
