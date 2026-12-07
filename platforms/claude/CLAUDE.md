@@ -13,7 +13,7 @@ pin. Everything else is a skill you load and work you do yourself.
   `@frontend-engineer` carries Playwright. `@code-reviewer` keeps project-local
   memory across sessions.
 - **Load a skill and do the work** for everything else, backend, database,
-  testing, infrastructure, and agent-authoring included. These have no agent by
+  testing, infrastructure, and skill building included. These have no agent by
   design; the knowledge is the whole point and it lives in `skills/`.
 - **Fork for isolation** when a task will read far more than the answer is worth
   keeping. The commands that need this already set `context: fork`.
@@ -49,7 +49,7 @@ Every command sets `disable-model-invocation: true`, so I reach them and you do 
 | `/frontend-audit` | Audit frontend quality, states, responsiveness, and anti-patterns without editing files | frontend-engineer |
 | `/frontend-critique` | Critique frontend UX and visual direction, then suggest targeted improvements | frontend-engineer |
 | `/frontend-polish` | Apply focused frontend polish before handoff with verification and restraint | frontend-engineer |
-| `/agent-builder` | Create or modify an agent, skill, or command | — (inline) |
+| `/skill-builder` | Create or modify a skill or an agent | — (inline) |
 | `/agent-review` | Review agents, skills, and commands for correctness and consistency | agent-reviewer |
 | `/eval-triage` | Turn an eval findings file into a fix brief: a section per suite target for `/agent-builder`, eval-case changes applied by hand | — (fork) |
 | `/spec` | Research a goal and produce a design spec with task checklist | — (inline) |
@@ -84,8 +84,8 @@ Every command sets `disable-model-invocation: true`, so I reach them and you do 
 | A project whose design record is spiraling | `/record-audit` → `/spec` or the implementation command for any code work → `/commit` |
 | Security-sensitive change | `/spec` or implementation command → `/full-review` → `/test` → `/commit` |
 | Documentation update | `/docs` → `/code-review` if the doc change affects technical accuracy significantly → `/commit` |
-| Agent/skill/command changes | `/agent-review` → `/agent-builder` → `/agent-review` → `/commit` |
-| Eval failures → fixes | `scripts/run-evals.py --findings <file>` → `/eval-triage <file>` → `/agent-builder` per brief section → `scripts/run-evals.py --only <glob>` → `/commit` |
+| Skill or agent changes | `/agent-review` → `/skill-builder` → `/agent-review` → `/commit` |
+| Eval failures → fixes | `scripts/run-evals.py --findings <file>` → `/eval-triage <file>` → `/skill-builder` per brief section → `scripts/run-evals.py --only <glob>` → `/commit` |
 | Release preparation | `/code-review` or `/test` as needed → `/release` |
 | A session went sideways | `/retro` in that session → apply the picks → `/commit` |
 

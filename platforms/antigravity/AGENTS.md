@@ -34,7 +34,7 @@ knowledge for a particular kind of task.
 | Before shipping something risky | `blast-radius` |
 | Security-sensitive change | `security-analysis` alongside the domain skill |
 | Documentation | `doc-templates` → `unslop` |
-| Agent or skill changes | `agent-authoring` |
+| Skill or agent changes | `skill-builder` |
 | Committing | `git-conventions` |
 
 ## General Guidelines

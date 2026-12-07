@@ -59,7 +59,7 @@ Two rules follow:
   one harness reads and the others ignore, such as Claude's `context:` and
   `agent:`. Anything that cannot be said neutrally belongs in a platform's index.
 
-Harness-specific schemas live in `agent-authoring/reference/<harness>.md`, so
+Harness-specific schemas live in `skill-builder/reference/<harness>.md`, so
 even that skill is shared; its core stays neutral.
 
 Sharing a skill with a platform is opt-in by existence: create
@@ -96,8 +96,8 @@ metadata. CI runs it on every push, and `.githooks/pre-commit` runs it before an
 commit touching `skills/`, `platforms/`, or `scripts/` once `core.hooksPath` points
 at `.githooks` (the dotfiles `make install` sets that).
 
-For the schemas and file layout of agents, skills, and commands, use the
-`agent-authoring` skill — it is the source of truth for frontmatter keys and
+For the schemas and file layout of skills and agents, use the
+`skill-builder` skill — it is the source of truth for frontmatter keys and
 conventions.
 
 ### The model's own audit
@@ -179,7 +179,7 @@ sides, to that file. It creates the directory if needed. Run
 `/eval-triage evals/triage/findings.json` yourself; it writes a brief to
 `evals/triage/<date>-brief.md`. The brief has one section per suite target to
 change, and a separate section of eval-case edits that you apply by hand. Apply a
-suite section with `/agent-builder apply section N of <brief>`, one at a time, then
+suite section with `/skill-builder apply section N of <brief>`, one at a time, then
 prove it with the `--only` command the section names. `evals/triage/` is gitignored.
 
 To add a routing case, add an entry to `evals/routing.yaml`: `expect: <name>`,
