@@ -192,12 +192,17 @@ def check_agent_skill_refs() -> str:
 
 
 def check_command_agent_refs() -> str:
-    for name, fm in C_COMMANDS.items():
-        a = fm.get("agent")
-        if a and a not in C_AGENTS and a not in BUILTIN_AGENTS:
-            fail(f"claude command '{name}' routes to unknown agent '{a}'")
-    routed = sum(1 for fm in C_COMMANDS.values() if fm.get("agent"))
-    return f"{routed} of {len(C_COMMANDS)} claude commands name an agent, all resolving"
+    """Every command or skill that routes with agent: names a real Claude agent."""
+    routed = 0
+    for label, inv in (("claude command", C_COMMANDS), ("skill", C_SKILLS)):
+        for name, fm in inv.items():
+            a = fm.get("agent")
+            if not a:
+                continue
+            routed += 1
+            if a not in C_AGENTS and a not in BUILTIN_AGENTS:
+                fail(f"{label} '{name}' routes to unknown agent '{a}'")
+    return f"{routed} commands and skills name an agent, all resolving"
 
 
 def check_command_invocation() -> str:
@@ -374,7 +379,14 @@ def index_tokens(path: Path) -> tuple[set[str], set[str], set[str]]:
 
 
 def check_index(index: Path, skills: dict, agents: dict, commands: dict,
-                require_mentions: bool = True) -> str:
+                require_mentions: bool = True, hides_explicit: bool = True) -> str:
+    """Every name an index lists exists, and everything it must mention is mentioned.
+
+    A `/name` token resolves to a command or to a skill, since a skill is invoked
+    by the same name. An explicit-only skill must be mentioned even when skill
+    mentions are otherwise not required: a harness that hides it from the model
+    (hides_explicit) leaves the index as the only place the model learns it exists.
+    """
     named_s, named_a, named_c = index_tokens(index)
     for s in sorted(named_s):
         if s not in skills:
@@ -383,8 +395,8 @@ def check_index(index: Path, skills: dict, agents: dict, commands: dict,
         if a not in agents and a not in BUILTIN_AGENTS:
             fail(f"{rel(index)}: lists agent '{a}', which does not exist")
     for c in sorted(named_c):
-        if c not in commands:
-            fail(f"{rel(index)}: lists command '{c}', which does not exist")
+        if c not in commands and c not in skills:
+            fail(f"{rel(index)}: lists command '{c}', which is neither a command nor a skill")
 
     # Existence -> mention, as a backticked token: `name`, `/name args`, `@name`,
     # or `$name` (Codex). A substring test let 'why' match inside any word.
@@ -404,6 +416,10 @@ def check_index(index: Path, skills: dict, agents: dict, commands: dict,
     for c in sorted(commands):
         if not mentioned(c):
             fail(f"{rel(index)}: command '{c}' exists but is never mentioned")
+    explicit = {n for n, fm in skills.items() if fm.get("disable-model-invocation")}
+    for s in sorted(explicit if hides_explicit else set()):
+        if not mentioned(s):
+            fail(f"{rel(index)}: explicit-only skill '{s}' exists but is never mentioned")
     on_disk = (f"{len(skills)}/{len(agents)}/{len(commands)} on disk all mentioned"
                if require_mentions else f"{len(commands)} commands on disk all mentioned")
     return f"{len(named_s)}/{len(named_a)}/{len(named_c)} skills/agents/commands named all exist; {on_disk}"
@@ -597,7 +613,8 @@ def main() -> int:
          lambda: check_countable_claims(CLAUDE / "CLAUDE.md", C_SKILLS, CORE / "skills")),
         ("codex index", lambda: check_index(CODEX / "AGENTS.md", X_SKILLS, {}, {})),
         ("antigravity index", lambda: check_index(ANTIGRAVITY / "AGENTS.md", A_SKILLS, {}, {},
-                                                  require_mentions=False)),
+                                                  require_mentions=False,
+                                                  hides_explicit=False)),
         ("antigravity phase counts",
          lambda: check_countable_claims(ANTIGRAVITY / "AGENTS.md", A_SKILLS, ANTIGRAVITY / "skills")),
         ("shared skill links", check_shared_links),
