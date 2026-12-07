@@ -33,7 +33,12 @@ Antigravity injects every discovered skill's name, path, and description on ever
 and reads `SKILL.md` on demand when the description matches or the user invokes
 `/skill-name`. `name` defaults to the directory name when omitted; this suite always sets
 it to match the directory so one file serves every harness. Extra keys used by other
-harnesses (such as `argument-hint`) are tolerated.
+harnesses (such as `argument-hint` and `disable-model-invocation`) are tolerated and
+ignored.
+
+Antigravity has no explicit-only flag, so a workflow skill linked here is listed, and
+model-invocable, like any other. Its description is carried on every turn, which is
+why a workflow skill's description stays under about 20 words.
 
 ## Custom Subagents
 
