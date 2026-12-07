@@ -155,7 +155,7 @@ spec later.
   - Allow `argument-hint`, `disable-model-invocation`, `context`, and `agent` as
     skill keys, and check that a skill's `agent:` resolves to a Claude agent.
   - Resolve a `/name` token in an index to a skill or a command.
-- [ ] 5. Fold the nine pairs, one commit each (blocked by 4b):
+- [x] 5. Fold the nine pairs, one commit each (blocked by 4b):
   - `git mv` the directory and set `name:`.
   - Merge in the wrapper's mode logic and scope line.
   - Delete the command file, and update its platform links and index rows in the
@@ -163,7 +163,7 @@ spec later.
   - Fix references across `skills/`: `coding-guardrails`,
     `debugging-methodology`, `frontend-patterns`, `skill-design`, and the
     references of `architecture-review` and `design-audit`.
-- [ ] 6. Build `skill-builder` and its reviewer, updating links and index rows
+- [x] 6. Build `skill-builder` and its reviewer, updating links and index rows
   in the same commits (blocked by 4b):
   - Create `skill-builder` from `agent-authoring` plus `/agent-builder`: drop the
     command artifact type, document workflow-skill frontmatter, and add
@@ -171,13 +171,13 @@ spec later.
   - Rename `platforms/claude/agents/agent-reviewer.md` to `skill-reviewer.md` and
     update its preloads.
   - Add the thin skill `skill-review`.
-- [ ] 7. Convert the 19 thin skills and `eval-triage` from their command files,
+- [x] 7. Convert the 19 thin skills and `eval-triage` from their command files,
   following the neutral body rules, each commit updating its own links and
   index rows (blocked by 4b):
   - Give each shared one an `agents/openai.yaml` with the policy set to false.
   - Delete `platforms/claude/commands/full-review.md`.
   - Verify argument passing on the first skill before converting the rest.
-- [ ] 8. Delete the emptied `platforms/claude/commands/`, and confirm every
+- [x] 8. Delete the emptied `platforms/claude/commands/`, and confirm every
   shared skill has its links under `platforms/codex/skills/` and
   `platforms/antigravity/skills/`, with `eval-triage` unlinked.
   (blocked by 5, 6, 7)
