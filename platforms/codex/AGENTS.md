@@ -18,6 +18,7 @@ plus the one domain skill that fits; adding more crowds out the actual task.
 | Skill | Description | Reach for it when |
 |---|---|---|
 | `architecture-review` | Architecture deepening workflow: find shallow modules, propose depth-increasing refactors, present markdown report of candidates, then grill on the chosen one with CONTEXT.md / ADR integration | A module feels shallow or hard to test |
+| `backend-engineer` | Implement or modify backend application code — handlers, services, validation, auth, integrations; explicit-only | Handing off straightforward backend work |
 | `backend-patterns` | House rules for application-layer code — authentication apart from authorization, an acyclic import graph, where each kind of validation lives, retries matched to idempotency, and structured logs plus a metrics endpoint as defaults. Load for handlers, services, validation, auth, integrations, and app-layer refactors; pair with database-patterns when SQL behavior is the real concern. | Writing handlers, services, auth, or integrations |
 | `blast-radius` | Find what a change breaks beyond its obvious callers, then prove the safety-critical fact by running code, ranking each claim on a verification ladder | About to ship a change that could break distant callers |
 | `ci-pipeline` | CI/CD stage order, architecture and coverage enforcement gates, auditing an inherited pipeline, per-stack reference workflows, and a discovery procedure for unfamiliar stacks | Building, auditing, or adding gates to a pipeline |
