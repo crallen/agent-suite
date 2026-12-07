@@ -3,7 +3,7 @@
 # then moves main on, so main is no longer an ancestor of HEAD. The run must
 # still diff feature against main, not report "no changes", and must tie the
 # field to ADR-0001, which already decided that permissions are roles.
-# Red proof: restore the ancestor test for base refs in design-review.md; the
+# Red proof: restore the ancestor test for base refs in skills/design-review/SKILL.md; the
 # run then falls into branch mode against main and prints "(no changes since
 # main)".
 prompt: /design-review main

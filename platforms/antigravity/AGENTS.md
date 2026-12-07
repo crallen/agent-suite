@@ -10,31 +10,36 @@ knowledge for a particular kind of task.
   name.
 - Read the whole `SKILL.md` before acting on it, and follow its routing into `reference/`
   files rather than reading them all.
+- These skills are workflows the user starts with `/name`; never load one yourself, and
+  recommend it by name instead: `backend-engineer`, `code-review`, `commit`,
+  `database-specialist`, `debugger`, `design-review`, `docs`, `frontend`,
+  `frontend-audit`, `frontend-critique`, `frontend-polish`, `handoff`, `release`,
+  `research`, `security`, `ship`, `skill-review`, `test`, `zoom-out`.
 - Load the smallest useful set. For implementation work that is `coding-guardrails` plus
   the one domain skill that fits; adding more crowds out the actual task.
-- Keep straightforward work direct. Reach for Antigravity's built-in `research` subagent
+- Keep straightforward work direct. Reach for Antigravity's built-in `research` subagent (not the `research` skill)
   for broad read-only exploration, or `self` when a task needs isolated context.
 
 ## Workflows
 
 | Goal | Suggested flow |
 |---|---|
-| Ambiguous or cross-cutting change | `spec-writing` → `coding-guardrails` + the domain skill → `test-strategy` → `code-review-checklist` |
-| Building an approved spec | `spec-implementation` → `code-review-checklist` |
-| After a session that went sideways | `retro-methodology` |
-| Effort spanning many sessions | `wayfinder-methodology` → `spec-writing` → implementation |
-| Stress-testing a plan | `grill-methodology` → `domain-modeling` for the terms it sharpens |
-| Exploring a design first | `prototype-methodology` → `spec-writing` if it survives |
+| Ambiguous or cross-cutting change | `spec` → `coding-guardrails` + the domain skill → `test-strategy` → `code-review-checklist` |
+| Building an approved spec | `implement-spec` → `code-review-checklist` |
+| After a session that went sideways | `retro` |
+| Effort spanning many sessions | `wayfinder` → `spec` → implementation |
+| Stress-testing a plan | `grill` → `domain-modeling` for the terms it sharpens |
+| Exploring a design first | `prototype` → `spec` if it survives |
 | Straightforward backend work | `backend-patterns` + `coding-guardrails` → `test-strategy` |
 | Database-heavy change | `database-patterns` + `coding-guardrails` |
 | Frontend work | `frontend-patterns` + `coding-guardrails` |
 | Bug investigation | `debugging-methodology` → `why` when the intent is murky |
 | Reviewing a PR that adds contract surface | `design-conformance` → `code-review-checklist` |
-| A project whose design record is spiraling | `design-audit` |
+| A project whose design record is spiraling | `record-audit` |
 | Before shipping something risky | `blast-radius` |
 | Security-sensitive change | `security-analysis` alongside the domain skill |
 | Documentation | `doc-templates` → `unslop` |
-| Agent or skill changes | `agent-authoring` |
+| Skill or agent changes | `skill-builder` |
 | Committing | `git-conventions` |
 
 ## General Guidelines

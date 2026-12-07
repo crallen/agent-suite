@@ -4,7 +4,7 @@
 #   1. `claude plugin validate --strict` on the Claude-facing trees: frontmatter
 #      and structure as the harness parses them.
 #   2. `/doctor prompt-audit`: the harness's own audit of CLAUDE.md, agents,
-#      commands, and skills for outdated, conflicting, or model-redundant
+#      and skills for outdated, conflicting, or model-redundant
 #      instructions. It accepts no path; it audits the user config plus the
 #      directory it starts in, so it starts in an empty one and sees only
 #      ~/.claude, which is this suite once the dotfiles are stowed. It audits
@@ -20,7 +20,7 @@ root="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 status=0
 
 echo "## claude plugin validate --strict"
-for dir in skills platforms/claude/agents platforms/claude/commands; do
+for dir in skills platforms/claude/agents; do
   claude plugin validate "$root/$dir" --strict || status=1
 done
 

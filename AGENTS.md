@@ -1,6 +1,6 @@
 # agent-suite
 
-The agents, skills, and commands shared across Claude Code, Codex, and Antigravity.
+The agents and skills shared across Claude Code, Codex, and Antigravity.
 Read this before changing anything here.
 
 This file is repo instructions — how to work *on* the suite. It is not any harness's
@@ -20,24 +20,26 @@ index document, skill directories symlinked back to `skills/`, and anything the
 harness needs in a shape the canonical tree does not provide.
 
 Skills are the only canonical tree. Claude Code has no skill directory of its own
-because it consumes that tree whole; its index, agents, and commands are the
+because it consumes that tree whole; its index and agents are the
 platform-specific part. Agent rosters are per-platform because nothing has ever
 been shared between them — each harness has its own frontmatter schema, and the
 two rosters have diverged in both size and membership.
 
 An agent must earn its slot by a capability, not by a topic. If a definition only
-carries a persona and preloads a skill, it is a skill and a command, not an agent
+carries a persona and preloads a skill, it is a workflow skill, not an agent
 — an agent is worth its always-loaded description only when it expresses something
 instructions cannot: tool restrictions the harness enforces, an MCP server,
 persistent memory, or a model pin. Claude Code's roster holds to this; it is the
 only harness here with a roster.
 
-Commands are not skills. A command is a single `.md` file under
-`platforms/<harness>/commands/`, invoked only by the user as `/name`, and it is
-platform-specific by nature — it names that harness's agents and uses its
-invocation syntax. Claude Code's set carries `disable-model-invocation: true`, which
-is the whole point of keeping them as commands: the harness enforces explicit-only
-invocation rather than an index asking the model nicely.
+Skills are the only invocable unit ([ADR 0003](docs/adr/0003-skills-are-the-only-invocable-unit.md)).
+A **workflow skill** is one the user invokes by name, `/name` or `$name`, to run a
+task: it carries `disable-model-invocation: true` for Claude Code and an
+`agents/openai.yaml` setting `policy.allow_implicit_invocation: false` for Codex,
+so the harness enforces explicit-only invocation rather than an index asking the
+model nicely. A **method skill** is one the model loads when its description
+matches. A workflow that only wrapped one method skill is that skill, under the
+workflow's name.
 
 ## Editing skills
 
@@ -53,16 +55,17 @@ Two rules follow:
 - **Never edit a platform's copy.** It is a symlink; you are editing the canonical
   file without realizing which one you changed.
 - **Keep shared content harness-neutral.** No tool names, invocation syntax, or
-  machinery specific to one harness. Anything that cannot be said neutrally belongs
-  in a platform's index, not in a skill.
+  machinery specific to one harness in a skill's body. Frontmatter may carry keys
+  one harness reads and the others ignore, such as Claude's `context:` and
+  `agent:`. Anything that cannot be said neutrally belongs in a platform's index.
 
-Harness-specific schemas live in `agent-authoring/reference/<harness>.md`, so
+Harness-specific schemas live in `skill-builder/reference/<harness>.md`, so
 even that skill is shared; its core stays neutral.
 
 Sharing a skill with a platform is opt-in by existence: create
 `platforms/<harness>/skills/<name>` as a symlink to `../../../skills/<name>`.
-`skill-design` is shared with no platform: it is guidance for writing the skills in
-this repo, not for doing work with them.
+`eval-triage` is shared with no platform: it drives this repo's Claude-only eval
+runner.
 
 ## Index documents
 
@@ -76,15 +79,16 @@ inject the listing from frontmatter themselves.
 
 ## Validating
 
-Run after any change to an agent, skill, command, or index document:
+Run after any change to an agent, skill, or index document:
 
 ```sh
 scripts/validate-config.py        # every check and what it covered; exit 1 on a problem
 scripts/validate-config.py -q     # only failures and the summary
 ```
 
-It covers reference integrity (agent → skill, command → agent, skill → reference
-file), index accuracy in both directions, frontmatter validity and known keys, tool
+It covers reference integrity (agent → skill, skill → agent, skill → reference
+file), index accuracy in both directions, explicit-only parity between Claude and
+Codex, frontmatter validity and known keys, tool
 names, color uniqueness, bare injection lines,
 that every platform skill directory is a live symlink into `skills/`, and that no doc
 outside `evals/` draws a file tree. It runs
@@ -93,20 +97,20 @@ metadata. CI runs it on every push, and `.githooks/pre-commit` runs it before an
 commit touching `skills/`, `platforms/`, or `scripts/` once `core.hooksPath` points
 at `.githooks` (the dotfiles `make install` sets that).
 
-For the schemas and file layout of agents, skills, and commands, use the
-`agent-authoring` skill — it is the source of truth for frontmatter keys and
+For the schemas and file layout of skills and agents, use the
+`skill-builder` skill — it is the source of truth for frontmatter keys and
 conventions.
 
 ### The model's own audit
 
 `scripts/doctor-audit.sh` asks Claude Code to judge the suite: `claude plugin
-validate --strict` on `skills/` and the Claude agents and commands, then
+validate --strict` on `skills/` and the Claude agents, then
 `/doctor prompt-audit`, the harness's check for instructions that are outdated,
 conflicting, or redundant for the current model. The audit takes no path. It
 reads `~/.claude`, so it sees the installed checkout rather than a worktree, and
 it starts in an empty directory so no project config joins in. It runs read-only
 in plan mode, re-enables the bundled skills the suite's settings turn off, makes
-model calls, and takes a few minutes, so it stays out of CI. `/agent-review` runs
+model calls, and takes a few minutes, so it stays out of CI. `/skill-review` runs
 it every time.
 
 ### Evals
@@ -114,7 +118,7 @@ it every time.
 The validator checks structure. It cannot tell whether a request still loads the
 right skill, or whether `/debugger` still reproduces a bug before editing. The evals
 check that behavior. Routing cases send a prompt and check which skill or agent
-loads. Behavior cases run a command against a fixture repo and assert on its tool
+loads. Behavior cases run a workflow skill or a prompt against a fixture repo and assert on its tool
 calls, final text, and the files it leaves.
 
 Run them on any PR that touches `skills/` or `platforms/`, and paste the report into
@@ -176,7 +180,7 @@ sides, to that file. It creates the directory if needed. Run
 `/eval-triage evals/triage/findings.json` yourself; it writes a brief to
 `evals/triage/<date>-brief.md`. The brief has one section per suite target to
 change, and a separate section of eval-case edits that you apply by hand. Apply a
-suite section with `/agent-builder apply section N of <brief>`, one at a time, then
+suite section with `/skill-builder apply section N of <brief>`, one at a time, then
 prove it with the `--only` command the section names. `evals/triage/` is gitignored.
 
 To add a routing case, add an entry to `evals/routing.yaml`: `expect: <name>`,

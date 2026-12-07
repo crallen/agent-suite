@@ -139,7 +139,7 @@ spec later.
 
 **Dotfiles branch `chore/retire-opencode`**
 
-- [ ] 3. Unstow and remove the `opencode` package, then bump the pointer
+- [x] 3. Unstow and remove the `opencode` package, then bump the pointer
   (blocked by 2 merged):
   - Run `stow -D opencode` and delete `opencode/`.
   - Drop it from `ALL` and `SUITE_PKGS` in `Makefile` and from `scripts/links.py`.
@@ -148,14 +148,14 @@ spec later.
 
 **Suite branch `feat/skills-invocable`**
 
-- [ ] 4. Write ADR 0003, rewrite the "Commands are not skills" section of
+- [x] 4. Write ADR 0003, rewrite the "Commands are not skills" section of
   `AGENTS.md`, and add the two terms to `CONTEXT.md`. (blocked by 2 merged)
-- [ ] 4b. Teach `scripts/validate-config.py` the transition, so tasks 5–7 commit
+- [x] 4b. Teach `scripts/validate-config.py` the transition, so tasks 5–7 commit
   green (blocked by 4):
   - Allow `argument-hint`, `disable-model-invocation`, `context`, and `agent` as
     skill keys, and check that a skill's `agent:` resolves to a Claude agent.
   - Resolve a `/name` token in an index to a skill or a command.
-- [ ] 5. Fold the nine pairs, one commit each (blocked by 4b):
+- [x] 5. Fold the nine pairs, one commit each (blocked by 4b):
   - `git mv` the directory and set `name:`.
   - Merge in the wrapper's mode logic and scope line.
   - Delete the command file, and update its platform links and index rows in the
@@ -163,7 +163,7 @@ spec later.
   - Fix references across `skills/`: `coding-guardrails`,
     `debugging-methodology`, `frontend-patterns`, `skill-design`, and the
     references of `architecture-review` and `design-audit`.
-- [ ] 6. Build `skill-builder` and its reviewer, updating links and index rows
+- [x] 6. Build `skill-builder` and its reviewer, updating links and index rows
   in the same commits (blocked by 4b):
   - Create `skill-builder` from `agent-authoring` plus `/agent-builder`: drop the
     command artifact type, document workflow-skill frontmatter, and add
@@ -171,30 +171,30 @@ spec later.
   - Rename `platforms/claude/agents/agent-reviewer.md` to `skill-reviewer.md` and
     update its preloads.
   - Add the thin skill `skill-review`.
-- [ ] 7. Convert the 19 thin skills and `eval-triage` from their command files,
+- [x] 7. Convert the 19 thin skills and `eval-triage` from their command files,
   following the neutral body rules, each commit updating its own links and
   index rows (blocked by 4b):
   - Give each shared one an `agents/openai.yaml` with the policy set to false.
   - Delete `platforms/claude/commands/full-review.md`.
   - Verify argument passing on the first skill before converting the rest.
-- [ ] 8. Delete the emptied `platforms/claude/commands/`, and confirm every
+- [x] 8. Delete the emptied `platforms/claude/commands/`, and confirm every
   shared skill has its links under `platforms/codex/skills/` and
   `platforms/antigravity/skills/`, with `eval-triage` unlinked.
   (blocked by 5, 6, 7)
-- [ ] 9. Restructure the indexes around the new skills (blocked by 8):
+- [x] 9. Restructure the indexes around the new skills (blocked by 8):
   - In `platforms/claude/CLAUDE.md`, replace the Commands section with Workflow
     skills and update the routing text.
   - Update the skills table and workflow rows in `platforms/codex/AGENTS.md`.
   - Update the workflows table in `platforms/antigravity/AGENTS.md`.
-- [ ] 10. Update `scripts/validate-config.py` (blocked by 8):
+- [x] 10. Update `scripts/validate-config.py` (blocked by 8):
   - Drop `C_COMMANDS`, `check_command_agent_refs`, and `check_command_invocation`.
   - Add `check_explicit_only`: a skill with `disable-model-invocation: true` and
     a Codex link has its `openai.yaml` policy set to false, and the reverse.
   - Resolve `/name` tokens in the indexes to skills only.
-- [ ] 11. In `scripts/run-evals.py`, drop `"commands"` from the link loop. Retarget
+- [x] 11. In `scripts/run-evals.py`, drop `"commands"` from the link loop. Retarget
   renamed skills in `evals/routing.yaml`, then run `scripts/test_evals.py`.
   (blocked by 5, 6)
-- [ ] 12. Update every mention of commands in `README.md`, `AGENTS.md`,
+- [x] 12. Update every mention of commands in `README.md`, `AGENTS.md`,
   `docs/roadmap.md` item 9, and `scripts/doctor-audit.sh`. Run the full evals
   and put the report in the PR body. (blocked by 9, 10, 11)
 

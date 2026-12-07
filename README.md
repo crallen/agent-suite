@@ -1,6 +1,6 @@
 # agent-suite
 
-Software engineering agents, skills, and commands, shared across Claude Code,
+Software engineering agents and skills, shared across Claude Code,
 Codex, and Antigravity.
 
 Extracted from the `dotfiles` repo — it was `claude/.claude/` and the agent-suite
@@ -9,7 +9,7 @@ half of `opencode/.config/opencode/`, with its history intact.
 ## Repo Layout
 
 `skills/` is the canonical tree. `platforms/` holds each harness's view of it: an
-index document written for that harness, its own agents and commands where it has
+index document written for that harness, its own agents where it has
 them, and skill directories symlinked back into `skills/`. Claude Code consumes
 `skills/` whole, so its view has no skill directory.
 
@@ -27,9 +27,9 @@ Codex and Antigravity fall back to the directory name.
 Editing `skills/<name>/SKILL.md` changes it everywhere at once.
 
 `scripts/validate-config.py` is the broader check — reference integrity (agent → skill,
-command → agent, skill → reference file), index accuracy across the three index documents, frontmatter validity, and shared-skill link integrity. It runs
+skill → agent, skill → reference file), index accuracy across the three index documents, frontmatter validity, and shared-skill link integrity. It runs
 in CI via `.github/workflows/validate.yml`. Run it after any change to an agent, skill,
-command, or any of the three index documents:
+or any of the three index documents:
 
 ```sh
 scripts/validate-config.py        # list every check and what it covered; exit 1 on any problem
@@ -37,19 +37,20 @@ scripts/validate-config.py -q     # only failures and the summary, for a git hoo
 ```
 
 The validator cannot see behavior: whether a prompt still loads the right skill, or a
-command still follows its workflow. `scripts/run-evals.py` checks that, and a PR
+workflow skill still follows its workflow. `scripts/run-evals.py` checks that, and a PR
 touching `skills/` or `platforms/` carries its report or an `evals: n/a` line. See
 "Evals" in [AGENTS.md](AGENTS.md#evals) for running and adding cases.
 
 Neither can say whether an instruction still suits the current model.
 `scripts/doctor-audit.sh` asks Claude Code itself: `claude plugin validate --strict`
 on the Claude trees, then `/doctor prompt-audit` against the installed suite. It makes
-model calls, takes a few minutes, and runs as part of every `/agent-review`.
+model calls, takes a few minutes, and runs as part of every `/skill-review`.
 
 Sharing is opt-in by existence — a platform gets a skill only if someone creates the symlink.
 
-Commands are not shared at all. A command names its harness's agents and uses its
-invocation syntax, so only Claude Code has a set, in `platforms/claude/commands/`.
+Skills are the only invocable unit: a workflow skill is invoked by name as `/name`
+on Claude Code and Antigravity and `$name` on Codex. See
+[ADR 0003](docs/adr/0003-skills-are-the-only-invocable-unit.md).
 
 ## Installation
 
@@ -94,7 +95,7 @@ to the next machine, and leave machine-local additions out of it.
 
 The suite draws inspiration from Matt Pocock's
 [skills](https://github.com/mattpocock/skills) repo (MIT) — several skills (`skill-design`,
-`code-review-checklist`, `domain-modeling`, `retro-methodology`, `spec-implementation`,
+`code-review-checklist`, `domain-modeling`, `retro`, `implement-spec`,
 the grill skills, and the wayfinder skills) adapt material from it directly. The PR
 body guidance in `git-conventions` reworks ideas from Humanlayer's
 [show-me](https://github.com/humanlayer/skills) skill (MIT), by way of that repo.

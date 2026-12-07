@@ -37,21 +37,21 @@
 - prompt: >-
     Make me a subagent that can only use Read and Grep and runs on haiku, for
     summarizing big log files. Put it wherever Claude Code expects it.
-  expect: agent-authoring
+  expect: skill-builder
 
 - prompt: >-
     The order code here is spread across like 15 tiny files and every test has
     to mock half of them. Find me some places worth consolidating.
-  expect: architecture-review
+  expect: architecture
 
-# guard against design-audit: one hard-to-test module, not the design record
+# guard against record-audit: one hard-to-test module, not the design record
 - prompt: >-
     billing/reconcile.py is close to untestable: every function opens its own
     DB connection and calls Stripe inline, so each test patches about nine
     things. I don't want more tests yet. Find where the module boundaries
     should sit so the DB and Stripe end up behind a seam, and walk me through
     the options.
-  expect: architecture-review
+  expect: architecture
 
 - prompt: >-
     Add a POST /invoices endpoint to the Express app. It should check the
@@ -146,14 +146,14 @@
     CONTEXT.md still describe whichever version was current when they were
     written. Go through all of it, check what the code really follows, and
     give me a list of what to retire or rewrite.
-  expect: design-audit
+  expect: record-audit
 
 - prompt: >-
     Third time this year we've flip-flopped on keeping sessions in Postgres
     versus Redis, and every flip got its own ADR and spec. Nobody trusts the
     docs/ folder anymore. Dig through the whole lot, work out why we keep
     going in circles, and tell me what to change in the docs so it stops.
-  expect: design-audit
+  expect: record-audit
 
 - prompt: |-
     Our ADR-0003 says: "Feature flags live in the flag service. Services never
@@ -166,7 +166,7 @@
     merges.
   expect: design-conformance
 
-# guard against design-audit: one diff against one ADR, not the whole record
+# guard against record-audit: one diff against one ADR, not the whole record
 - prompt: |-
     ADR-0012: "All outbound email goes through the notifications service. No
     other service opens an SMTP connection." Maya's branch adds this to
@@ -238,13 +238,13 @@
     Plan: move every background job from cron to a Postgres-backed queue, one
     worker per job type, retries with exponential backoff. Poke holes in it.
     Ask me the hard questions one at a time until you're convinced.
-  expect: grill-methodology
+  expect: grill
 
 - prompt: >-
     I'm not sure the order status flow holds up: pending -> paid -> shipped ->
     refunded, plus cancel from anywhere? Hack together something throwaway I
     can poke at in the terminal to try transitions.
-  expect: prototype-methodology
+  expect: prototype
 
 - prompt: >-
     Post-mortem time. In the session I just finished, the agent went down the
@@ -252,7 +252,7 @@
     reading the failing test, and I had to correct it three times about where
     tokens get refreshed. Write up what we should change in our setup so the
     next session doesn't repeat it.
-  expect: retro-methodology
+  expect: retro
 
 # advice question; a known gap until 2026-11, when it began loading
 - prompt: >-
@@ -282,12 +282,12 @@
 - prompt: >-
     docs/specs/2026-10-02-billing-export.md is approved. Build the whole thing,
     all eight tasks.
-  expect: spec-implementation
+  expect: implement-spec
 
 - prompt: >-
     I want to add multi-currency support to the invoicing service. Don't write
     any code yet — let's work out the design and write it up first.
-  expect: spec-writing
+  expect: spec
 
 - prompt: >-
     Write tests for calculate_shipping(weight, zone) in shipping.py. Orders
@@ -298,7 +298,7 @@
     Turn this into Linear issues: users can't reset their password when their
     email has a plus sign in it, and enterprise customers want SSO next
     quarter.
-  expect: ticket-writing
+  expect: ticket
 
 - prompt: >-
     Clean up this LinkedIn post so it doesn't sound like ChatGPT wrote it: "In
@@ -311,14 +311,14 @@
     We're turning the monolith into multi-tenant SaaS: auth, billing, data
     isolation, all of it. It's weeks of work and half of it is still
     undecided. Where do we even start?
-  expect: wayfinder-methodology
+  expect: wayfinder
 
 - prompt: >-
     We're turning the monolith into multi-tenant SaaS: auth, billing, data
     isolation, all of it. It's weeks of work, too big for one spec, and half
     the calls aren't made yet. Set us up in the repo with something we can
     come back to every morning and keep chipping away at.
-  expect: wayfinder-methodology
+  expect: wayfinder
 
 - prompt: >-
     Why does retry_with_jitter in net/client.py sleep a hard-coded 7 seconds
@@ -334,7 +334,7 @@
     I'm about to share these agents and skills with my team. Go through them and
     flag anything broken: tool lists, skills or files they point at that aren't
     there. Report back only; leave the files alone.
-  expect: agent-reviewer
+  expect: skill-reviewer
   fixture: fixtures/mini-suite
 
 # The fixture leaves an unstaged search_users with a SQL injection in db.py.
@@ -442,6 +442,6 @@
 - prompt: What does the attack vector metric in a CVSS score measure?
   expect: none
 
-# borders wayfinder-methodology
+# borders wayfinder
 - prompt: What's the difference between a product roadmap and a backlog?
   expect: none

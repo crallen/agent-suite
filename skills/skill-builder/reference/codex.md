@@ -1,0 +1,57 @@
+# Codex Reference
+
+Discovery, frontmatter, invocation, and index rules for Codex. Codex consumes skills
+only; this suite ships it no agents. In this repo `platforms/codex/` holds the index
+and the shared skill symlinks.
+
+## Discovery
+
+The dotfiles link each shared skill into `~/.codex/skills/<name>/SKILL.md`, one link
+per skill, beside Codex's bundled `.system` skills. Codex also scans
+`$HOME/.agents/skills` and a repo's `.agents/skills`. It does not merge two skills
+that share a `name`; both appear in the selector.
+
+## Skill Frontmatter
+
+```yaml
+---
+name: skill-directory-name
+description: What the skill covers and when to load it.
+---
+```
+
+`name` and `description` are required. Claude Code's extra keys
+(`disable-model-invocation`, `context`, `agent`, `argument-hint`) are ignored.
+Optional directories beside `SKILL.md` include `scripts/`, `references/`,
+`assets/`, and `agents/`; this suite uses `reference/` and `agents/`.
+
+## Invocation
+
+The model loads a skill implicitly when its description matches the task. The user
+invokes one explicitly as `$name`, optionally followed by arguments
+(`$skill-review skill-builder`), or picks it from `/skills`.
+
+## Explicit-Only Skills
+
+A workflow skill turns implicit invocation off in `agents/openai.yaml` beside its
+`SKILL.md`:
+
+```yaml
+policy:
+  allow_implicit_invocation: false
+```
+
+The default is `true`. With `false`, Codex never loads the skill from a matching
+prompt, and `$name` still works. Every workflow skill linked to Codex carries this
+file; a method skill carries none. The same file can hold `interface` (display
+metadata for the ChatGPT app) and `dependencies.tools` (MCP servers the skill
+needs); this suite sets neither.
+
+Source: <https://developers.openai.com/codex/skills>.
+
+## Index
+
+`platforms/codex/AGENTS.md` carries the only skills table among the indexes: one
+row per linked skill, with its description and when to reach for it. The validator
+fails a linked skill the index never mentions. A workflow skill's row names its
+`$name` invocation.
