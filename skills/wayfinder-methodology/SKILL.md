@@ -86,7 +86,7 @@ Every ticket is either **HITL** — worked *with* the user, who speaks for thems
 |---|---|---|
 | `research` | AFK | Surfacing a fact a decision waits on, from outside the working directory: third-party docs, an API's real behavior, a local knowledge base. Dispatch a read-only subagent for in-repo facts, a web-capable one when the answer lives on the web. |
 | `prototype` | HITL | Raise the fidelity of the discussion with a cheap, rough, concrete artifact to react to. Load `prototype-methodology`. Reach for it when *how should it look* or *how should it behave* is the open question. |
-| `grilling` | HITL | Conversation, and the default case. Load `grill-methodology` and `domain-modeling`. |
+| `grilling` | HITL | Conversation, and the default case. Load `grill` and `domain-modeling`. |
 | `task` | Either | Manual work that must happen before a decision can be made: signing up for a service so its API can be judged, provisioning access, moving data so its shape is visible. The one type that *does* rather than decides, and it earns its place by unblocking a decision. The agent drives it alone where it can; otherwise it hands the user a precise checklist. Its resolution records what was done plus any facts later tickets depend on. |
 
 ## Recording a resolution
@@ -95,7 +95,7 @@ A resolved ticket leaves **one line** under **Decisions so far**: the decision i
 
 Where the detail lives depends on how hard the decision is to reverse. Load `domain-modeling` for the ADR test and apply it here:
 
-- **Hard to reverse** — write an **ADR** in `docs/adr/` and cite it from the map line. This is the same durable-decision mechanism `grill-methodology` and `architecture-review` already use, so a wayfinder decision lands where every other architectural decision in the repo lands. The map holds the gist; the ADR holds the argument.
+- **Hard to reverse** — write an **ADR** in `docs/adr/` and cite it from the map line. This is the same durable-decision mechanism `grill` and `architecture-review` already use, so a wayfinder decision lands where every other architectural decision in the repo lands. The map holds the gist; the ADR holds the argument.
 - **Easy to reverse** — the one-line gist on the map is the whole record. Do not manufacture an ADR for it.
 - **A term the domain now needs** — add it to `CONTEXT.md`, again per `domain-modeling`.
 - **A workaround for a platform the effort builds on** — a decision that routes around a limitation in a repo or tool the effort lands in, or leans on its documented escape hatch, is a **deviation**, never "conventional placement". Name the limitation, put the platform fix (extend the schema, the generator, the shared module) beside the workaround as an option, and record which one the user chose and why. Other work copies an accepted deviation, so it is hard to reverse: give it an ADR.
@@ -125,7 +125,7 @@ When a ticket turns out to sit past the destination, remove its section and leav
 
 The user arrives with a loose idea. Charting is one session's work and hand-resolves nothing.
 
-1. **Name the destination.** Load `grill-methodology` and `domain-modeling`, and pin down what this map is finding its way to. The destination fixes the scope, so it settles first. Done when the user has agreed to a destination you can state in two lines.
+1. **Name the destination.** Load `grill` and `domain-modeling`, and pin down what this map is finding its way to. The destination fixes the scope, so it settles first. Done when the user has agreed to a destination you can state in two lines.
 2. **Map the frontier.** Grill again, **breadth-first** — fan out across the whole space rather than deep on any one thread, surfacing the open decisions and the steps takeable now. Done when the user has nothing further to add and you can name both the sharp questions and the fogged areas.
 3. **Write the map**, with the destination and notes filled in, Decisions-so-far empty, and the fog sketched into **Not yet specified**.
 4. **Write every ticket you can specify now**, wiring `after:` handles as you go. Done when at least one ticket is unblocked and every fogged area is either a ticket or a line under **Not yet specified**.
@@ -140,7 +140,7 @@ The user arrives with a map, and optionally a ticket. Without one, you pick the 
 
 1. **Read the map**, and orient to the destination before choosing anything.
 2. **Choose the ticket.** Use the one the user named, otherwise the first unblocked ticket under **Tickets**. If nothing is unblocked, say so rather than picking a blocked one.
-3. **Resolve it.** Work it by its type, loading whichever skills the **Notes** block names; when in doubt, `grill-methodology` and `domain-modeling`.
+3. **Resolve it.** Work it by its type, loading whichever skills the **Notes** block names; when in doubt, `grill` and `domain-modeling`.
 4. **Record the resolution** per *Recording a resolution*: remove the ticket's section, add its line to **Decisions so far**, and write the ADR or CONTEXT.md entry if the decision earns one.
 5. **Advance the frontier.** Add newly surfaced tickets, and graduate any fog the answer made specifiable — clearing each graduated patch from **Not yet specified** so it lives only as its ticket. If the answer puts a ticket past the destination, rule it out of scope rather than resolving it. If it invalidates part of the map, update or delete the affected tickets.
 6. **Report** the decision made, what it unblocked, and the new frontier. When no tickets remain, say the way is clear and name the handoff — usually `spec-writing`.

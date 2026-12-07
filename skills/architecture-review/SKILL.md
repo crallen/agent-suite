@@ -47,7 +47,7 @@ Hold interface proposals until the user picks a candidate; the grilling loop des
 
 ### 4. Grilling Loop
 
-Once the user picks a candidate, drop into a grilling conversation, run by `grill-methodology`. Walk the design tree with them — constraints, dependencies, the shape of the deepened module, what sits behind the seam, what tests survive.
+Once the user picks a candidate, drop into a grilling conversation, run by `grill`. Walk the design tree with them — constraints, dependencies, the shape of the deepened module, what sits behind the seam, what tests survive.
 
 Read `architecture-review/reference/deepening.md` to classify the candidate's dependencies and determine the right testing strategy across the seam.
 

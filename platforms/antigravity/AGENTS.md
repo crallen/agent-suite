@@ -23,7 +23,7 @@ knowledge for a particular kind of task.
 | Building an approved spec | `spec-implementation` → `code-review-checklist` |
 | After a session that went sideways | `retro-methodology` |
 | Effort spanning many sessions | `wayfinder-methodology` → `spec-writing` → implementation |
-| Stress-testing a plan | `grill-methodology` → `domain-modeling` for the terms it sharpens |
+| Stress-testing a plan | `grill` → `domain-modeling` for the terms it sharpens |
 | Exploring a design first | `prototype-methodology` → `spec-writing` if it survives |
 | Straightforward backend work | `backend-patterns` + `coding-guardrails` → `test-strategy` |
 | Database-heavy change | `database-patterns` + `coding-guardrails` |

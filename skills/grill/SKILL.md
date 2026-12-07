@@ -1,9 +1,12 @@
 ---
-name: grill-methodology
-description: Structured interrogation workflow for stress-testing a plan — one frontier question at a time with a recommendation, codebase-grounded answers, and a shared-understanding gate before any action. Load when the user wants to grill a plan or design; pairs with domain-modeling for terminology and ADR writes.
+name: grill
+description: Structured interrogation workflow for stress-testing a plan — one frontier question at a time with a recommendation, codebase-grounded answers, and a shared-understanding gate before any action. Load when the user wants to grill a plan or design, or invokes it by name; pairs with domain-modeling for terminology and ADR writes.
+argument-hint: [plan or topic to grill]
 ---
 
-# Grill Methodology
+# Grill
+
+Grill the plan or topic the user names: interrogation and design dialogue only, no implementation. Start by reading the repository state with `git status --short` and `git log --oneline -10`.
 
 Load `domain-modeling` alongside this skill: grilling reshapes the domain model as terms and decisions crystallize, and that skill owns the terminology lenses, CONTEXT.md upkeep, and ADR discipline.
 

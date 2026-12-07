@@ -21,7 +21,7 @@ For every repo a component lands in, read its documented conventions too: README
 
 One question per message. Prefer multiple choice; open-ended is fine when the problem is truly exploratory.
 
-Put the reasoning in prose, then letter the options inline (`A`, `B`, `C`) as a markdown list, one option per line, recommended option first and tagged "(Recommended)" after its label: `- **A.** Keep sessions in Postgres (Recommended)`. `grill-methodology` holds the full format.
+Put the reasoning in prose, then letter the options inline (`A`, `B`, `C`) as a markdown list, one option per line, recommended option first and tagged "(Recommended)" after its label: `- **A.** Keep sessions in Postgres (Recommended)`. `grill` holds the full format.
 
 Focus on purpose, constraints, and success criteria. Once those three are clear, stop asking.
 
