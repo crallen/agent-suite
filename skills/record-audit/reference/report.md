@@ -1,7 +1,7 @@
-# Design Audit Report
+# Record Audit Report
 
 The report is the audit's one durable output. Save it to
-`docs/audits/YYYY-MM-DD-design-audit.md`, or to the project's existing audit
+`docs/audits/YYYY-MM-DD-record-audit.md`, or to the project's existing audit
 directory under the same name. Triage on a resumed audit appends to the same file;
 a new audit writes a new one.
 
@@ -84,7 +84,7 @@ applied is evidence the fix did not hold, and its Proposed change says so.
 ## Skeleton
 
 ```markdown
-# Design Audit: YYYY-MM-DD
+# Record Audit: YYYY-MM-DD
 
 - **Commit audited:** <full SHA> on <default branch>
 - **Branches read:** <branch names, or "default only">

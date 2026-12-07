@@ -1,21 +1,36 @@
 ---
-name: design-audit
-description: Audit a whole project's design record (ADRs, specs, CONTEXT.md, wayfinder maps, roadmaps) against itself and against the code, name the spiral it is in, and end in owner-picked changes to the record. Load when asked to audit or clean up a project's ADRs, specs, or design docs as a whole, or when decisions keep being reversed and the record no longer matches the code.
+name: record-audit
+description: Audit a whole project's design record (ADRs, specs, CONTEXT.md, wayfinder maps, roadmaps) against itself and against the code, name the spiral it is in, and end in owner-picked changes to the record. Load when asked to audit or clean up a project's ADRs, specs, or design docs as a whole, when decisions keep being reversed and the record no longer matches the code, or when the user invokes it by name.
+argument-hint: [focus area or pass names, or a prior report path to resume triage (optional)]
 ---
 
-# Design Audit
+# Record Audit
 
 An audit of the **design record** as a whole: does it agree with itself, does it
 agree with the code, and which kind of spiral is it in? The output is a ranked
-report and owner-picked changes. Work the steps in order; each ends on its
+report and owner-picked changes to the record, never code changes. Load
+`domain-modeling` alongside this skill. Work the steps in order; each ends on its
 completion criterion.
+
+## Mode
+
+Pick the mode from what the user gave. A path to an existing audit report under
+`docs/audits/` means **resume**: skip to step 7 on that report, and re-read each
+picked finding's citation before applying it. Anything else is a **focus**, an
+area of the project or pass names, that narrows the passes and goes in the report
+header. Nothing given audits the whole record.
+
+Being asked for the audit is the request to save the report, so write it without
+asking first.
 
 ## Steps
 
 ### 1. Inventory the record
 
-List every record document on the default branch and on unmerged branches, with
-its kind, size, and last change. Read unmerged branches for record documents only.
+Start from `git log -1 --format='%H (%D)'`, `git branch -a --no-merged HEAD`, the
+glossary (`CONTEXT.md` or `CONTEXT-MAP.md`), and the Markdown files under
+`docs/adr`, `docs/specs`, and `docs/wayfinder`. List every record document on the
+default branch and on unmerged branches, with its kind, size, and last change. Read unmerged branches for record documents only.
 
 Authority order: `CONTEXT.md` for terms, the ADRs for decisions, specs for scope.
 Design docs, roadmaps, wayfinder maps, and guides are derived and lose any conflict.
@@ -35,9 +50,11 @@ Done when each pass has a measured list of what it reads in full.
 
 ### 3. Run the six passes
 
-Run them in parallel where the harness has subagents, in sequence otherwise. Each
+Run them in parallel where the harness has subagents, in sequence otherwise. Run
+each pass as a read-only reviewer subagent where the harness has one, so no pass
+can edit; it reads this skill by path, as the pass brief says. Each
 pass gets the inventory and the measured facts, and returns findings in the
-report's finding format. `design-audit/reference/passes.md` holds each pass's
+report's finding format. `record-audit/reference/passes.md` holds each pass's
 procedure, its brief, and the rules for premises and stated rules; read it before
 starting a pass.
 
@@ -54,7 +71,9 @@ Done when every pass has returned findings or is listed under Not audited.
 
 ### 4. Refute
 
-A second read, given only each claim and its citation, tries to disprove it. Drop
+A second read, given only each claim and its citation, tries to disprove it: a
+fresh read-only reviewer subagent per pass, given the refutation brief, so a run
+spawns twelve subagents at most. Write the report and run triage yourself. Drop
 a finding that fails, and one with no `path:line` or commit to cite.
 
 Done when every surviving finding records what the refutation tried.
@@ -73,7 +92,7 @@ every claim citing a finding.
 
 Each decision gets keep, revisit, or collapse. Each spec and derived doc gets keep,
 freeze, or cut. Verdicts are proposals. Write the report in the format of
-`design-audit/reference/report.md`.
+`record-audit/reference/report.md`.
 
 Done when every ADR, spec, and derived doc in the inventory has a verdict and the
 report is saved.

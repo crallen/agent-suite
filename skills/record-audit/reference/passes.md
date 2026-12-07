@@ -1,12 +1,12 @@
-# Design Audit Passes
+# Record Audit Passes
 
-The procedure for each of the six passes in `design-audit/SKILL.md` step 3, the
+The procedure for each of the six passes in `record-audit/SKILL.md` step 3, the
 brief a pass subagent receives, and the refutation brief for step 4. Each pass is
 its own section; a pass reads only its own section, the shared brief, and the
 files the brief names.
 
 Every finding a pass returns uses the finding format in
-`design-audit/reference/report.md`. A finding without a `path:line` or commit to
+`record-audit/reference/report.md`. A finding without a `path:line` or commit to
 cite is not a finding; leave it out rather than return it uncited.
 
 ## The Pass Brief
@@ -14,12 +14,12 @@ cite is not a finding; leave it out rather than return it uncited.
 The main session sends each pass subagent the same brief with the pass's fields
 filled in. Point at material that already lives in the repo; paste only what the
 main session produced in steps 1 and 2. Replace `<skills dir>`, in this brief and
-the refutation brief, with the absolute path where the harness installs skills;
-the command that runs the audit names it.
+the refutation brief, with the absolute path of the directory this skill is
+installed in, up to but not including `record-audit/`.
 
 ```text
-Read <skills dir>/design-audit/SKILL.md, then the "<Pass>" section of
-<skills dir>/design-audit/reference/passes.md, and run that pass. Change no
+Read <skills dir>/record-audit/SKILL.md, then the "<Pass>" section of
+<skills dir>/record-audit/reference/passes.md, and run that pass. Change no
 file, and do not read or write any persistent memory in this run.
 
 Repository: <path>, commit <sha>. Focus: <area, or "whole project">.
@@ -36,7 +36,7 @@ Return each finding with:
 - the claim, in one sentence
 - the citation: path:line or commit, with the cited text quoted
 - the proposed change to the record or the code
-Use the finding format in <skills dir>/design-audit/reference/report.md, not
+Use the finding format in <skills dir>/record-audit/reference/report.md, not
 any review format of your own. Then list what
 you could not read and why. If there are no findings, say so and list what
 you read.
@@ -131,7 +131,7 @@ or records "no factual premise stated".
 1. For each term `CONTEXT.md` defines, search the record for it and its synonyms,
    and compare each use with the definition.
 2. For each pair of documents that state the same thing differently, name the
-   winner by the authority order in `design-audit/SKILL.md` step 1: `CONTEXT.md`
+   winner by the authority order in `record-audit/SKILL.md` step 1: `CONTEXT.md`
    for terms, ADRs for decisions, specs for scope, derived docs last.
 3. Search each document for a stated expiry: "delete once", "until", "temporary",
    a date, a milestone. Check whether the condition has been met, and cite the
@@ -249,7 +249,7 @@ One refuter per pass, fresh, sees only the claims and citations, never the pass'
 reasoning. Strip every other field before sending.
 
 ```text
-Read the "Refutation" section of <skills dir>/design-audit/reference/passes.md.
+Read the "Refutation" section of <skills dir>/record-audit/reference/passes.md.
 Change no file, and do not read or write any persistent memory in this run.
 
 Repository: <path>, commit <sha>.
