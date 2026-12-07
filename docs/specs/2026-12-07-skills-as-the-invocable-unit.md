@@ -181,17 +181,17 @@ spec later.
   shared skill has its links under `platforms/codex/skills/` and
   `platforms/antigravity/skills/`, with `eval-triage` unlinked.
   (blocked by 5, 6, 7)
-- [ ] 9. Restructure the indexes around the new skills (blocked by 8):
+- [x] 9. Restructure the indexes around the new skills (blocked by 8):
   - In `platforms/claude/CLAUDE.md`, replace the Commands section with Workflow
     skills and update the routing text.
   - Update the skills table and workflow rows in `platforms/codex/AGENTS.md`.
   - Update the workflows table in `platforms/antigravity/AGENTS.md`.
-- [ ] 10. Update `scripts/validate-config.py` (blocked by 8):
+- [x] 10. Update `scripts/validate-config.py` (blocked by 8):
   - Drop `C_COMMANDS`, `check_command_agent_refs`, and `check_command_invocation`.
   - Add `check_explicit_only`: a skill with `disable-model-invocation: true` and
     a Codex link has its `openai.yaml` policy set to false, and the reverse.
   - Resolve `/name` tokens in the indexes to skills only.
-- [ ] 11. In `scripts/run-evals.py`, drop `"commands"` from the link loop. Retarget
+- [x] 11. In `scripts/run-evals.py`, drop `"commands"` from the link loop. Retarget
   renamed skills in `evals/routing.yaml`, then run `scripts/test_evals.py`.
   (blocked by 5, 6)
 - [ ] 12. Update every mention of commands in `README.md`, `AGENTS.md`,
