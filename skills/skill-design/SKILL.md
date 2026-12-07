@@ -11,18 +11,18 @@ A skill exists to wrangle determinism out of a stochastic system. **Predictabili
 
 This suite has two skill kinds, and they map onto one design axis — whether the **agent** can reach the skill or only the **human** can:
 
-- A **reference skill** is knowledge the agent reaches for mid-task. Its **description** lets the agent fire it autonomously, lets other skills reach it, and lets an agent preload it via `skills:`. It pays a permanent **context load** — the description sits in the window every turn, and a preloaded body is injected whole at startup. This is the model-invoked kind.
+- A **method skill** is knowledge the agent reaches for mid-task. Its **description** lets the agent fire it autonomously, lets other skills reach it, and lets an agent preload it via `skills:`. It pays a permanent **context load** — the description sits in the window every turn, and a preloaded body is injected whole at startup. This is the model-invoked kind.
 - A **workflow skill** is an action the human decides to take. It runs when the human names it, and preloading one makes no sense — it is a task prompt, not knowledge. It spends **cognitive load**: what the human must hold in their head, which skills exist and when to reach for each. That cost is the price of human agency, not something to minimize: spend it where human judgment matters, remove it where it does not. This is the user-invoked kind.
 
-This suite keeps the two kinds in separate places. Reference skills live under `skills/`. Workflow skills are the `/`-commands, and each harness holds its own set as plain files outside the skill tree — they name that harness's agents and use its invocation syntax, so there is nothing to share. Where a harness offers a key that strips the description from the agent's reach, the commands set it: they cost zero **context load**, and human-only invocation becomes something the harness enforces rather than an index asking the model nicely.
+Both kinds live under `skills/` and are shared, so a workflow skill's body stays as harness-neutral as a method skill's; anything only one harness reads goes in frontmatter. Where a harness offers a key that strips the description from the agent's reach, workflow skills set it: they cost zero **context load**, and human-only invocation becomes something the harness enforces rather than an index asking the model nicely. Where a harness has no such key, the description is still loaded, so keep it short.
 
-Choose by what the skill *is*: knowledge the agent should consult mid-task is a reference skill, an action the human initiates is a workflow skill. A reference skill may also take an argument when invoked by name; that does not make it a workflow skill. The cost follows from that choice — a reference skill's description is permanently loaded, so prune it hard; a workflow skill's is read by the human alone.
+Choose by what the skill *is*: knowledge the agent should consult mid-task is a method skill, an action the human initiates is a workflow skill. A method skill may also take an argument when invoked by name; that does not make it a workflow skill. The cost follows from that choice — a method skill's description is permanently loaded, so prune it hard; a workflow skill's is read by the human alone.
 
-When commands multiply past what the human can hold in their head, that piled-up cognitive load is cured by a **router**: one command that names the others and when to reach for each. (`frontend-patterns` plays an analogous routing role, though for reference files rather than commands.)
+When workflow skills multiply past what the human can hold in their head, that piled-up cognitive load is cured by a **router**: an index table that names them and when to reach for each. (`frontend-patterns` plays an analogous routing role, though for reference files rather than skills.)
 
 ## Writing the description
 
-A reference skill's **description** does two jobs — state what the skill is, and list the **branches** that should trigger it. Every word adds **context load**, so a description earns harder pruning than the body:
+A method skill's **description** does two jobs — state what the skill is, and list the **branches** that should trigger it. Every word adds **context load**, so a description earns harder pruning than the body:
 
 - **Front-load the leading word.** The description is where a **leading word** does its invocation work.
 - **One trigger per branch.** Synonyms renaming a single branch are **duplication** — collapse them; keep only genuinely distinct branches.

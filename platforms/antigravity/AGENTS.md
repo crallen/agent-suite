@@ -17,7 +17,7 @@ knowledge for a particular kind of task.
   `research`, `security`, `ship`, `skill-review`, `test`, `zoom-out`.
 - Load the smallest useful set. For implementation work that is `coding-guardrails` plus
   the one domain skill that fits; adding more crowds out the actual task.
-- Keep straightforward work direct. Reach for Antigravity's built-in `research` subagent
+- Keep straightforward work direct. Reach for Antigravity's built-in `research` subagent (not the `research` skill)
   for broad read-only exploration, or `self` when a task needs isolated context.
 
 ## Workflows

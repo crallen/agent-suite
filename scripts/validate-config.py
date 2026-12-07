@@ -179,7 +179,7 @@ def check_agent_skill_refs() -> str:
             n += 1
             if s not in C_SKILLS:
                 fail(f"claude agent '{name}' preloads unknown skill '{s}'")
-            elif C_SKILLS[s].get("disable-model-invocation"):
+            elif C_SKILLS[s].get("disable-model-invocation") is True:
                 fail(f"claude agent '{name}' preloads '{s}', which sets "
                      f"disable-model-invocation — workflow skills cannot be preloaded")
     return f"{n} preload refs across {len(C_AGENTS)} claude agents resolve and are preloadable"
@@ -217,7 +217,11 @@ def check_explicit_only() -> str:
             except yaml.YAMLError as e:
                 fail(f"{rel(policy_file)}: invalid YAML — {str(e).splitlines()[0]}")
                 continue
-            implicit = (data.get("policy") or {}).get("allow_implicit_invocation", True)
+            policy = data.get("policy") if isinstance(data, dict) else None
+            if not isinstance(policy, dict):
+                fail(f"{rel(policy_file)}: needs a policy: mapping")
+                continue
+            implicit = policy.get("allow_implicit_invocation", True)
         explicit = fm.get("disable-model-invocation") is True
         if explicit:
             n += 1
@@ -384,12 +388,12 @@ def index_tokens(path: Path) -> tuple[set[str], set[str], set[str]]:
 
 
 def check_index(index: Path, skills: dict, agents: dict,
-                require_mentions: bool = True, hides_explicit: bool = True) -> str:
+                require_mentions: bool = True) -> str:
     """Every name an index lists exists, and everything it must mention is mentioned.
 
     A `/name` token resolves to a skill, invoked by that name. An explicit-only skill must be mentioned even when skill
-    mentions are otherwise not required: a harness that hides it from the model
-    (hides_explicit) leaves the index as the only place the model learns it exists.
+    mentions are otherwise not required: Claude and Codex hide it from the model,
+    and Antigravity, with no explicit-only key, relies on its index to list it.
     """
     named_s, named_a, named_c = index_tokens(index)
     for s in sorted(named_s):
@@ -417,13 +421,13 @@ def check_index(index: Path, skills: dict, agents: dict,
     for a in sorted(agents if require_mentions else {}):
         if not mentioned(a):
             fail(f"{rel(index)}: agent '{a}' exists but is never mentioned")
-    explicit = {n for n, fm in skills.items() if fm.get("disable-model-invocation")}
-    for s in sorted(explicit if hides_explicit else set()):
+    explicit = {n for n, fm in skills.items() if fm.get("disable-model-invocation") is True}
+    for s in sorted(explicit):
         if not mentioned(s):
             fail(f"{rel(index)}: explicit-only skill '{s}' exists but is never mentioned")
     on_disk = (f"{len(skills)}/{len(agents)} skills/agents on disk all mentioned"
                if require_mentions else
-               f"{len(explicit) if hides_explicit else 0} explicit-only skills on disk all mentioned")
+               f"{len(explicit)} explicit-only skills on disk all mentioned")
     return (f"{len(named_s)} skills, {len(named_a)} agents, {len(named_c)} /names "
             f"listed all exist; {on_disk}")
 
@@ -615,8 +619,7 @@ def main() -> int:
          lambda: check_countable_claims(CLAUDE / "CLAUDE.md", C_SKILLS, CORE / "skills")),
         ("codex index", lambda: check_index(CODEX / "AGENTS.md", X_SKILLS, {})),
         ("antigravity index", lambda: check_index(ANTIGRAVITY / "AGENTS.md", A_SKILLS, {},
-                                                  require_mentions=False,
-                                                  hides_explicit=False)),
+                                                  require_mentions=False)),
         ("antigravity phase counts",
          lambda: check_countable_claims(ANTIGRAVITY / "AGENTS.md", A_SKILLS, ANTIGRAVITY / "skills")),
         ("shared skill links", check_shared_links),

@@ -9,7 +9,8 @@ wrapped one method skill is folded into it and renamed. The rest are thin
 Claude and `policy.allow_implicit_invocation: false` in `agents/openai.yaml` on
 Codex, with `context:` and `agent:` frontmatter that only Claude reads. Bodies stay
 harness-neutral, so a `!` injection line becomes a first step and an agent name
-lives in frontmatter, never in prose.
+lives in frontmatter, never in prose. This replaces the parts of ADRs 0001 and
+0002 that route work through commands; their agent rules stand.
 
 ## Considered Options
 

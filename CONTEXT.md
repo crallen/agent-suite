@@ -1,6 +1,6 @@
 # Agent suite
 
-Agents, skills, and commands shared across Claude Code, Codex, and Antigravity, and the
+Agents and skills shared across Claude Code, Codex, and Antigravity, and the
 evals that show they shape behavior.
 
 ## Language

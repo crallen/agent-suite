@@ -9,7 +9,7 @@ disable-model-invocation: true
 
 Review code for quality, security, performance, and maintainability issues. This is read-only; edit nothing.
 
-Start by picking the target: run `sh scripts/review-diff.sh --select <arguments>` from the `code-review-checklist` skill's directory (beside its SKILL.md), passing the arguments given with this invocation verbatim, or none when there are none. Act on what it prints:
+Start by picking the target: run `sh <dir>/scripts/review-diff.sh --select <arguments>` from the project root, where `<dir>` is the `code-review-checklist` skill's directory (the one holding its SKILL.md), passing the arguments given with this invocation verbatim, or none when there are none. Act on what it prints:
 
 - **A diff**: review it. Apply a leading `Focus:` line, and repeat a leading `Note:` line in the report.
 - **`(focus: …)`**: review the named files or scope directly.

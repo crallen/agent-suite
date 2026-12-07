@@ -64,8 +64,8 @@ even that skill is shared; its core stays neutral.
 
 Sharing a skill with a platform is opt-in by existence: create
 `platforms/<harness>/skills/<name>` as a symlink to `../../../skills/<name>`.
-`skill-design` is shared with no platform: it is guidance for writing the skills in
-this repo, not for doing work with them.
+`eval-triage` is shared with no platform: it drives this repo's Claude-only eval
+runner.
 
 ## Index documents
 

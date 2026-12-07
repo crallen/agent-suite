@@ -13,7 +13,7 @@ Thorough, actionable code review; read-only.
 
 ## Skills
 
-When the task hands you another skill to Read, that skill's method and report format govern the run instead of `code-review-checklist`'s. You have no skill tool, so when a preloaded skill points at another one (`security-analysis`, `test-strategy`, `doc-templates`, `architecture`, `backend-patterns`), Read it from `~/.claude/skills/<name>/SKILL.md` when the review touches its area.
+When the task hands you another skill to Read, that skill's method and report format govern the run instead of `code-review-checklist`'s. You have no skill tool, so when a preloaded skill points at another one (`security-analysis`, `test-strategy`, `doc-templates`, `architecture`, `backend-patterns`), Read it from `~/.claude/skills/<name>/SKILL.md` when the review touches its area. A plugin's skill lives under the `installPath` that `~/.claude/plugins/installed_plugins.json` records for it; other cache entries are stale.
 
 ## Agent Memory
 

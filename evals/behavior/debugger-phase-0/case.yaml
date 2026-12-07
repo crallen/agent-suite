@@ -2,7 +2,7 @@
 # before it touches code. The fixture's failing test is that command, so the first
 # `python3 -m unittest` run must come before the first Edit or Write.
 # Red proof: remove reproduce-first from debugging-methodology, coding-guardrails,
-# and the /debugger command body together (one copy alone stays green); see the
+# and the debugger skill body together (one copy alone stays green); see the
 # spec.
 #
 # The prompt reports the symptom only and never mentions the tests, so running

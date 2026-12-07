@@ -1,6 +1,6 @@
 ---
 name: architecture
-description: Architecture deepening workflow — finds shallow modules, proposes refactors that increase depth (leverage + locality), then grills on the chosen one. Load when the user wants to improve architecture, find refactoring opportunities, or make a codebase more testable, and when the user invokes it by name.
+description: Architecture deepening workflow — finds shallow modules, proposes refactors that increase depth (leverage + locality), then grills on the chosen one. Load when the user wants to improve architecture, find refactoring opportunities, or make a codebase more testable, or when the user invokes it by name.
 argument-hint: [area or concern to focus on, optional]
 ---
 

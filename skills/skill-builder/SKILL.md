@@ -134,7 +134,7 @@ checks this too.
 - `coding-guardrails` for any agent that implements code or configuration, or
   reviews a diff for quality. Analysis agents with their own rubric (security,
   frontend audit) and documentation agents go without it.
-- `spec-writing` for design-first planning.
+- `spec` for design-first planning.
 
 Wire them in through the harness's preload mechanism rather than a runtime
 instruction, so they are present even for agents whose tool set excludes the

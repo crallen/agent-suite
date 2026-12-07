@@ -1,7 +1,7 @@
 #!/bin/sh
-# Print the diff a review command works from, refusing when a changed path looks
+# Print the diff a review skill works from, refusing when a changed path looks
 # secret-bearing. The single home for that path screen and for review-target
-# selection: the review commands of every harness call this instead of carrying
+# selection: the review skills call this instead of carrying
 # their own copy.
 #
 #   review-diff.sh          pending changes: staged if any, else unstaged, plus
