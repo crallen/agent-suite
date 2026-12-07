@@ -7,6 +7,8 @@ knowledge for a particular kind of task.
 
 - A skill loads **automatically** when its description matches the work at hand.
 - Invoke one **explicitly** with `$skill-name` — `$why`, `$unslop`, `$blast-radius`.
+- A skill marked explicit-only below is a workflow the user starts with `$name`,
+  such as `$commit` or `$code-review`. Never start one yourself; recommend it by name.
 - Read the whole `SKILL.md` before acting on it, and follow its routing into
   `reference/` files rather than reading them all.
 
@@ -81,7 +83,8 @@ plus the one domain skill that fits; adding more crowds out the actual task.
 | Before shipping something risky | `blast-radius` |
 | Security-sensitive change | `security-analysis` alongside the domain skill |
 | Documentation | `doc-templates` → `unslop` |
-| Committing | `git-conventions` |
+| Committing | `git-conventions`, or the user's `$commit` / `$ship` |
+| Reviewing a change | the user's `$code-review`, `$security`, or `$design-review` |
 
 ## General Guidelines
 
