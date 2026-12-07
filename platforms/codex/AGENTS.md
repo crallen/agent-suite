@@ -42,6 +42,7 @@ plus the one domain skill that fits; adding more crowds out the actual task.
 | `unslop` | Cut AI tells from any writing (puffery, AI vocabulary, punctuation/list overuse, hedging, voiceless prose), then restore a human voice | Finalizing prose a human will read |
 | `wayfinder-methodology` | Multi-session effort mapping: chart a destination plus decision tickets in-repo, work the frontier one decision per session, hold unsharpened work as fog of war | Planning an effort too big for one session |
 | `why` | Reconstruct why code is shaped as it is — recover rationale from git history, PRs, issues, comments, and ADRs, each claim cited with stated confidence and gaps named | The intent behind existing code is unclear |
+| `zoom-out` | Map the modules and callers around an unfamiliar area of code, in the project's domain vocabulary; explicit-only | Orienting in an unfamiliar area before changing it |
 
 ## Workflows
 
