@@ -21,7 +21,7 @@ knowledge for a particular kind of task.
 |---|---|
 | Ambiguous or cross-cutting change | `spec-writing` → `coding-guardrails` + the domain skill → `test-strategy` → `code-review-checklist` |
 | Building an approved spec | `spec-implementation` → `code-review-checklist` |
-| After a session that went sideways | `retro-methodology` |
+| After a session that went sideways | `retro` |
 | Effort spanning many sessions | `wayfinder` → `spec-writing` → implementation |
 | Stress-testing a plan | `grill` → `domain-modeling` for the terms it sharpens |
 | Exploring a design first | `prototype` → `spec-writing` if it survives |

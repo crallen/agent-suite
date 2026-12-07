@@ -1,9 +1,10 @@
 ---
-name: retro-methodology
-description: Session retrospective aimed at the agent's environment rather than the code — find the friction in a finished session and propose the navigation pointer, automated check, review standard, or steering-file cut that removes it. Load when asked for a retro or retrospective on a coding session, or after a build or bug fix that went sideways.
+name: retro
+description: Session retrospective aimed at the agent's environment rather than the code — find the friction in a finished session and propose the navigation pointer, automated check, review standard, or steering-file cut that removes it. Load when asked for a retro or retrospective on a coding session, or after a build or bug fix that went sideways, or when the user invokes it by name.
+argument-hint: [session to look back on (optional; defaults to this one)]
 ---
 
-# Retro Methodology
+# Retro
 
 A **retrospective** looks back over one coding session and proposes changes to the **environment** the agent worked in: the steering files, checks, standards, and tooling that shape every future run. The code the session produced is out of scope; review owns that.
 
@@ -11,7 +12,7 @@ The output is a ranked list of proposals. Nothing is edited until the user picks
 
 ## Steps
 
-1. **Read the primary sources.** The session the user names, or the current one by default: the conversation or its log, the diff and commits it produced, and the steering files that were loaded (`CLAUDE.md`, `AGENTS.md`, any skill it used). Done when you can replay the session's turning points without guessing.
+1. **Read the primary sources.** The session the user names, or the current one by default: the conversation or its log, the diff and commits it produced, and the steering files that were loaded (`CLAUDE.md`, `AGENTS.md`, `CODING_STANDARDS.md`, `CONTRIBUTING.md`, any skill it used). Start with `git log --oneline -10` for the session's likely commit range and a check for which of those steering files the repo has. Done when you can replay the session's turning points without guessing.
 
 2. **List the friction.** Every moment the session lost time or went wrong, each as one concrete event with its evidence: a correction from the user, a wrong turn, the same lookup made twice, a failure caught late, an expensive call, a fact the agent needed and could not reach. Done when every correction and every wrong turn in the session is on the list.
 

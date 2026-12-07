@@ -116,5 +116,5 @@ Required before declaring done:
 - [ ] Throwaway prototypes or harnesses deleted
 - [ ] The hypothesis that turned out correct is stated in the commit / PR message — so the next debugger learns
 
-**Then ask: what would have prevented this bug?** If the answer involves architectural change (no good test seam, tangled callers, hidden coupling), hand off to `architecture-review` with the specifics. If it is a missing check, pointer, or standard in the agent's environment, that is a `retro-methodology` finding. Make the recommendation *after* the fix is in — you have more information now than when you started.
+**Then ask: what would have prevented this bug?** If the answer involves architectural change (no good test seam, tangled callers, hidden coupling), hand off to `architecture-review` with the specifics. If it is a missing check, pointer, or standard in the agent's environment, that is a `retro` finding. Make the recommendation *after* the fix is in — you have more information now than when you started.
 
