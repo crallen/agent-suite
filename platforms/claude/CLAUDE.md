@@ -34,7 +34,6 @@ Every command sets `disable-model-invocation: true`, so I reach them and you do 
 |---|---|---|
 | `/code-review` | Review pending changes, changes since a base ref, or the full codebase when the working tree is clean | code-reviewer |
 | `/security` | Run a security assessment on code and dependencies | security-analyst |
-| `/full-review` | Run a code quality review and security audit in parallel | code-reviewer + security-analyst |
 | `/design-review` | Judge whether a PR, branch, or changes since a base ref fit the recorded design: ADRs, ownership, existing mechanisms, contract growth, spec scope | code-reviewer |
 | `/record-audit` | Audit the whole design record (ADRs, specs, CONTEXT.md, maps) against itself and the code, diagnose its spiral, then apply the picks | inline + code-reviewer subagents |
 | `/test` | Run tests and analyze results | — (fork) |
@@ -82,7 +81,7 @@ Every command sets `disable-model-invocation: true`, so I reach them and you do 
 | Bug investigation | `/debugger` → specialist follow-up if needed → `/test` → `/code-review` → `/commit` |
 | Reviewing a PR that adds contract surface (API fields, claims, schema, events) | `/design-review <n>` → `gh pr checkout <n>` → `/code-review <base>` |
 | A project whose design record is spiraling | `/record-audit` → `/spec` or the implementation command for any code work → `/commit` |
-| Security-sensitive change | `/spec` or implementation command → `/full-review` → `/test` → `/commit` |
+| Security-sensitive change | `/spec` or implementation command → `/code-review` + `/security` → `/test` → `/commit` |
 | Documentation update | `/docs` → `/code-review` if the doc change affects technical accuracy significantly → `/commit` |
 | Agent/skill/command changes | `/agent-review` → `/agent-builder` → `/agent-review` → `/commit` |
 | Eval failures → fixes | `scripts/run-evals.py --findings <file>` → `/eval-triage <file>` → `/agent-builder` per brief section → `scripts/run-evals.py --only <glob>` → `/commit` |
