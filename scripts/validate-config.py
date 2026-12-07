@@ -6,7 +6,7 @@
 """Validate the suite and its three platform views for integrity and parity.
 
 Checks that identifiers match filenames, that every cross-reference resolves
-(agent -> skill, command -> agent, skill -> reference file), that the index
+(agent -> skill, skill -> agent, skill -> reference file), that the index
 documents (one per platform under platforms/) neither name
 artifacts that don't exist nor omit ones that do, and that the shared skills
 are symlinked to their canonical top-level source.
@@ -71,10 +71,6 @@ ALLOWED_KEYS = {
         "name", "description", "tools", "disallowedTools", "model", "permissionMode",
         "maxTurns", "skills", "mcpServers", "hooks", "memory", "background",
         "omitClaudeMd", "effort", "isolation", "color", "initialPrompt", "experimental",
-    },
-    "claude command": {
-        "description", "argument-hint", "disable-model-invocation", "user-invocable",
-        "allowed-tools", "model", "effort", "context", "agent", "hooks",
     },
     "skill": {
         "name", "description", "argument-hint", "disable-model-invocation",
@@ -146,15 +142,13 @@ C_SKILLS = skill_dirs(CORE / "skills")
 X_SKILLS = skill_dirs(CODEX / "skills")
 A_SKILLS = skill_dirs(ANTIGRAVITY / "skills")
 C_AGENTS = md_files(CLAUDE / "agents")
-C_COMMANDS = md_files(CLAUDE / "commands")
 
 
 # -------------------------------------------------------------------- checks
 
 def check_descriptions() -> str:
     n = 0
-    for label, inv in (("claude skill", C_SKILLS), ("claude agent", C_AGENTS),
-                       ("claude command", C_COMMANDS)):
+    for label, inv in (("claude skill", C_SKILLS), ("claude agent", C_AGENTS)):
         for name, fm in inv.items():
             n += 1
             if not fm.get("description"):
@@ -191,48 +185,56 @@ def check_agent_skill_refs() -> str:
     return f"{n} preload refs across {len(C_AGENTS)} claude agents resolve and are preloadable"
 
 
-def check_command_agent_refs() -> str:
-    """Every command or skill that routes with agent: names a real Claude agent."""
+def check_skill_agent_refs() -> str:
+    """Every skill that routes with agent: names a real Claude agent."""
     routed = 0
-    for label, inv in (("claude command", C_COMMANDS), ("skill", C_SKILLS)):
-        for name, fm in inv.items():
-            a = fm.get("agent")
-            if not a:
-                continue
-            routed += 1
-            if a not in C_AGENTS and a not in BUILTIN_AGENTS:
-                fail(f"{label} '{name}' routes to unknown agent '{a}'")
-    return f"{routed} commands and skills name an agent, all resolving"
+    for name, fm in C_SKILLS.items():
+        a = fm.get("agent")
+        if not a:
+            continue
+        routed += 1
+        if a not in C_AGENTS and a not in BUILTIN_AGENTS:
+            fail(f"skill '{name}' routes to unknown agent '{a}'")
+    return f"{routed} skills name an agent, all resolving"
 
 
-def check_command_invocation() -> str:
-    """Every claude command is explicit-only, and no skill masquerades as one.
+def check_explicit_only() -> str:
+    """A skill is explicit-only on Claude exactly when it is on Codex.
 
-    These were workflow skills once, which cost them disable-model-invocation:
-    a skill that sets it cannot be reached by /name at all, so the key had to go
-    and an index paragraph asked the model not to self-invoke instead. Restoring
-    them as commands restored the frontmatter switch. Enforce it here so the
-    guarantee is structural rather than a habit.
+    Claude reads disable-model-invocation: true from the frontmatter; Codex reads
+    policy.allow_implicit_invocation: false from agents/openai.yaml. A workflow
+    skill linked to Codex without the policy would be started by the model there.
+    A skill that is not linked to Codex needs no policy file, and one that sets the
+    policy without the frontmatter key is explicit-only on one harness only.
     """
-    for name, fm in C_COMMANDS.items():
-        if fm.get("disable-model-invocation") is not True:
-            fail(f"claude command '{name}': must set disable-model-invocation: true")
-        if fm.get("name"):
-            fail(f"claude command '{name}': carries a name: key, but a command is "
-                 f"identified by its filename")
-    for name in C_SKILLS:
-        if name in C_COMMANDS:
-            fail(f"'{name}' exists as both a skill and a claude command; "
-                 f"/{name} would be ambiguous")
-    return (f"{len(C_COMMANDS)} claude commands are explicit-only, "
-            f"none colliding with a skill name")
+    n = 0
+    for name, fm in C_SKILLS.items():
+        policy_file = CORE / "skills" / name / "agents" / "openai.yaml"
+        implicit = True
+        if policy_file.is_file():
+            try:
+                data = yaml.safe_load(policy_file.read_text()) or {}
+            except yaml.YAMLError as e:
+                fail(f"{rel(policy_file)}: invalid YAML — {str(e).splitlines()[0]}")
+                continue
+            implicit = (data.get("policy") or {}).get("allow_implicit_invocation", True)
+        explicit = fm.get("disable-model-invocation") is True
+        if explicit:
+            n += 1
+        if explicit and name in X_SKILLS and implicit is not False:
+            fail(f"skill '{name}': disable-model-invocation is true but {rel(policy_file)} "
+                 f"does not set policy.allow_implicit_invocation: false, so Codex would "
+                 f"start it on its own")
+        if not explicit and implicit is False:
+            fail(f"skill '{name}': {rel(policy_file)} makes it explicit-only on Codex, "
+                 f"but it lacks disable-model-invocation: true for Claude")
+    return f"{n} explicit-only skills agree between Claude frontmatter and Codex policy"
 
 
 def check_frontmatter_keys() -> str:
     """Every key is one the harness reads, and every tool name is a real tool."""
     n_keys = n_tools = 0
-    inventories = (("claude agent", C_AGENTS), ("claude command", C_COMMANDS),
-                   ("skill", C_SKILLS))
+    inventories = (("claude agent", C_AGENTS), ("skill", C_SKILLS))
     for label, inv in inventories:
         allowed = ALLOWED_KEYS[label]
         for name, fm in inv.items():
@@ -248,7 +250,7 @@ def check_frontmatter_keys() -> str:
                     n_tools += 1
                     if tool not in KNOWN_TOOLS and not tool.startswith("mcp__"):
                         fail(f"{label} '{name}': {field} names unknown tool '{tool}'")
-    return f"{n_keys} keys across three artifact types are known; {n_tools} tool names resolve"
+    return f"{n_keys} keys across two artifact types are known; {n_tools} tool names resolve"
 
 
 def check_colors() -> str:
@@ -278,8 +280,8 @@ def check_colors() -> str:
 def check_injection_lines() -> str:
     """No skill or agent body starts a line with a shell injection.
 
-    Commands run their !`...` lines on purpose; a skill or agent that carries one
-    outside a code fence either runs it unexpectedly or ships a dead literal.
+    Claude Code runs a !`...` line when it loads the file, and every other harness
+    ships it as a dead literal, so a shared body says it as a first step instead.
     """
     n = 0
     roots = (CORE / "skills", CLAUDE / "agents")
@@ -296,7 +298,7 @@ def check_injection_lines() -> str:
 
 
 def check_skill_placeholders() -> str:
-    """No SKILL.md carries a command argument placeholder.
+    """No SKILL.md carries an argument placeholder.
 
     Claude Code substitutes $ARGUMENTS and $N in a skill body when it loads, so a
     skill that mentions one, even inside inline code, reaches the agent with the
@@ -362,8 +364,11 @@ def check_reference_pointers() -> str:
 
 
 def index_tokens(path: Path) -> tuple[set[str], set[str], set[str]]:
-    """Backticked first-column identifiers, split into (skills, agents, commands)."""
-    skills, agents, commands = set(), set(), set()
+    """Backticked first-column identifiers, split into (skills, agents, invoked).
+
+    `invoked` holds `/name` tokens, a skill the user invokes by name.
+    """
+    skills, agents, invoked = set(), set(), set()
     for line in path.read_text().splitlines():
         m = re.match(r"^\|\s*`([^`]+)`\s*\|", line)
         if not m:
@@ -372,18 +377,17 @@ def index_tokens(path: Path) -> tuple[set[str], set[str], set[str]]:
         if tok.startswith("@"):
             agents.add(tok[1:])
         elif tok.startswith("/"):
-            commands.add(tok[1:].split()[0])
+            invoked.add(tok[1:].split()[0])
         else:
             skills.add(tok.split()[0])
-    return skills, agents, commands
+    return skills, agents, invoked
 
 
-def check_index(index: Path, skills: dict, agents: dict, commands: dict,
+def check_index(index: Path, skills: dict, agents: dict,
                 require_mentions: bool = True, hides_explicit: bool = True) -> str:
     """Every name an index lists exists, and everything it must mention is mentioned.
 
-    A `/name` token resolves to a command or to a skill, since a skill is invoked
-    by the same name. An explicit-only skill must be mentioned even when skill
+    A `/name` token resolves to a skill, invoked by that name. An explicit-only skill must be mentioned even when skill
     mentions are otherwise not required: a harness that hides it from the model
     (hides_explicit) leaves the index as the only place the model learns it exists.
     """
@@ -395,8 +399,8 @@ def check_index(index: Path, skills: dict, agents: dict, commands: dict,
         if a not in agents and a not in BUILTIN_AGENTS:
             fail(f"{rel(index)}: lists agent '{a}', which does not exist")
     for c in sorted(named_c):
-        if c not in commands and c not in skills:
-            fail(f"{rel(index)}: lists command '{c}', which is neither a command nor a skill")
+        if c not in skills:
+            fail(f"{rel(index)}: lists '/{c}', which is not a skill")
 
     # Existence -> mention, as a backticked token: `name`, `/name args`, `@name`,
     # or `$name` (Codex). A substring test let 'why' match inside any word.
@@ -406,23 +410,22 @@ def check_index(index: Path, skills: dict, agents: dict, commands: dict,
         return re.search(r"`[/@$]?" + re.escape(name) + r"(?:\s[^`]*)?`", text) is not None
 
     # Claude Code injects the skill and agent listings itself, so its index only
-    # has to mention commands, which explicit-only invocation hides from the model.
+    # has to mention the explicit-only skills the harness hides from the model.
     for s in sorted(skills if require_mentions else {}):
         if not mentioned(s):
             fail(f"{rel(index)}: skill '{s}' exists but is never mentioned")
     for a in sorted(agents if require_mentions else {}):
         if not mentioned(a):
             fail(f"{rel(index)}: agent '{a}' exists but is never mentioned")
-    for c in sorted(commands):
-        if not mentioned(c):
-            fail(f"{rel(index)}: command '{c}' exists but is never mentioned")
     explicit = {n for n, fm in skills.items() if fm.get("disable-model-invocation")}
     for s in sorted(explicit if hides_explicit else set()):
         if not mentioned(s):
             fail(f"{rel(index)}: explicit-only skill '{s}' exists but is never mentioned")
-    on_disk = (f"{len(skills)}/{len(agents)}/{len(commands)} on disk all mentioned"
-               if require_mentions else f"{len(commands)} commands on disk all mentioned")
-    return f"{len(named_s)}/{len(named_a)}/{len(named_c)} skills/agents/commands named all exist; {on_disk}"
+    on_disk = (f"{len(skills)}/{len(agents)} skills/agents on disk all mentioned"
+               if require_mentions else
+               f"{len(explicit) if hides_explicit else 0} explicit-only skills on disk all mentioned")
+    return (f"{len(named_s)} skills, {len(named_a)} agents, {len(named_c)} /names "
+            f"listed all exist; {on_disk}")
 
 
 def check_countable_claims(index: Path, skills: dict, root: Path) -> str:
@@ -590,8 +593,7 @@ def main() -> int:
     quiet = "-q" in sys.argv or "--quiet" in sys.argv
 
     print("validating the core suite and its three platform views\n")
-    print(f"  inventory  claude: {len(C_SKILLS)} skills, {len(C_AGENTS)} agents, "
-          f"{len(C_COMMANDS)} commands")
+    print(f"  inventory  claude: {len(C_SKILLS)} skills, {len(C_AGENTS)} agents")
     print(f"             codex: {len(X_SKILLS)} skills")
     print(f"             antigravity: {len(A_SKILLS)} skills\n")
 
@@ -599,20 +601,20 @@ def main() -> int:
         ("descriptions", check_descriptions),
         ("identifiers", check_identifiers),
         ("agent skill refs", check_agent_skill_refs),
-        ("command agent refs", check_command_agent_refs),
-        ("command invocation", check_command_invocation),
+        ("skill agent refs", check_skill_agent_refs),
+        ("explicit-only", check_explicit_only),
         ("frontmatter keys", check_frontmatter_keys),
         ("colors", check_colors),
         ("injection lines", check_injection_lines),
         ("skill placeholders", check_skill_placeholders),
         ("reference pointers", check_reference_pointers),
         ("file trees", check_file_trees),
-        ("claude index", lambda: check_index(CLAUDE / "CLAUDE.md", C_SKILLS, C_AGENTS, C_COMMANDS,
+        ("claude index", lambda: check_index(CLAUDE / "CLAUDE.md", C_SKILLS, C_AGENTS,
                                              require_mentions=False)),
         ("claude phase counts",
          lambda: check_countable_claims(CLAUDE / "CLAUDE.md", C_SKILLS, CORE / "skills")),
-        ("codex index", lambda: check_index(CODEX / "AGENTS.md", X_SKILLS, {}, {})),
-        ("antigravity index", lambda: check_index(ANTIGRAVITY / "AGENTS.md", A_SKILLS, {}, {},
+        ("codex index", lambda: check_index(CODEX / "AGENTS.md", X_SKILLS, {})),
+        ("antigravity index", lambda: check_index(ANTIGRAVITY / "AGENTS.md", A_SKILLS, {},
                                                   require_mentions=False,
                                                   hides_explicit=False)),
         ("antigravity phase counts",
