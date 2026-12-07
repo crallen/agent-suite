@@ -17,7 +17,7 @@ plus the one domain skill that fits; adding more crowds out the actual task.
 
 | Skill | Description | Reach for it when |
 |---|---|---|
-| `architecture-review` | Architecture deepening workflow: find shallow modules, propose depth-increasing refactors, present markdown report of candidates, then grill on the chosen one with CONTEXT.md / ADR integration | A module feels shallow or hard to test |
+| `architecture` | Architecture deepening workflow: find shallow modules, propose depth-increasing refactors, present markdown report of candidates, then grill on the chosen one with CONTEXT.md / ADR integration | A module feels shallow or hard to test |
 | `backend-patterns` | House rules for application-layer code — authentication apart from authorization, an acyclic import graph, where each kind of validation lives, retries matched to idempotency, and structured logs plus a metrics endpoint as defaults. Load for handlers, services, validation, auth, integrations, and app-layer refactors; pair with database-patterns when SQL behavior is the real concern. | Writing handlers, services, auth, or integrations |
 | `blast-radius` | Find what a change breaks beyond its obvious callers, then prove the safety-critical fact by running code, ranking each claim on a verification ladder | About to ship a change that could break distant callers |
 | `ci-pipeline` | CI/CD stage order, architecture and coverage enforcement gates, auditing an inherited pipeline, per-stack reference workflows, and a discovery procedure for unfamiliar stacks | Building, auditing, or adding gates to a pipeline |
@@ -25,34 +25,34 @@ plus the one domain skill that fits; adding more crowds out the actual task.
 | `coding-guardrails` | Execution guardrails for implementation work: when to ask before coding, the simplicity test, diff scope, verification targets, structure and error defaults, naming over comments. Load for any feature, fix, refactor, config change, or diff review; its references cover type design, idempotency, building reusable levers, and encoding lessons in structure. | Any implementation work — the default companion skill |
 | `database-patterns` | House rules for database work — expand/migrate/contract migrations, the constraint-per-need table, transaction boundaries chosen by invariant, and evidence-based indexing. Load for schema design, migrations, indexes, query tuning, transaction boundaries, and ORM code where database behavior is the real concern. | Schema, migrations, indexes, or query behavior |
 | `debugging-methodology` | The debugging discipline — build a pass/fail feedback loop before anything else, rank falsifiable hypotheses and show them, tag instrumentation for removal, fix at a correct test seam or record that none exists. Load when investigating a bug, a failing test, or unexplained behavior. | Chasing a bug, test failure, or unexplained behavior |
-| `design-audit` | Audit a whole project's design record (ADRs, specs, CONTEXT.md, wayfinder maps, roadmaps) against itself and against the code, name the spiral it is in, and end in owner-picked changes to the record | Decisions keep being reversed and the design record no longer matches the code |
 | `doc-templates` | Templates for READMEs, API docs, changelogs, code comments, plus Diátaxis document-type selection and global-audience prose rules, and register/naming rules — ADRs defer to `domain-modeling` | Writing a README, API doc, or changelog |
 | `docker-best-practices` | The static-binary vs runtime base-image decision, multi-stage builds, layer caching, hardening, and per-stack reference Dockerfiles | Writing or shrinking a Dockerfile or Compose file |
 | `domain-modeling` | Active domain-model maintenance: terminology sharpening, CONTEXT.md glossary upkeep, which terms earn a type, and minimal ADRs — both gated by a three-part test | Pinning down terminology, or recording a hard-to-reverse decision |
 | `frontend-patterns` | Frontend house rules and router — the non-negotiables and house taste for UI work, when to infer from precedent versus ask versus escalate, and which reference to load for anti-patterns, component architecture, or accessibility and responsiveness. Load first for any UI component, page, form, layout, styling, or state-management task. | Building or reshaping UI |
 | `git-conventions` | Commit, branch, and pull-request rules — the project's own conventions first, then Conventional Commits with the type-to-bump mapping, short bodies, no attribution footers, and filesystem safety for git work. Load before committing, branching, opening a pull request, or preparing a release. | Writing commits, branches, or a PR description |
-| `grill-methodology` | One-question-at-a-time Socratic interrogation of a plan: frontier questioning, recommendation-first questions, codebase cross-referencing, and a shared-understanding gate — pairs with `domain-modeling` | Stress-testing a plan before committing to it |
-| `prototype-methodology` | Throwaway prototype workflow — routes between a terminal app for logic/state questions and multiple UI variants for visual questions | Answering a design question with throwaway code |
-| `retro-methodology` | Session retrospective aimed at the agent's environment, not the code: list the session's friction, then propose the navigation pointer, automated check, review standard, or steering-file cut that removes it | A session went sideways and the environment should learn from it |
+| `grill` | One-question-at-a-time Socratic interrogation of a plan: frontier questioning, recommendation-first questions, codebase cross-referencing, and a shared-understanding gate — pairs with `domain-modeling` | Stress-testing a plan before committing to it |
+| `implement-spec` | Implement a whole spec in one run: tasks as a task graph, parallel implementer subagents across the ready frontier in their own worktrees, one integration branch reviewed against the spec | Building an approved multi-task spec end to end |
+| `prototype` | Throwaway prototype workflow — routes between a terminal app for logic/state questions and multiple UI variants for visual questions | Answering a design question with throwaway code |
+| `record-audit` | Audit a whole project's design record (ADRs, specs, CONTEXT.md, wayfinder maps, roadmaps) against itself and against the code, name the spiral it is in, and end in owner-picked changes to the record | Decisions keep being reversed and the design record no longer matches the code |
+| `retro` | Session retrospective aimed at the agent's environment, not the code: list the session's friction, then propose the navigation pointer, automated check, review standard, or steering-file cut that removes it | A session went sideways and the environment should learn from it |
 | `security-analysis` | The security report format and severity matrix, a source-to-sink method, and the vulnerability categories to cover with their CWE ids. Load when performing a security review, auditing dependencies, or investigating a suspected vulnerability. | Auditing code, config, or dependencies for vulnerabilities |
-| `spec-implementation` | Implement a whole spec in one run: tasks as a task graph, parallel implementer subagents across the ready frontier in their own worktrees, one integration branch reviewed against the spec | Building an approved multi-task spec end to end |
-| `spec-writing` | Dialogue-to-spec workflow: scope gate, one-question-at-a-time clarification with lettered options, recommended approaches, staged design, self-review, and a dated spec file | Turning an ambiguous goal into a design spec |
+| `spec` | Dialogue-to-spec workflow: scope gate, one-question-at-a-time clarification with lettered options, recommended approaches, staged design, self-review, and a dated spec file | Turning an ambiguous goal into a design spec |
 | `test-strategy` | House rules for proving correctness — test-first vertical slices, the mock limit, coverage targets by category, test naming, and reserved fixture placeholders. Load when deciding how a change will be verified, writing or reviewing tests, or setting a coverage gate. | Choosing test types, coverage targets, or mocking approach |
-| `ticket-writing` | Spec-to-ticket splitting, story/task and bug templates, naming and identifier rules, testable acceptance-criteria rules, and JIRA/Linear platform notes | Splitting a spec into tracker tickets |
+| `ticket` | Spec-to-ticket splitting, story/task and bug templates, naming and identifier rules, testable acceptance-criteria rules, and JIRA/Linear platform notes | Splitting a spec into tracker tickets |
 | `unslop` | Cut AI tells from any writing (puffery, AI vocabulary, punctuation/list overuse, hedging, voiceless prose), then restore a human voice | Finalizing prose a human will read |
-| `wayfinder-methodology` | Multi-session effort mapping: chart a destination plus decision tickets in-repo, work the frontier one decision per session, hold unsharpened work as fog of war | Planning an effort too big for one session |
+| `wayfinder` | Multi-session effort mapping: chart a destination plus decision tickets in-repo, work the frontier one decision per session, hold unsharpened work as fog of war | Planning an effort too big for one session |
 | `why` | Reconstruct why code is shaped as it is — recover rationale from git history, PRs, issues, comments, and ADRs, each claim cited with stated confidence and gaps named | The intent behind existing code is unclear |
 
 ## Workflows
 
 | Goal | Suggested flow |
 |---|---|
-| Ambiguous or cross-cutting change | `spec-writing` → `coding-guardrails` + the domain skill → `test-strategy` → `code-review-checklist` |
-| Building an approved spec | `spec-implementation` → `code-review-checklist` |
-| After a session that went sideways | `retro-methodology` |
-| Effort spanning many sessions | `wayfinder-methodology` → `spec-writing` → implementation |
-| Stress-testing a plan | `grill-methodology` → `domain-modeling` for the terms it sharpens |
-| Exploring a design first | `prototype-methodology` → `spec-writing` if it survives |
+| Ambiguous or cross-cutting change | `spec` → `coding-guardrails` + the domain skill → `test-strategy` → `code-review-checklist` |
+| Building an approved spec | `implement-spec` → `code-review-checklist` |
+| After a session that went sideways | `retro` |
+| Effort spanning many sessions | `wayfinder` → `spec` → implementation |
+| Stress-testing a plan | `grill` → `domain-modeling` for the terms it sharpens |
+| Exploring a design first | `prototype` → `spec` if it survives |
 | Straightforward backend work | `backend-patterns` + `coding-guardrails` → `test-strategy` |
 | Database-heavy change | `database-patterns` + `coding-guardrails` |
 | Frontend work | `frontend-patterns` + `coding-guardrails` |

@@ -12,7 +12,7 @@ Gather the right context, decide whether to clarify or escalate, then consult on
 - The UI follows the product's workflow and tone, not a stock look; House Taste names the stock defaults to avoid.
 - Cover the states that matter: loading, empty, error, disabled, focus, and success when relevant.
 - Verify explicitly. Do not stop at "the JSX/CSS looks right."
-- Escalate to `spec-writing` when the request is really about workflow, information architecture, or product direction.
+- Escalate to `spec` when the request is really about workflow, information architecture, or product direction.
 
 ## House Taste
 
@@ -37,7 +37,7 @@ Read the target route or component, the shared primitives, tokens, and styling c
 | Clear UI bug or scoped feature | Implement directly, following local patterns |
 | Visually vague but nearby precedent exists | Infer from adjacent screens and shared primitives |
 | Product intent unclear and several designs plausible | Ask concise clarifying questions before encoding assumptions |
-| Implies workflow, information-architecture, or undecided brand-direction change | Recommend `spec-writing` before implementing |
+| Implies workflow, information-architecture, or undecided brand-direction change | Recommend `spec` before implementing |
 
 ## Route to the Reference
 

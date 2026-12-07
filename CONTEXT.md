@@ -14,7 +14,7 @@ the Skill tool gets its method and report format.
 _Avoid_: bundled skill
 
 **Implementer brief**:
-The prompt `spec-implementation` gives each implementer subagent: spec path, task
+The prompt `implement-spec` gives each implementer subagent: spec path, task
 number, and the skills to load. The path most implementation-skill loads arrive by.
 _Avoid_: task prompt
 
