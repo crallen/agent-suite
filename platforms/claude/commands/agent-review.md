@@ -1,7 +1,7 @@
 ---
 description: Review agents, skills, and commands for correctness, consistency, and best practices
 argument-hint: [artifacts to focus on (optional)]
-agent: agent-reviewer
+agent: skill-reviewer
 context: fork
 disable-model-invocation: true
 ---

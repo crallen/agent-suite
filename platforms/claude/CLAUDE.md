@@ -9,7 +9,7 @@ restrictions the harness enforces, an MCP server, persistent memory, or a model
 pin. Everything else is a skill you load and work you do yourself.
 
 - **Route to an agent** when you want what it enforces. `@code-reviewer`,
-  `@security-analyst`, and `@agent-reviewer` cannot write repository files.
+  `@security-analyst`, and `@skill-reviewer` cannot write repository files.
   `@frontend-engineer` carries Playwright. `@code-reviewer` keeps project-local
   memory across sessions.
 - **Load a skill and do the work** for everything else, backend, database,
@@ -50,7 +50,7 @@ Every command sets `disable-model-invocation: true`, so I reach them and you do 
 | `/frontend-critique` | Critique frontend UX and visual direction, then suggest targeted improvements | frontend-engineer |
 | `/frontend-polish` | Apply focused frontend polish before handoff with verification and restraint | frontend-engineer |
 | `/skill-builder` | Create or modify a skill or an agent | — (inline) |
-| `/agent-review` | Review agents, skills, and commands for correctness and consistency | agent-reviewer |
+| `/agent-review` | Review agents, skills, and commands for correctness and consistency | skill-reviewer |
 | `/eval-triage` | Turn an eval findings file into a fix brief: a section per suite target for `/agent-builder`, eval-case changes applied by hand | — (fork) |
 | `/spec` | Research a goal and produce a design spec with task checklist | — (inline) |
 | `/implement-spec` | Implement an approved spec: parallel implementers across its task graph, one integration branch, reviewed against the spec | implementers + code-reviewer (+ security-analyst) |
