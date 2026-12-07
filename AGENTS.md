@@ -109,7 +109,7 @@ conflicting, or redundant for the current model. The audit takes no path. It
 reads `~/.claude`, so it sees the installed checkout rather than a worktree, and
 it starts in an empty directory so no project config joins in. It runs read-only
 in plan mode, re-enables the bundled skills the suite's settings turn off, makes
-model calls, and takes a few minutes, so it stays out of CI. `/agent-review` runs
+model calls, and takes a few minutes, so it stays out of CI. `/skill-review` runs
 it every time.
 
 ### Evals

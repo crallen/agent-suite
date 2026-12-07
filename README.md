@@ -44,7 +44,7 @@ touching `skills/` or `platforms/` carries its report or an `evals: n/a` line. S
 Neither can say whether an instruction still suits the current model.
 `scripts/doctor-audit.sh` asks Claude Code itself: `claude plugin validate --strict`
 on the Claude trees, then `/doctor prompt-audit` against the installed suite. It makes
-model calls, takes a few minutes, and runs as part of every `/agent-review`.
+model calls, takes a few minutes, and runs as part of every `/skill-review`.
 
 Sharing is opt-in by existence — a platform gets a skill only if someone creates the symlink.
 
