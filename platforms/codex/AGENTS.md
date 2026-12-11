@@ -84,7 +84,7 @@ plus the one domain skill that fits; adding more crowds out the actual task.
 | Before shipping something risky | `blast-radius` |
 | Security-sensitive change | `security-analysis` alongside the domain skill |
 | Documentation | `doc-templates` → `unslop` |
-| Committing | `git-conventions`, or the user's `$commit` / `$ship` |
+| Branching or committing | `git-conventions`, or the user's `$commit` / `$ship` |
 | Reviewing a change | the user's `$code-review`, `$security`, or `$design-review` |
 
 ## General Guidelines

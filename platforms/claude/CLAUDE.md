@@ -85,6 +85,7 @@ Skills I invoke as `/name` to run a task. Each sets `disable-model-invocation: t
 - Read project config and nearby code before changing anything. If `CONTEXT.md` exists at the repo root (or `CONTEXT-MAP.md` for multi-context repos), read it too — it defines the canonical domain language for that project and takes precedence over general terminology.
 - For ambiguous or cross-cutting work, recommend `/spec` first.
 - For implementation work, load `coding-guardrails` plus the domain skill: `backend-patterns` for application code, `database-patterns` when schema, SQL, migrations, indexes, or transaction behavior are the real concern.
+- Load `git-conventions` before creating a branch, not just before committing: it says where a branch starts.
 - Use the GitHub CLI (`gh`) for GitHub-hosted tasks.
 - Write US English in code, comments, docs, and commits, unless the project already uses another locale.
 - Describe a repo's layout in docs by what each directory owns and where new work goes, never as a file tree or directory listing: a reader or agent gets those from `ls`, and they go stale on the next rename. A layout the reader must create is the one exception.

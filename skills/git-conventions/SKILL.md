@@ -61,6 +61,12 @@ When asked to commit the working tree:
 `release/v1.2.0`. `main` is always deployable and never committed to directly;
 branches are short-lived and deleted after merging.
 
+Start every branch from the remote's current default branch: fetch first, then
+branch from `origin/<default>` (`git fetch origin && git switch -c <branch>
+origin/main`). A local `main` can sit days behind, and work branched from it
+fails CI on problems the remote already fixed. A branch already open against a
+stale base gets rebased onto `origin/<default>` before it is pushed.
+
 ## Pull Requests
 
 - Title in the commit-subject format.
