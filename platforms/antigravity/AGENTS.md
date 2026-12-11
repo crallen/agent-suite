@@ -40,7 +40,7 @@ knowledge for a particular kind of task.
 | Security-sensitive change | `security-analysis` alongside the domain skill |
 | Documentation | `doc-templates` → `unslop` |
 | Skill or agent changes | `skill-builder` |
-| Committing | `git-conventions` |
+| Branching or committing | `git-conventions` |
 
 ## General Guidelines
 
