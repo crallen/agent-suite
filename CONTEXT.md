@@ -29,8 +29,9 @@ house rules, or a report format.
 _Avoid_: knowledge skill
 
 **Chain**:
-A workflow skill run because the user named it as a step in a request, or because
-a workflow skill the user invoked declares it with "run the `<name>` workflow".
+A sequence of workflow skills run from one request, each either named by the user
+as a step or declared by a workflow skill the user invoked, with "run the `<name>`
+workflow".
 _Avoid_: pipeline
 
 ### Evals
