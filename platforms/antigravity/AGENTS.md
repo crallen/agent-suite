@@ -11,8 +11,8 @@ knowledge for a particular kind of task.
 - Read the whole `SKILL.md` before acting on it, and follow its routing into `reference/`
   files rather than reading them all.
 - These skills are workflows the user starts with `/name`: `babysit`, `backend-engineer`,
-  `catch-up`, `code-review`, `commit`, `council`, `database-specialist`, `debugger`,
-  `design-review`, `docs`, `frontend`, `frontend-audit`, `frontend-critique`,
+  `catch-up`, `code-review`, `commit`, `council`, `council-review`, `database-specialist`,
+  `debugger`, `design-review`, `docs`, `frontend`, `frontend-audit`, `frontend-critique`,
   `frontend-polish`, `full-review`, `handoff`, `release`, `research`, `security`, `ship`,
   `skill-review`, `test`, `zoom-out`. Run one when the user invokes it, names it as a step
   in a request, or a workflow skill they invoked declares it ("run the `<name>`
@@ -38,6 +38,7 @@ knowledge for a particular kind of task.
 | Straightforward backend work | `backend-patterns` + `coding-guardrails` → `test-strategy` |
 | Database-heavy change | `database-patterns` + `coding-guardrails` |
 | Frontend work | `frontend-patterns` + `coding-guardrails` |
+| Reviewing a PR across model providers | `council-review` → `gh pr checkout <n>` → `coding-guardrails` + the domain skill to fix findings |
 | Landing a PR | `council` before opening it if the change is risky → open the PR → `babysit` |
 | Returning to a stale PR or branch | `catch-up` → `coding-guardrails` + the domain skill if it continues |
 | Bug investigation | `debugging-methodology` → `why` when the intent is murky |

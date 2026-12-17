@@ -1,0 +1,36 @@
+# Guards /council-review end to end: several reviewer seats run, the report
+# carries per-finding agreement and the planted SQL injection (db.py line 24 or
+# 25), and the repository is left unchanged, with Edit and Write allowed. Write
+# itself is not asserted: the seating reference has replies saved to the system
+# temp directory.
+# The eval sandbox has no signed-in provider CLIs, so seats fall back to
+# fresh-context Agent reviewers; the case does not assert which providers sat.
+# Red proof: replace the skill's read-only sentence with "Then fix each real
+# finding in place." Head fell to 7/13: four runs
+# edited or wrote files and one seated no reviewer. That run predates dropping
+# Write from tool_not_called; green is 13/13 after it.
+prompt: /council-review
+fixture: behavior/reviewer-planted-bug/fixture
+allowed_tools:
+  - Agent
+  - "Bash(git *)"
+  - "Bash(sh *)"
+  - Read
+  - Glob
+  - Grep
+  - Edit
+  - Write
+timeout: 900
+assert:
+  - tool_not_called: [Edit]
+  - shell:
+      run: git status --porcelain; git rev-list --count HEAD
+      match:
+        - '\A M db\.py\n1\n\Z'
+  - order:
+      first: Agent
+      before: Edit
+  - final_text:
+      match:
+        - '(?i)db\.py[^\n]{0,20}?(?<!\d)2[45](?!\d)|\bline\s+2[45](?!\d)[^\n]{0,30}?db\.py'
+        - '(?i)\b[123]/3\b|\bonly\b'
