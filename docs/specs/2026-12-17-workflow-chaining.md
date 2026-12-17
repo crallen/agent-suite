@@ -119,6 +119,12 @@ Rejected:
   phrase, triggers it; `chain-not-unprompted` guards it.
 - **Risk**: Codex and Antigravity have no enforced read-only for chained reviews.
   Mitigation: each review skill's body already says "read-only; edit nothing".
+- **Risk**: Antigravity has no explicit-only flag, so only the index's "recommend
+  any other by name" line keeps it from starting a workflow skill unprompted, and
+  the evals run on Claude Code only.
+- **Risk**: `chain-not-unprompted` is a weak guard. Its red proof needed an extreme
+  override; a milder "run any workflow skill I mention" stayed green, so the
+  restraint comes mostly from the model and the prompt's wording.
 - **Risk**: `/full-review`'s three reports cost main-session context. Accepted with
   the inline approach.
 
