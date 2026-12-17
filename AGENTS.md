@@ -221,7 +221,8 @@ in CI; run it after changing either eval script.
   `docs(codex):`, `build(scripts):`.
 - Keep commit messages and PR descriptions short — a subject line and a few lines of
   why. Never attach a TODO list or suggested follow-up work.
-- Never append attribution footers to commits or PR descriptions.
+- Never append tool or session attribution to commits or PR descriptions. A human
+  contributor's `Co-authored-by` trailer is credit, not attribution, and stays.
 - Never read or commit secret-bearing files (`.env`, keys, credentials).
 - Write US English everywhere: `behavior`, `color`, `optimize`, `canceled`. CI runs
   `uvx typos@1.52.0` on every push and fails on British spellings. Run it before

@@ -49,6 +49,9 @@ Skills I invoke as `/name` to run a task. Each sets `disable-model-invocation: t
 | `/eval-triage` | Turn an eval findings file into a fix brief: a section per suite target for `/skill-builder`, eval-case changes applied by hand | — (fork) |
 | `/zoom-out` | Get a map of relevant modules and callers when unfamiliar with an area, using the project's domain vocabulary | — (inline) |
 | `/handoff` | Compact the conversation into a handoff document for a fresh session | — (inline) |
+| `/babysit` | Watch a PR through CI and review, fixing real findings until it is ready to merge | — (inline) |
+| `/council` | Review a change with reviewers from several model providers in rounds until all approve | — (inline) |
+| `/catch-up` | Return to stale work: drop it, rework it, or rebase it, then brief me in plain English | — (inline) |
 | `/research` | Research a question against primary sources in the background; save cited findings | background subagent |
 
 `/spec`, `/implement-spec`, `/grill`, `/wayfinder`, `/prototype`, `/architecture`, `/record-audit`, `/ticket`, `/retro`, and `/skill-builder` are skills too, invoked the same way, but you may also load them when the work matches.
@@ -68,6 +71,8 @@ Skills I invoke as `/name` to run a task. Each sets `disable-model-invocation: t
 | Database-heavy change | `/database-specialist` → `/test` if applicable → `/code-review` → `/commit` |
 | Frontend implementation | `/frontend` → `/frontend-polish` if needed → `/test` → `/code-review` → `/commit` |
 | Frontend critique before coding | `/frontend-audit` or `/frontend-critique` → `/frontend` or `/frontend-polish` → `/test` → `/code-review` |
+| Landing a PR | `/council` before opening it if the change is risky → open the PR → `/babysit` |
+| Returning to a stale PR or branch | `/catch-up` → the implementation skill for the domain if it continues → `/commit` |
 | Bug investigation | `/debugger` → specialist follow-up if needed → `/test` → `/code-review` → `/commit` |
 | Reviewing a PR that adds contract surface (API fields, claims, schema, events) | `/design-review <n>` → `gh pr checkout <n>` → `/code-review <base>` |
 | A project whose design record is spiraling | `/record-audit` → `/spec` or the implementation skill for any code work → `/commit` |
@@ -89,5 +94,5 @@ Skills I invoke as `/name` to run a task. Each sets `disable-model-invocation: t
 - Use the GitHub CLI (`gh`) for GitHub-hosted tasks.
 - Write US English in code, comments, docs, and commits, unless the project already uses another locale.
 - Describe a repo's layout in docs by what each directory owns and where new work goes, never as a file tree or directory listing: a reader or agent gets those from `ls`, and they go stale on the next rename. A layout the reader must create is the one exception.
-- Keep commit messages and PR descriptions to short summaries: a subject line plus a few lines of why. Describe only what the change contains — no TODO lists, follow-up work, or attribution footers of any kind, including from subagents.
+- Keep commit messages and PR descriptions to short summaries: a subject line plus a few lines of why. Describe only what the change contains — no TODO lists, follow-up work, or tool or session attribution of any kind (a "Generated with" line, a model's co-author trailer, a session link), including from subagents. A human contributor's `Co-authored-by` trailer is credit, not attribution, and stays.
 - Never read `.env` files or other secret-bearing files, by any method. `.env.example` is the exception — it holds placeholder values and may be read and edited (never put real secrets in it).

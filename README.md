@@ -107,6 +107,12 @@ and the `doc-templates` framework guidance (Diátaxis, Simplified Technical Engl
 independent reimplementations of ideas from it — reworked in our own words, since that repo
 carries no license.
 
+Theo Browne's [tstack](https://github.com/t3dotgg/tstack) (MIT) is the source of three
+skills: `catch-up` folds its `catch-up` and `modernize` into one, `babysit` adapts
+`babysit-pr`, and `council` adapts `council` with the review brief from `sol-loop`.
+`git-conventions` takes its problem-first PR description and contributor-credit rules
+from tstack's `file-pr` and `takeover`.
+
 ## License
 
 MIT — see [LICENSE](LICENSE). Third-party attribution is in [NOTICE](NOTICE):

@@ -11,8 +11,8 @@ knowledge for a particular kind of task.
 - Read the whole `SKILL.md` before acting on it, and follow its routing into `reference/`
   files rather than reading them all.
 - These skills are workflows the user starts with `/name`; never load one yourself, and
-  recommend it by name instead: `backend-engineer`, `code-review`, `commit`,
-  `database-specialist`, `debugger`, `design-review`, `docs`, `frontend`,
+  recommend it by name instead: `babysit`, `backend-engineer`, `catch-up`, `code-review`,
+  `commit`, `council`, `database-specialist`, `debugger`, `design-review`, `docs`, `frontend`,
   `frontend-audit`, `frontend-critique`, `frontend-polish`, `handoff`, `release`,
   `research`, `security`, `ship`, `skill-review`, `test`, `zoom-out`.
 - Load the smallest useful set. For implementation work that is `coding-guardrails` plus
@@ -33,6 +33,8 @@ knowledge for a particular kind of task.
 | Straightforward backend work | `backend-patterns` + `coding-guardrails` → `test-strategy` |
 | Database-heavy change | `database-patterns` + `coding-guardrails` |
 | Frontend work | `frontend-patterns` + `coding-guardrails` |
+| Landing a PR | `council` before opening it if the change is risky → open the PR → `babysit` |
+| Returning to a stale PR or branch | `catch-up` → `coding-guardrails` + the domain skill if it continues |
 | Bug investigation | `debugging-methodology` → `why` when the intent is murky |
 | Reviewing a PR that adds contract surface | `design-conformance` → `code-review-checklist` |
 | A project whose design record is spiraling | `record-audit` |
@@ -72,7 +74,8 @@ knowledge for a particular kind of task.
 - Keep commit messages and PR descriptions short: a subject line and a few lines of
   why. The diff carries the detail. Never attach a TODO list or suggested follow-up
   work to either.
-- Never append attribution footers to commits or PR descriptions.
+- Never append tool or session attribution to commits or PR descriptions. A human
+  contributor's `Co-authored-by` trailer is credit, not attribution, and stays.
 - Never read `.env` files or other secret-bearing files, by any method. `.env.example`
   is the exception — it holds placeholder values and may be read and edited (never put
   real secrets in it).
