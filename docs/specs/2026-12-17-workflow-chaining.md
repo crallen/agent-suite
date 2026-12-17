@@ -124,13 +124,13 @@ Rejected:
 
 ## Task Checklist
 
-- [ ] 1. Write `docs/adr/0004-workflow-skills-chain-by-name.md`.
-- [ ] 2. Add **Chain** to `CONTEXT.md`.
-- [ ] 3. Add the chain sentence and ADR 0004 link to the repo `AGENTS.md` (blocked by 1).
+- [x] 1. Write `docs/adr/0004-workflow-skills-chain-by-name.md`.
+- [x] 2. Add **Chain** to `CONTEXT.md`.
+- [x] 3. Add the chain sentence and ADR 0004 link to the repo `AGENTS.md` (blocked by 1).
 - [ ] 4. Replace the never-start rule in `platforms/claude/CLAUDE.md`, `platforms/codex/AGENTS.md`, and `platforms/antigravity/AGENTS.md`.
-- [ ] 5. Add the Chains bullet to `skills/skill-builder/SKILL.md` and the forked-chain note to `skills/skill-builder/reference/claude.md`.
+- [x] 5. Add the Chains bullet to `skills/skill-builder/SKILL.md` and the forked-chain note to `skills/skill-builder/reference/claude.md`.
 - [ ] 6. Add `check_chain_targets()` to `scripts/validate-config.py`.
 - [ ] 7. Create `skills/full-review/SKILL.md` and `agents/openai.yaml`, the Codex and Antigravity links, and the index and workflow rows.
-- [ ] 8. Change the authorization wording in `skills/babysit/SKILL.md` and `skills/catch-up/SKILL.md` (blocked by 1).
+- [x] 8. Change the authorization wording in `skills/babysit/SKILL.md` and `skills/catch-up/SKILL.md` (blocked by 1).
 - [ ] 9. Add the three behavior cases with red proofs (blocked by 4, 7).
 - [ ] 10. Run the validator, `typos`, and `scripts/run-evals.py --base main` (blocked by 2–9).
