@@ -1,0 +1,27 @@
+---
+name: full-review
+description: Run code, security, and design reviews of a change in parallel and merge them into one report
+argument-hint: [base ref, paths, or both (optional)]
+disable-model-invocation: true
+---
+
+Review one change three ways and merge the results into one report. This is read-only; edit nothing.
+
+## Target
+
+Take the target from the request: a base ref, paths, or both. A PR number or URL is not a target here; tell the user to check the PR out first and run this again, and stop. With no target, find the default branch `D`: `git symbolic-ref --short refs/remotes/origin/HEAD | sed 's@^origin/@@'`, else whichever of `main` or `master` exists. When HEAD is not on `D` and `git rev-list --count D..HEAD` is above zero, the target is `D`; otherwise it is empty, which means the pending changes.
+
+## Reviews
+
+Write a one- or two-sentence intent for the change, taken from the conversation: what it is meant to do and why. With no stated intent, say so in the intent rather than guessing one.
+
+Then run the `code-review`, `security`, and `design-review` workflows in parallel, giving each the same target and the intent. Design review takes no paths: give it the base ref alone, or no target, and name the paths in its intent.
+
+## Report
+
+Merge the three reports into one, in this order:
+
+1. **Design verdict**, from design review.
+2. **Findings**, ranked CRITICAL, then HIGH or WARNING, then MEDIUM, then LOW or INFO, each tagged `[code]`, `[security]`, or `[design]` with its location. A finding at the same location with the same issue appears once, under every tag that raised it.
+3. **Blocking questions** from design review.
+4. **Reviews run**: one line naming how each review ran, on an agent or inline. Relay any `REVIEW BLOCKED` message verbatim; the other reviews still report.

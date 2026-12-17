@@ -50,6 +50,7 @@ plus the one domain skill that fits; adding more crowds out the actual task.
 | `frontend-critique` | Critique a frontend surface's UX and visual direction, then suggest targeted improvements; explicit-only | Wanting a report-only UX and visual critique |
 | `frontend-patterns` | Frontend house rules and router — the non-negotiables and house taste for UI work, when to infer from precedent versus ask versus escalate, and which reference to load for anti-patterns, component architecture, or accessibility and responsiveness. Load first for any UI component, page, form, layout, styling, or state-management task. | Building or reshaping UI |
 | `frontend-polish` | Apply a focused frontend polish pass before handoff, with verification and restraint; explicit-only | A UI works but needs a finishing pass |
+| `full-review` | Run code, security, and design reviews of a change in parallel and merge them into one report; explicit-only | Wanting every review of a change before merge |
 | `git-conventions` | Commit, branch, and pull-request rules — the project's own conventions first, then Conventional Commits with the type-to-bump mapping, short bodies, human credit kept and tool attribution left out, and filesystem safety for git work. Load before committing, branching, opening a pull request, or preparing a release. | Writing commits, branches, or a PR description |
 | `grill` | One-question-at-a-time Socratic interrogation of a plan: frontier questioning, recommendation-first questions, codebase cross-referencing, and a shared-understanding gate — pairs with `domain-modeling` | Stress-testing a plan before committing to it |
 | `handoff` | Compact this conversation into a handoff document a fresh session can pick up; explicit-only | Passing work to a fresh session |
@@ -95,6 +96,7 @@ plus the one domain skill that fits; adding more crowds out the actual task.
 | Documentation | `doc-templates` → `unslop` |
 | Branching or committing | `git-conventions`, or the user's `$commit` / `$ship` |
 | Reviewing a change | the user's `$code-review`, `$security`, or `$design-review` |
+| Reviewing a change before merge | the user's `$full-review` |
 
 ## General Guidelines
 

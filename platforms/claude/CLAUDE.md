@@ -35,6 +35,7 @@ Run one yourself when I name it as a step in a request ("Run /code-review and /s
 | `/code-review` | Review pending changes, changes since a base ref, or the full codebase when the working tree is clean | code-reviewer |
 | `/security` | Run a security assessment on code and dependencies | security-analyst |
 | `/design-review` | Judge whether a PR, branch, or changes since a base ref fit the recorded design: ADRs, ownership, existing mechanisms, contract growth, spec scope | code-reviewer |
+| `/full-review` | Run `/code-review`, `/security`, and `/design-review` in parallel on one change and merge their reports | — (inline) |
 | `/test` | Run tests and analyze results | — (fork) |
 | `/debugger` | Start a systematic debugging session | — (fork) |
 | `/docs` | Generate or update documentation | — (fork) |
@@ -73,6 +74,7 @@ Run one yourself when I name it as a step in a request ("Run /code-review and /s
 | Database-heavy change | `/database-specialist` → `/test` if applicable → `/code-review` → `/commit` |
 | Frontend implementation | `/frontend` → `/frontend-polish` if needed → `/test` → `/code-review` → `/commit` |
 | Frontend critique before coding | `/frontend-audit` or `/frontend-critique` → `/frontend` or `/frontend-polish` → `/test` → `/code-review` |
+| Reviewing a change before merge | `/full-review` → the implementation skill for the domain to fix findings → `/commit` |
 | Landing a PR | `/council` before opening it if the change is risky → open the PR → `/babysit` |
 | Returning to a stale PR or branch | `/catch-up` → the implementation skill for the domain if it continues → `/commit` |
 | Bug investigation | `/debugger` → specialist follow-up if needed → `/test` → `/code-review` → `/commit` |
