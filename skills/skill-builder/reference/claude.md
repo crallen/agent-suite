@@ -100,6 +100,12 @@ The body never names the agent: Claude reads it from frontmatter, and the other
 harnesses have no such agent. State the constraint it enforces instead, such as
 "read-only; edit nothing".
 
+A chained skill keeps its own routing, since explicit-only blocks the skill
+loader, not reading the file. The model reads its `SKILL.md`; a forked one starts
+with the Agent tool, `subagent_type` set to its `agent:` (general-purpose when
+none), briefed with the body, the target, and the intent. An inline one is
+followed in the main conversation.
+
 A command's `` !`command` `` injection has no neutral equivalent, so a workflow
 skill opens with a first step that runs the command.
 
