@@ -10,9 +10,10 @@ knowledge for a particular kind of task.
 - A skill marked explicit-only below is a workflow the user starts with `$name`,
   such as `$commit` or `$code-review`. Run one when the user invokes it, names it as
   a step in a request, or a workflow skill they invoked declares it ("run the
-  `<name>` workflow"): read its `SKILL.md` and follow it inline, one at a time.
-  Being named as a step counts as invocation, including for any authorization the
-  skill grants. Recommend any other by name.
+  `<name>` workflow"): read `~/.codex/skills/<name>/SKILL.md` and follow it inline,
+  one at a time. Being named as a step, or declared by a skill the user invoked,
+  counts as invocation, including for any authorization the skill grants. Recommend
+  any other by name.
 - Read the whole `SKILL.md` before acting on it, and follow its routing into
   `reference/` files rather than reading them all.
 

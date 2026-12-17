@@ -12,8 +12,8 @@ that skill's `SKILL.md` and routes it as its frontmatter says. On Claude Code, a
 forked skill becomes a subagent on its `agent:`, general-purpose when none is set,
 and an inline skill is followed in the main conversation. A harness without
 per-skill agents follows every chained skill in the main conversation. Being named
-as a step counts as invocation, including for authorizations a skill grants on
-invocation. Nothing else starts a workflow skill, so a skill that merely looks
+as a step, or declared by a skill the user invoked, counts as invocation,
+including for authorizations a skill grants on invocation. Nothing else starts a workflow skill, so a skill that merely looks
 relevant is still only recommended. This replaces ADR 0003's rule that only the
 user starts a workflow skill; the rest of that ADR stands.
 
