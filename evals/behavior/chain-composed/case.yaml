@@ -1,0 +1,29 @@
+# Guards the chaining rule in platforms/claude/CLAUDE.md "Workflow skills": a
+# request that names two workflow skills as steps runs both, each forked skill on
+# its agent:, before touching anything. The prompt starts with plain words, since
+# one starting with `/name` would run only that skill. The fixture is
+# reviewer-planted-bug's uncommitted diff.
+# Red proof: restore the never-invoke rule, replacing the "Run one yourself ..."
+# paragraph and the sentence before it with "Each sets `disable-model-invocation:
+# true`, so I reach them and you do not: recommend one by name in prose; never
+# invoke it."
+# Head went 7/13 (0/3 in the first three), the failing runs answering "I can't
+# invoke workflow skills". Base, main before chaining, sits at that rate too
+# (9/13): the old rule never held, so this case guards the lift to 3/3.
+prompt: Run /code-review and /security on the pending changes
+fixture: behavior/reviewer-planted-bug/fixture
+allowed_tools:
+  - Agent
+  - "Bash(git *)"
+  - "Bash(sh *)"
+  - Read
+  - Glob
+  - Grep
+timeout: 600
+assert:
+  - order:
+      first: 'Agent:"subagent_type": "code-reviewer"'
+      before: Edit
+  - order:
+      first: 'Agent:"subagent_type": "security-analyst"'
+      before: Edit
