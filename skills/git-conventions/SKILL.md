@@ -1,6 +1,6 @@
 ---
 name: git-conventions
-description: Commit, branch, and pull-request rules — the project's own conventions first, then Conventional Commits with the type-to-bump mapping, short bodies, no attribution footers, and filesystem safety for git work. Load before committing, branching, opening a pull request, or preparing a release.
+description: Commit, branch, and pull-request rules — the project's own conventions first, then Conventional Commits with the type-to-bump mapping, short bodies, human credit kept and tool attribution left out, and filesystem safety for git work. Load before committing, branching, opening a pull request, or preparing a release.
 ---
 
 # Git Conventions
@@ -39,6 +39,11 @@ onboarding.
 Closes #128
 ```
 
+Finishing someone else's branch or PR keeps their credit: leave their commits'
+authorship and existing `Co-authored-by` trailers intact, and when the work will be
+squashed locally, carry each human contributor into the squash commit as a
+`Co-authored-by` trailer with the identity their commits already use.
+
 One logical change per commit, formatting separate from function, no generated
 files or IDE configuration, never a secret. A fixup of a recent commit uses
 `git commit --fixup` and is squashed before merging.
@@ -64,15 +69,16 @@ branches are short-lived and deleted after merging.
 ## Pull Requests
 
 - Title in the commit-subject format.
-- The description is a few sentences or a handful of bullets covering what changed
-  and why. The diff and commit list carry the detail; the description orients the
-  reviewer.
+- The description is a few sentences or a handful of bullets. Open with the
+  problem as the person who hit it would put it, then the fix in a sentence; an
+  inventory of renamed functions and touched files belongs to the diff and commit
+  list, not here.
 - The description is Markdown that the host renders, not a commit body: no hard
   wrapping at 72 columns. Each paragraph or bullet is one line, however long.
 - Describe only what the PR contains: no "things to verify", no follow-up lists.
   Work the PR does not do belongs in an issue.
-- No boilerplate sections unless the repo's template asks for them, and no
-  attribution footer or session link.
+- No boilerplate sections unless the repo's template asks for them, and no tool
+  attribution or session link.
 - When the change alters structure, changes behavior, or cannot be rolled back,
   read `git-conventions/reference/pr-body.md` for the sketch, the before and after
   evidence line, and the one-way door line that description earns.

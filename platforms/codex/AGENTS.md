@@ -43,7 +43,7 @@ plus the one domain skill that fits; adding more crowds out the actual task.
 | `frontend-critique` | Critique a frontend surface's UX and visual direction, then suggest targeted improvements; explicit-only | Wanting a report-only UX and visual critique |
 | `frontend-patterns` | Frontend house rules and router — the non-negotiables and house taste for UI work, when to infer from precedent versus ask versus escalate, and which reference to load for anti-patterns, component architecture, or accessibility and responsiveness. Load first for any UI component, page, form, layout, styling, or state-management task. | Building or reshaping UI |
 | `frontend-polish` | Apply a focused frontend polish pass before handoff, with verification and restraint; explicit-only | A UI works but needs a finishing pass |
-| `git-conventions` | Commit, branch, and pull-request rules — the project's own conventions first, then Conventional Commits with the type-to-bump mapping, short bodies, no attribution footers, and filesystem safety for git work. Load before committing, branching, opening a pull request, or preparing a release. | Writing commits, branches, or a PR description |
+| `git-conventions` | Commit, branch, and pull-request rules — the project's own conventions first, then Conventional Commits with the type-to-bump mapping, short bodies, human credit kept and tool attribution left out, and filesystem safety for git work. Load before committing, branching, opening a pull request, or preparing a release. | Writing commits, branches, or a PR description |
 | `grill` | One-question-at-a-time Socratic interrogation of a plan: frontier questioning, recommendation-first questions, codebase cross-referencing, and a shared-understanding gate — pairs with `domain-modeling` | Stress-testing a plan before committing to it |
 | `handoff` | Compact this conversation into a handoff document a fresh session can pick up; explicit-only | Passing work to a fresh session |
 | `implement-spec` | Implement a whole spec in one run: tasks as a task graph, parallel implementer subagents across the ready frontier in their own worktrees, one integration branch reviewed against the spec | Building an approved multi-task spec end to end |
@@ -117,5 +117,6 @@ plus the one domain skill that fits; adding more crowds out the actual task.
 - Keep commit messages and PR descriptions short: a subject line and a few lines of
   why. The diff carries the detail. Never attach a TODO list or suggested follow-up
   work to either.
-- Never append attribution footers to commits or PR descriptions.
+- Never append tool or session attribution to commits or PR descriptions. A human
+  contributor's `Co-authored-by` trailer is credit, not attribution, and stays.
 - Never read `.env` files or other secret-bearing files, by any method. `.env.example` is the exception — it holds placeholder values and may be read and edited (never put real secrets in it).

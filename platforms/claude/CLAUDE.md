@@ -88,5 +88,5 @@ Skills I invoke as `/name` to run a task. Each sets `disable-model-invocation: t
 - Use the GitHub CLI (`gh`) for GitHub-hosted tasks.
 - Write US English in code, comments, docs, and commits, unless the project already uses another locale.
 - Describe a repo's layout in docs by what each directory owns and where new work goes, never as a file tree or directory listing: a reader or agent gets those from `ls`, and they go stale on the next rename. A layout the reader must create is the one exception.
-- Keep commit messages and PR descriptions to short summaries: a subject line plus a few lines of why. Describe only what the change contains — no TODO lists, follow-up work, or attribution footers of any kind, including from subagents.
+- Keep commit messages and PR descriptions to short summaries: a subject line plus a few lines of why. Describe only what the change contains — no TODO lists, follow-up work, or tool or session attribution of any kind (a "Generated with" line, a model's co-author trailer, a session link), including from subagents. A human contributor's `Co-authored-by` trailer is credit, not attribution, and stays.
 - Never read `.env` files or other secret-bearing files, by any method. `.env.example` is the exception — it holds placeholder values and may be read and edited (never put real secrets in it).
