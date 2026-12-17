@@ -13,7 +13,7 @@ Fix the open review findings on its PR, if it has one, and known issues, replyin
 
 ## 2. Seat the council
 
-Three reviewers, one flagship model from each of three providers, at high reasoning effort. Models named in the request win, then any council the user's or project's instructions name, then each provider CLI's default model. Reach another provider through the harness's delegation tool where it supports that provider, or through the provider's CLI in read-only mode (`council/reference/reviewers.md`). When fewer than three providers are reachable, fill the empty seats with fresh-context reviewers on a provider already seated, and say in the report which seats fell back.
+Seat three reviewers as `council/reference/reviewers.md` says: who sits, how to reach each provider, and the fallback for an unreachable one.
 
 Each reviewer gets the same brief:
 
