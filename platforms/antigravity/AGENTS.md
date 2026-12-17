@@ -10,8 +10,9 @@ knowledge for a particular kind of task.
   name.
 - Read the whole `SKILL.md` before acting on it, and follow its routing into `reference/`
   files rather than reading them all.
-- These skills are workflows the user starts with `/name`: `babysit`, `backend-engineer`, `catch-up`, `code-review`,
-  `commit`, `council`, `database-specialist`, `debugger`, `design-review`, `docs`, `frontend`,
+- These skills are workflows the user starts with `/name`: `babysit`,
+  `backend-engineer`, `catch-up`, `code-review`, `commit`, `council`,
+  `database-specialist`, `debugger`, `design-review`, `docs`, `frontend`,
   `frontend-audit`, `frontend-critique`, `frontend-polish`, `handoff`, `release`,
   `research`, `security`, `ship`, `skill-review`, `test`, `zoom-out`. Run one when the
   user invokes it, names it as a step in a request, or a workflow skill they invoked
