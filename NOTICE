@@ -3,3 +3,9 @@ Third-party notices
 Portions of the Claude Code and OpenCode agent suites are adapted from
 https://github.com/mattpocock/skills, used under the MIT License,
 Copyright (c) 2026 Matt Pocock.
+
+The `babysit`, `catch-up`, and `council` skills, and the problem-first pull
+request guidance and contributor credit rule in `git-conventions`, are adapted
+from https://github.com/t3dotgg/tstack (`babysit-pr`, `catch-up`, `council`,
+`modernize`, `sol-loop`, `file-pr`, and `takeover`), used under the MIT License,
+Copyright (c) 2026 Theo Browne.
