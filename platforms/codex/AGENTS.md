@@ -8,7 +8,11 @@ knowledge for a particular kind of task.
 - A skill loads **automatically** when its description matches the work at hand.
 - Invoke one **explicitly** with `$skill-name` — `$why`, `$unslop`, `$blast-radius`.
 - A skill marked explicit-only below is a workflow the user starts with `$name`,
-  such as `$commit` or `$code-review`. Never start one yourself; recommend it by name.
+  such as `$commit` or `$code-review`. Run one when the user invokes it, names it as
+  a step in a request, or a workflow skill they invoked declares it ("run the
+  `<name>` workflow"): read its `SKILL.md` and follow it inline, one at a time.
+  Being named as a step counts as invocation, including for any authorization the
+  skill grants. Recommend any other by name.
 - Read the whole `SKILL.md` before acting on it, and follow its routing into
   `reference/` files rather than reading them all.
 

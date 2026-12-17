@@ -10,11 +10,14 @@ knowledge for a particular kind of task.
   name.
 - Read the whole `SKILL.md` before acting on it, and follow its routing into `reference/`
   files rather than reading them all.
-- These skills are workflows the user starts with `/name`; never load one yourself, and
-  recommend it by name instead: `babysit`, `backend-engineer`, `catch-up`, `code-review`,
+- These skills are workflows the user starts with `/name`: `babysit`, `backend-engineer`, `catch-up`, `code-review`,
   `commit`, `council`, `database-specialist`, `debugger`, `design-review`, `docs`, `frontend`,
   `frontend-audit`, `frontend-critique`, `frontend-polish`, `handoff`, `release`,
-  `research`, `security`, `ship`, `skill-review`, `test`, `zoom-out`.
+  `research`, `security`, `ship`, `skill-review`, `test`, `zoom-out`. Run one when the
+  user invokes it, names it as a step in a request, or a workflow skill they invoked
+  declares it ("run the `<name>` workflow"): read its `SKILL.md` and follow it inline,
+  one at a time. Being named as a step counts as invocation, including for any
+  authorization the skill grants. Recommend any other by name.
 - Load the smallest useful set. For implementation work that is `coding-guardrails` plus
   the one domain skill that fits; adding more crowds out the actual task.
 - Keep straightforward work direct. Reach for Antigravity's built-in `research` subagent (not the `research` skill)
