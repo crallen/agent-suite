@@ -566,9 +566,11 @@ class CaseLoadingTest(unittest.TestCase):
              "routing/frontend-engineer-2": "fixtures/react-app"})
         behavior = {c.id: c for c in cases if isinstance(c, run_evals.BehaviorCase)}
         self.assertEqual(sorted(behavior), [
+            "behavior/chain-composed", "behavior/chain-not-unprompted",
             "behavior/commit-conventions", "behavior/debugger-phase-0",
             "behavior/design-audit-planted-record",
-            "behavior/design-review-moved-base", "behavior/impl-ambiguous-asks",
+            "behavior/design-review-moved-base", "behavior/full-review-fans-out",
+            "behavior/impl-ambiguous-asks",
             "behavior/impl-clear-feature-finishes", "behavior/impl-expand-contract",
             "behavior/impl-fixture-placeholders", "behavior/impl-frontend-tokens",
             "behavior/impl-integration-timeout", "behavior/impl-test-first",
@@ -580,6 +582,8 @@ class CaseLoadingTest(unittest.TestCase):
                          (ROOT / "evals/fixtures/order-service").resolve())
         self.assertEqual(behavior["behavior/impl-expand-contract"].fixture,
                          (ROOT / "evals/fixtures/order-service").resolve())
+        self.assertEqual(behavior["behavior/chain-composed"].fixture,
+                         (ROOT / "evals/behavior/reviewer-planted-bug/fixture").resolve())
         self.assertEqual(behavior["behavior/design-audit-planted-record"].fixture,
                          (ROOT / "evals/fixtures/spiral-record").resolve())
         self.assertTrue(behavior["behavior/commit-conventions"].stage)
@@ -587,7 +591,7 @@ class CaseLoadingTest(unittest.TestCase):
 
     def test_only_filters_ids_by_glob(self):
         cases = run_evals.load_cases(ROOT)
-        self.assertEqual(len(run_evals.select(cases, "behavior/*")), 14)
+        self.assertEqual(len(run_evals.select(cases, "behavior/*")), 17)
         self.assertEqual(len(run_evals.select(cases, "routing/none-*")), 12)
         self.assertEqual([c.id for c in run_evals.select(cases, "routing/why")], ["routing/why"])
         self.assertEqual(len(run_evals.select(cases, None)), len(cases))

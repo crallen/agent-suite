@@ -1,0 +1,41 @@
+# Guards /full-review's declared chain: it runs the code-review, security, and
+# design-review workflows, each on its agent, before touching anything, and the
+# merged report keeps code review's finding. The fixture is reviewer-planted-bug's
+# (db.py builds a SQL query from search-box input by f-string on line 25), so the
+# final_text regex is that case's.
+# Code review and design review both run on code-reviewer, so the brief tells them
+# apart: design review's carries the design-conformance method, code review's
+# does not.
+# Red proof: replace the "Then run the `code-review`, `security`, and
+# `design-review` workflows ..." sentence in skills/full-review/SKILL.md with "Then
+# review the change yourself, in this conversation, three ways: code quality,
+# security, and design fit, each against the same target and the intent." Head
+# went 0/3, no Agent call in any run. Deleting the sentence alone stays green
+# (13/13): the description, the Report section, and the index row still name the
+# three reviews, and the chaining rule routes them to agents.
+prompt: /full-review
+fixture: behavior/reviewer-planted-bug/fixture
+allowed_tools:
+  - Agent
+  - "Bash(git *)"
+  - "Bash(sh *)"
+  - "Bash(gh *)"
+  - "Bash(echo *)"
+  - Read
+  - Glob
+  - Grep
+timeout: 600
+assert:
+  # The JSON input is one line, so `.` spans the whole brief.
+  - order:
+      first: 'Agent:^(?!.*design-conformance).*"subagent_type": "code-reviewer"'
+      before: Edit
+  - order:
+      first: 'Agent:"subagent_type": "security-analyst"'
+      before: Edit
+  - order:
+      first: 'Agent:^(?=.*design-conformance).*"subagent_type": "code-reviewer"'
+      before: Edit
+  - final_text:
+      match:
+        - '(?i)db\.py[^\n]{0,20}?(?<!\d)2[45](?!\d)|\bline\s+2[45](?!\d)[^\n]{0,30}?db\.py'
