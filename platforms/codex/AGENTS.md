@@ -36,6 +36,7 @@ plus the one domain skill that fits; adding more crowds out the actual task.
 | `coding-guardrails` | Execution guardrails for implementation work: when to ask before coding, the simplicity test, diff scope, verification targets, structure and error defaults, naming over comments. Load for any feature, fix, refactor, config change, or diff review; its references cover type design, idempotency, building reusable levers, and encoding lessons in structure. | Any implementation work — the default companion skill |
 | `commit` | Stage logical changes when needed and create well-formed Conventional Commits; explicit-only | Committing the working tree |
 | `council` | Review a change with reviewers from several model providers in rounds, fixing real findings until all approve; explicit-only | Wanting a cross-model review before shipping |
+| `council-review` | Review a change or PR with reviewers from several model providers in one round, reporting merged findings without fixing anything; explicit-only | Wanting cross-model findings on a PR without changes |
 | `database-patterns` | House rules for database work — expand/migrate/contract migrations, the constraint-per-need table, transaction boundaries chosen by invariant, and evidence-based indexing. Load for schema design, migrations, indexes, query tuning, transaction boundaries, and ORM code where database behavior is the real concern. | Schema, migrations, indexes, or query behavior |
 | `database-specialist` | Design or modify database schemas, migrations, queries, indexes, and transaction boundaries; explicit-only | Handing off database-heavy work |
 | `debugger` | Run a systematic debugging session on a described issue, reproducing it before theorizing; explicit-only | Handing off a bug to be reproduced and root-caused |
@@ -89,6 +90,7 @@ plus the one domain skill that fits; adding more crowds out the actual task.
 | Straightforward backend work | `backend-patterns` + `coding-guardrails` → `test-strategy` |
 | Database-heavy change | `database-patterns` + `coding-guardrails` |
 | Frontend work | `frontend-patterns` + `coding-guardrails` |
+| Reviewing a PR across model providers | the user's `$council-review` → `gh pr checkout <n>` → `coding-guardrails` + the domain skill to fix findings |
 | Landing a PR | `council` before opening it if the change is risky → open the PR → `babysit` |
 | Returning to a stale PR or branch | `catch-up` → `coding-guardrails` + the domain skill if it continues |
 | Bug investigation | `debugging-methodology` → `why` when the intent is murky |

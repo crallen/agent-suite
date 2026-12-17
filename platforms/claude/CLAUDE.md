@@ -54,6 +54,7 @@ Run one yourself when I name it as a step in a request ("Run /code-review and /s
 | `/handoff` | Compact the conversation into a handoff document for a fresh session | — (inline) |
 | `/babysit` | Watch a PR through CI and review, fixing real findings until it is ready to merge | — (inline) |
 | `/council` | Review a change with reviewers from several model providers in rounds until all approve | — (inline) |
+| `/council-review` | Review a change or PR with reviewers from several model providers in one round; report only, no fixes | — (inline) |
 | `/catch-up` | Return to stale work: drop it, rework it, or rebase it, then brief me in plain English | — (inline) |
 | `/research` | Research a question against primary sources in the background; save cited findings | background subagent |
 
@@ -75,6 +76,7 @@ Run one yourself when I name it as a step in a request ("Run /code-review and /s
 | Frontend implementation | `/frontend` → `/frontend-polish` if needed → `/test` → `/code-review` → `/commit` |
 | Frontend critique before coding | `/frontend-audit` or `/frontend-critique` → `/frontend` or `/frontend-polish` → `/test` → `/code-review` |
 | Reviewing a change before merge | `/full-review` → the implementation skill for the domain to fix findings → `/commit` |
+| Reviewing a PR across model providers | `/council-review <n>` → `gh pr checkout <n>` → the implementation skill for the domain to fix findings → `/commit` |
 | Landing a PR | `/council` before opening it if the change is risky → open the PR → `/babysit` |
 | Returning to a stale PR or branch | `/catch-up` → the implementation skill for the domain if it continues → `/commit` |
 | Bug investigation | `/debugger` → specialist follow-up if needed → `/test` → `/code-review` → `/commit` |
