@@ -129,7 +129,7 @@ Rejected:
 - [x] 3. Add the chain sentence and ADR 0004 link to the repo `AGENTS.md` (blocked by 1).
 - [x] 4. Replace the never-start rule in `platforms/claude/CLAUDE.md`, `platforms/codex/AGENTS.md`, and `platforms/antigravity/AGENTS.md`.
 - [x] 5. Add the Chains bullet to `skills/skill-builder/SKILL.md` and the forked-chain note to `skills/skill-builder/reference/claude.md`.
-- [ ] 6. Add `check_chain_targets()` to `scripts/validate-config.py`.
+- [x] 6. Add `check_chain_targets()` to `scripts/validate-config.py`.
 - [ ] 7. Create `skills/full-review/SKILL.md` and `agents/openai.yaml`, the Codex and Antigravity links, and the index and workflow rows.
 - [x] 8. Change the authorization wording in `skills/babysit/SKILL.md` and `skills/catch-up/SKILL.md` (blocked by 1).
 - [ ] 9. Add the three behavior cases with red proofs (blocked by 4, 7).
