@@ -79,6 +79,9 @@ The body is a short task prompt, most fitting in 5–20 lines:
   enforces, such as "read-only; edit nothing", never the agent's name.
 - **Scripts are named by their skill**: "`scripts/review-diff.sh` in the
   `code-review-checklist` skill's directory".
+- **Chains use one fixed phrase**: "run the `<name>` workflow". The target must
+  be a workflow skill linked on every platform the declaring skill is linked to;
+  the validator checks both. A chained skill routes by its own frontmatter.
 
 ## Agent Body
 

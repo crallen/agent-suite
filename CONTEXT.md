@@ -28,6 +28,12 @@ A skill the model loads when its description matches the work, carrying a method
 house rules, or a report format.
 _Avoid_: knowledge skill
 
+**Chain**:
+A sequence of workflow skills run from one request, each either named by the user
+as a step or declared by a workflow skill the user invoked, with "run the `<name>`
+workflow".
+_Avoid_: pipeline
+
 ### Evals
 
 **Style case**:
