@@ -89,7 +89,7 @@ scripts/validate-config.py -q     # only failures and the summary
 It covers reference integrity (agent → skill, skill → agent, skill → reference
 file), index accuracy in both directions, explicit-only parity between Claude and
 Codex, frontmatter validity and known keys, tool
-names, color uniqueness, bare injection lines,
+names, color uniqueness, bare injection lines, declared chain targets,
 that every platform skill directory is a live symlink into `skills/`, and that no doc
 outside `evals/` draws a file tree. It runs
 under `uv`, the one prerequisite, which supplies PyYAML from the script's inline
