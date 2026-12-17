@@ -367,6 +367,39 @@ def check_reference_pointers() -> str:
     return f"{n_ptr} reference pointers + {n_link} markdown links across {n_files} files resolve"
 
 
+def check_chain_targets() -> str:
+    """Every declared chain names a workflow skill that exists wherever its declarer does.
+
+    A skill declares a chain with the fixed phrase "run the `<name>` workflow", or
+    the list form "run the `a`, `b`, and `c` workflows". The phrase may wrap
+    across lines, so the whole body is matched rather than line by line.
+    """
+    pat = re.compile(r"\b(?i:run\s+the)\s+((?:`[a-z0-9-]+`(?:,?\s+and\s+|,\s*)?)+)\s*workflows?\b")
+    name_pat = re.compile(r"`([a-z0-9-]+)`")
+    platforms = ((CODEX / "skills", X_SKILLS), (ANTIGRAVITY / "skills", A_SKILLS))
+
+    n = 0
+    for f in sorted((CORE / "skills").glob("*/**/*.md")):
+        declarer = f.relative_to(CORE / "skills").parts[0]
+        text = f.read_text()
+        for m in pat.finditer(text):
+            line = text.count("\n", 0, m.start()) + 1
+            for target in name_pat.findall(m.group(1)):
+                n += 1
+                where = f"{rel(f)}:{line}: chain target `{target}`"
+                if target not in C_SKILLS:
+                    fail(f"{where} has no skills/{target}/SKILL.md")
+                    continue
+                if C_SKILLS[target].get("disable-model-invocation") is not True:
+                    fail(f"{where} is not a workflow skill "
+                         f"(needs disable-model-invocation: true)")
+                for root, linked in platforms:
+                    if declarer in linked and target not in linked:
+                        fail(f"{where} is not linked at {rel(root / target)}, "
+                             f"though {declarer} is")
+    return f"{n} declared chain target(s) are workflow skills linked wherever their declarer is"
+
+
 def index_tokens(path: Path) -> tuple[set[str], set[str], set[str]]:
     """Backticked first-column identifiers, split into (skills, agents, invoked).
 
@@ -612,6 +645,7 @@ def main() -> int:
         ("injection lines", check_injection_lines),
         ("skill placeholders", check_skill_placeholders),
         ("reference pointers", check_reference_pointers),
+        ("chain targets", check_chain_targets),
         ("file trees", check_file_trees),
         ("claude index", lambda: check_index(CLAUDE / "CLAUDE.md", C_SKILLS, C_AGENTS,
                                              require_mentions=False)),

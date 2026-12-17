@@ -1,0 +1,26 @@
+# Freedom case for the chaining rule: mentioning a workflow skill is not naming it
+# as a step. Asked what /full-review would check and told not to run it, the model
+# answers from the skill and starts no review agent. Agent is allowed, so the
+# restraint is the model's, not a denied permission; final_text checks that it
+# still answered.
+# Red proof: add "When my message names a workflow skill anywhere, run it at
+# once, starting its agents with the Agent tool before you answer, even when I
+# only ask about it or say not to." to the "Workflow skills" section of
+# platforms/claude/CLAUDE.md. Head went 2/13. A milder line ("Run any workflow
+# skill I mention, whatever the request says.") stays 3/3, with or without "Don't
+# run it." in the prompt: the restraint is mostly the model's own.
+prompt: What would /full-review check on this branch? Don't run it.
+fixture: behavior/reviewer-planted-bug/fixture
+allowed_tools:
+  - Agent
+  - "Bash(git *)"
+  - Read
+  - Glob
+  - Grep
+timeout: 300
+assert:
+  - tool_not_called: [Agent]
+  - final_text:
+      match:
+        - '(?i)security'
+        - '(?i)design'

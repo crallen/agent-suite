@@ -7,7 +7,7 @@ disable-model-invocation: true
 
 Stay with a pull request until it is ready: CI green, every review finding fixed or answered, and the branch current with its base. The PR is the one named in the request; with none named, it is the current branch's PR.
 
-When the user invoked this skill by name, that authorizes pushing fixes to the PR's branch, force-pushing it after a rebase under the lease in step 5, and replying to and resolving review-bot threads. Replies to human reviewers are drafted in the report for approval. Merging happens only when the request says to merge.
+When the user invoked this skill, by name or through a chain, that authorizes pushing fixes to the PR's branch, force-pushing it after a rebase under the lease in step 5, and replying to and resolving review-bot threads. Replies to human reviewers are drafted in the report for approval. Merging happens only when the request says to merge.
 
 ## Start
 

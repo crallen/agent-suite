@@ -26,13 +26,16 @@ thing gets built, never quietly shrink what is being built.
 
 ## Workflow skills
 
-Skills I invoke as `/name` to run a task. Each sets `disable-model-invocation: true`, so I reach them and you do not: recommend one by name in prose; never invoke it. A forked one starts without this conversation, so recommend it with the spec path or findings as its argument.
+Skills I invoke as `/name` to run a task. Each sets `disable-model-invocation: true`, so the harness keeps them from you: recommend one by name in prose. A forked one starts without this conversation, so recommend it with the spec path or findings as its argument.
+
+Run one yourself when I name it as a step in a request ("Run /code-review and /security on …"), or when a workflow skill I invoked declares it ("run the `<name>` workflow"). Read `~/.claude/skills/<name>/SKILL.md` and route it by its frontmatter: with `context: fork`, start it with the Agent tool, `subagent_type` set to its `agent:` (general-purpose when none), briefed with the skill body, the target or arguments, and the intent; otherwise follow it in this conversation. Being named as a step, or declared by a skill I invoked, counts as invocation, including for any authorization a skill grants on invocation. A message that starts with `/name` runs only that skill, with the rest as its arguments, so a chain starts with plain words.
 
 | Skill | Action | Agent |
 |---|---|---|
 | `/code-review` | Review pending changes, changes since a base ref, or the full codebase when the working tree is clean | code-reviewer |
 | `/security` | Run a security assessment on code and dependencies | security-analyst |
 | `/design-review` | Judge whether a PR, branch, or changes since a base ref fit the recorded design: ADRs, ownership, existing mechanisms, contract growth, spec scope | code-reviewer |
+| `/full-review` | Run `/code-review`, `/security`, and `/design-review` in parallel on one change and merge their reports | — (inline) |
 | `/test` | Run tests and analyze results | — (fork) |
 | `/debugger` | Start a systematic debugging session | — (fork) |
 | `/docs` | Generate or update documentation | — (fork) |
@@ -71,6 +74,7 @@ Skills I invoke as `/name` to run a task. Each sets `disable-model-invocation: t
 | Database-heavy change | `/database-specialist` → `/test` if applicable → `/code-review` → `/commit` |
 | Frontend implementation | `/frontend` → `/frontend-polish` if needed → `/test` → `/code-review` → `/commit` |
 | Frontend critique before coding | `/frontend-audit` or `/frontend-critique` → `/frontend` or `/frontend-polish` → `/test` → `/code-review` |
+| Reviewing a change before merge | `/full-review` → the implementation skill for the domain to fix findings → `/commit` |
 | Landing a PR | `/council` before opening it if the change is risky → open the PR → `/babysit` |
 | Returning to a stale PR or branch | `/catch-up` → the implementation skill for the domain if it continues → `/commit` |
 | Bug investigation | `/debugger` → specialist follow-up if needed → `/test` → `/code-review` → `/commit` |

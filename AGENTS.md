@@ -37,9 +37,11 @@ A **workflow skill** is one the user invokes by name, `/name` or `$name`, to run
 task: it carries `disable-model-invocation: true` for Claude Code and an
 `agents/openai.yaml` setting `policy.allow_implicit_invocation: false` for Codex,
 so the harness enforces explicit-only invocation rather than an index asking the
-model nicely. A **method skill** is one the model loads when its description
-matches. A workflow that only wrapped one method skill is that skill, under the
-workflow's name.
+model nicely. A **chain** runs several from one request: the user names each as a
+step, or a workflow skill the user invoked declares one with "run the `<name>`
+workflow" ([ADR 0004](docs/adr/0004-workflow-skills-chain-by-name.md)). A
+**method skill** is one the model loads when its description matches. A workflow
+that only wrapped one method skill is that skill, under the workflow's name.
 
 ## Editing skills
 
@@ -89,7 +91,7 @@ scripts/validate-config.py -q     # only failures and the summary
 It covers reference integrity (agent → skill, skill → agent, skill → reference
 file), index accuracy in both directions, explicit-only parity between Claude and
 Codex, frontmatter validity and known keys, tool
-names, color uniqueness, bare injection lines,
+names, color uniqueness, bare injection lines, declared chain targets,
 that every platform skill directory is a live symlink into `skills/`, and that no doc
 outside `evals/` draws a file tree. It runs
 under `uv`, the one prerequisite, which supplies PyYAML from the script's inline

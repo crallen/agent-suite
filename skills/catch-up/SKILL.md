@@ -19,7 +19,7 @@ Run `git fetch origin` and `git status --short --branch`, then read the work's g
 
 ## 3. Act within what this invocation authorizes
 
-When the user invoked this skill by name, that authorizes local, recoverable work on this work's own branch, and nothing outward-facing beyond one push.
+When the user invoked this skill, by name or through a chain, that authorizes local, recoverable work on this work's own branch, and nothing outward-facing beyond one push.
 
 - **Continue:** when the branch has a remote, first bring it up to the freshly fetched remote head, keeping any unpushed local commits, then rebase onto the fetched default branch. When the checkout has uncommitted edits, do this in a worktree under the system temp directory, and report its path and that the original checkout is unchanged. Resolve conflicts toward the newer invariants, compare intent with `git range-diff`, and run the checks for the touched area. Push only to a branch with an open PR of mine, with `--force-with-lease=<branch>:<that remote head's SHA>`. A branch with no PR stays local.
 - **Rework:** change nothing; describe the smallest rewrite that would fit.

@@ -8,7 +8,12 @@ knowledge for a particular kind of task.
 - A skill loads **automatically** when its description matches the work at hand.
 - Invoke one **explicitly** with `$skill-name` — `$why`, `$unslop`, `$blast-radius`.
 - A skill marked explicit-only below is a workflow the user starts with `$name`,
-  such as `$commit` or `$code-review`. Never start one yourself; recommend it by name.
+  such as `$commit` or `$code-review`. Run one when the user invokes it, names it as
+  a step in a request, or a workflow skill they invoked declares it ("run the
+  `<name>` workflow"): read `~/.codex/skills/<name>/SKILL.md` and follow it inline,
+  one at a time. Being named as a step, or declared by a skill the user invoked,
+  counts as invocation, including for any authorization the skill grants. Recommend
+  any other by name.
 - Read the whole `SKILL.md` before acting on it, and follow its routing into
   `reference/` files rather than reading them all.
 
@@ -46,6 +51,7 @@ plus the one domain skill that fits; adding more crowds out the actual task.
 | `frontend-critique` | Critique a frontend surface's UX and visual direction, then suggest targeted improvements; explicit-only | Wanting a report-only UX and visual critique |
 | `frontend-patterns` | Frontend house rules and router — the non-negotiables and house taste for UI work, when to infer from precedent versus ask versus escalate, and which reference to load for anti-patterns, component architecture, or accessibility and responsiveness. Load first for any UI component, page, form, layout, styling, or state-management task. | Building or reshaping UI |
 | `frontend-polish` | Apply a focused frontend polish pass before handoff, with verification and restraint; explicit-only | A UI works but needs a finishing pass |
+| `full-review` | Run code, security, and design reviews of a change in parallel and merge them into one report; explicit-only | Wanting every review of a change before merge |
 | `git-conventions` | Commit, branch, and pull-request rules — the project's own conventions first, then Conventional Commits with the type-to-bump mapping, short bodies, human credit kept and tool attribution left out, and filesystem safety for git work. Load before committing, branching, opening a pull request, or preparing a release. | Writing commits, branches, or a PR description |
 | `grill` | One-question-at-a-time Socratic interrogation of a plan: frontier questioning, recommendation-first questions, codebase cross-referencing, and a shared-understanding gate — pairs with `domain-modeling` | Stress-testing a plan before committing to it |
 | `handoff` | Compact this conversation into a handoff document a fresh session can pick up; explicit-only | Passing work to a fresh session |
@@ -91,6 +97,7 @@ plus the one domain skill that fits; adding more crowds out the actual task.
 | Documentation | `doc-templates` → `unslop` |
 | Branching or committing | `git-conventions`, or the user's `$commit` / `$ship` |
 | Reviewing a change | the user's `$code-review`, `$security`, or `$design-review` |
+| Reviewing a change before merge | the user's `$full-review` |
 
 ## General Guidelines
 
