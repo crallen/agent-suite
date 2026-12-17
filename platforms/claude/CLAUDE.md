@@ -49,6 +49,9 @@ Skills I invoke as `/name` to run a task. Each sets `disable-model-invocation: t
 | `/eval-triage` | Turn an eval findings file into a fix brief: a section per suite target for `/skill-builder`, eval-case changes applied by hand | — (fork) |
 | `/zoom-out` | Get a map of relevant modules and callers when unfamiliar with an area, using the project's domain vocabulary | — (inline) |
 | `/handoff` | Compact the conversation into a handoff document for a fresh session | — (inline) |
+| `/babysit` | Watch a PR through CI and review, fixing real findings until it is ready to merge | — (inline) |
+| `/council` | Review a change with reviewers from several model providers in rounds until all approve | — (inline) |
+| `/catch-up` | Return to stale work: drop it, rework it, or rebase it, then brief me in plain English | — (inline) |
 | `/research` | Research a question against primary sources in the background; save cited findings | background subagent |
 
 `/spec`, `/implement-spec`, `/grill`, `/wayfinder`, `/prototype`, `/architecture`, `/record-audit`, `/ticket`, `/retro`, and `/skill-builder` are skills too, invoked the same way, but you may also load them when the work matches.
@@ -68,6 +71,8 @@ Skills I invoke as `/name` to run a task. Each sets `disable-model-invocation: t
 | Database-heavy change | `/database-specialist` → `/test` if applicable → `/code-review` → `/commit` |
 | Frontend implementation | `/frontend` → `/frontend-polish` if needed → `/test` → `/code-review` → `/commit` |
 | Frontend critique before coding | `/frontend-audit` or `/frontend-critique` → `/frontend` or `/frontend-polish` → `/test` → `/code-review` |
+| Landing a PR | `/council` before opening it if the change is risky → open the PR → `/babysit` |
+| Returning to a stale PR or branch | `/catch-up` → the implementation skill for the domain if it continues → `/commit` |
 | Bug investigation | `/debugger` → specialist follow-up if needed → `/test` → `/code-review` → `/commit` |
 | Reviewing a PR that adds contract surface (API fields, claims, schema, events) | `/design-review <n>` → `gh pr checkout <n>` → `/code-review <base>` |
 | A project whose design record is spiraling | `/record-audit` → `/spec` or the implementation skill for any code work → `/commit` |

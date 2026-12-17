@@ -20,14 +20,17 @@ plus the one domain skill that fits; adding more crowds out the actual task.
 | Skill | Description | Reach for it when |
 |---|---|---|
 | `architecture` | Architecture deepening workflow: find shallow modules, propose depth-increasing refactors, present markdown report of candidates, then grill on the chosen one with CONTEXT.md / ADR integration | A module feels shallow or hard to test |
+| `babysit` | Watch a pull request through CI and review, fixing real findings until it is ready to merge; explicit-only | A PR is open and needs shepherding to green |
 | `backend-engineer` | Implement or modify backend application code — handlers, services, validation, auth, integrations; explicit-only | Handing off straightforward backend work |
 | `backend-patterns` | House rules for application-layer code — authentication apart from authorization, an acyclic import graph, where each kind of validation lives, retries matched to idempotency, and structured logs plus a metrics endpoint as defaults. Load for handlers, services, validation, auth, integrations, and app-layer refactors; pair with database-patterns when SQL behavior is the real concern. | Writing handlers, services, auth, or integrations |
 | `blast-radius` | Find what a change breaks beyond its obvious callers, then prove the safety-critical fact by running code, ranking each claim on a verification ladder | About to ship a change that could break distant callers |
+| `catch-up` | Return to stale work: decide whether it still matters, rebase it or retire it, then brief in plain English; explicit-only | Picking up a PR or branch left for a while |
 | `ci-pipeline` | CI/CD stage order, architecture and coverage enforcement gates, auditing an inherited pipeline, per-stack reference workflows, and a discovery procedure for unfamiliar stacks | Building, auditing, or adding gates to a pipeline |
 | `code-review` | Review pending changes, changes since a base ref, or the whole codebase for quality and security; explicit-only | Getting a read-only review of a change |
 | `code-review-checklist` | The review rubric and report format — spec fidelity as its own axis, the house rules for naming and error shape, the Fowler design-smell baseline, and severity calibration. Load when reviewing a diff, a pull request, or a file for quality. | Reviewing a diff and wanting a rubric |
 | `coding-guardrails` | Execution guardrails for implementation work: when to ask before coding, the simplicity test, diff scope, verification targets, structure and error defaults, naming over comments. Load for any feature, fix, refactor, config change, or diff review; its references cover type design, idempotency, building reusable levers, and encoding lessons in structure. | Any implementation work — the default companion skill |
 | `commit` | Stage logical changes when needed and create well-formed Conventional Commits; explicit-only | Committing the working tree |
+| `council` | Review a change with reviewers from several model providers in rounds, fixing real findings until all approve; explicit-only | Wanting a cross-model review before shipping |
 | `database-patterns` | House rules for database work — expand/migrate/contract migrations, the constraint-per-need table, transaction boundaries chosen by invariant, and evidence-based indexing. Load for schema design, migrations, indexes, query tuning, transaction boundaries, and ORM code where database behavior is the real concern. | Schema, migrations, indexes, or query behavior |
 | `database-specialist` | Design or modify database schemas, migrations, queries, indexes, and transaction boundaries; explicit-only | Handing off database-heavy work |
 | `debugger` | Run a systematic debugging session on a described issue, reproducing it before theorizing; explicit-only | Handing off a bug to be reproduced and root-caused |
@@ -80,6 +83,8 @@ plus the one domain skill that fits; adding more crowds out the actual task.
 | Straightforward backend work | `backend-patterns` + `coding-guardrails` → `test-strategy` |
 | Database-heavy change | `database-patterns` + `coding-guardrails` |
 | Frontend work | `frontend-patterns` + `coding-guardrails` |
+| Landing a PR | `council` before opening it if the change is risky → open the PR → `babysit` |
+| Returning to a stale PR or branch | `catch-up` → `coding-guardrails` + the domain skill if it continues |
 | Bug investigation | `debugging-methodology` → `why` when the intent is murky |
 | Before shipping something risky | `blast-radius` |
 | Security-sensitive change | `security-analysis` alongside the domain skill |
