@@ -139,4 +139,4 @@ Rejected:
 - [x] 7. Create `skills/full-review/SKILL.md` and `agents/openai.yaml`, the Codex and Antigravity links, and the index and workflow rows.
 - [x] 8. Change the authorization wording in `skills/babysit/SKILL.md` and `skills/catch-up/SKILL.md` (blocked by 1).
 - [x] 9. Add the three behavior cases with red proofs (blocked by 4, 7).
-- [ ] 10. Run the validator, `typos`, and `scripts/run-evals.py --base main` (blocked by 2–9).
+- [x] 10. Run the validator, `typos`, and `scripts/run-evals.py --base main` (blocked by 2–9).
