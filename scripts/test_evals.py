@@ -478,6 +478,8 @@ class BuildConfigTest(unittest.TestCase):
             "cc-plugin-telemetry@builtin": False,
             "cc-plugin-privacy@builtin": False,
             "cc-plugin-verbs@builtin": False,
+            "cc-plugin-flag@builtin": False,
+            "cc-plugin-flag-gate@builtin": False,
         })
         self.assertIn("Read(**/.env)", settings["permissions"]["deny"])
 
