@@ -374,16 +374,13 @@ def check_chain_targets() -> str:
     the list form "run the `a`, `b`, and `c` workflows". The phrase may wrap
     across lines, so the whole body is matched rather than line by line.
     """
-    pat = re.compile(r"\brun the\s+((?:`[a-z0-9-]+`(?:,?\s+and\s+|,\s*)?)+)\s*workflows?\b")
+    pat = re.compile(r"\b(?i:run\s+the)\s+((?:`[a-z0-9-]+`(?:,?\s+and\s+|,\s*)?)+)\s*workflows?\b")
     name_pat = re.compile(r"`([a-z0-9-]+)`")
-    platforms = (CODEX / "skills", ANTIGRAVITY / "skills")
-
-    def linked(root: Path, name: str) -> bool:
-        return (root / name).is_symlink() or (root / name).exists()
+    platforms = ((CODEX / "skills", X_SKILLS), (ANTIGRAVITY / "skills", A_SKILLS))
 
     n = 0
-    for f in sorted((CORE / "skills").glob("*/SKILL.md")):
-        declarer = f.parent.name
+    for f in sorted((CORE / "skills").glob("*/**/*.md")):
+        declarer = f.relative_to(CORE / "skills").parts[0]
         text = f.read_text()
         for m in pat.finditer(text):
             line = text.count("\n", 0, m.start()) + 1
@@ -396,8 +393,8 @@ def check_chain_targets() -> str:
                 if C_SKILLS[target].get("disable-model-invocation") is not True:
                     fail(f"{where} is not a workflow skill "
                          f"(needs disable-model-invocation: true)")
-                for root in platforms:
-                    if linked(root, declarer) and not linked(root, target):
+                for root, linked in platforms:
+                    if declarer in linked and target not in linked:
                         fail(f"{where} is not linked at {rel(root / target)}, "
                              f"though {declarer} is")
     return f"{n} declared chain target(s) are workflow skills linked wherever their declarer is"
