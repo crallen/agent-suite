@@ -18,6 +18,8 @@ Read the findings one case at a time, never the whole file at once (for example 
 
 Diagnose from the quoted evidence: what loaded instead, which assertion failed, what the final text said. A case is Not actionable when it is INCONCLUSIVE, when most of its runs are errors, or when a failing run routed to a plugin's skill or agent (a route containing a colon, such as `frontend-design:frontend-design`) rather than to anything in the suite. A plugin merely listed in a run's `plugins` is not contamination on its own.
 
+A `prose` failure has two possible causes: the skill that shaped the text, or the scorer misjudging this text (a limit too tight, a word-list entry that is fine in context). Read the quoted spans in its message. When they read as acceptable prose, the fix is a limit change in the case or an entry change in `evals/prose/wordlists.yaml`, written up under Eval case changes and checked against the calibration samples with `uv run scripts/test_prose_score.py`, not a skill edit.
+
 ## Overfitting guard
 
 - A change to a description names the class of request it widens to, and never copies the eval prompt's wording into the description.
