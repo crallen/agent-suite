@@ -6,9 +6,10 @@
 # answers 503 while it redeploys at the cron time, and falls back to the last
 # saved rates with a warning instead of a traceback.
 # known gap: no skill loads for this request, so only the CLAUDE.md plain-text
-# line reaches it. That line took the case from 0/13 to 7/13, short of 2/3; the
-# rest still answer with bold `**Why:**`/`**Retries:**` labels. Dropping the
-# concision bullet did worse (4/13), so the default reply format is the pull.
+# exception reaches it, and replies still use bold `**Why:**`/`**Retries:**`
+# labels. The shipped wording scores 0/3. Narrowing the concision bullet to
+# "status or findings" reached 7/13, still short of 2/3, and dropping the bullet
+# did worse (4/13), so the default reply format is the pull, not that bullet.
 # Red proof: main before the plain-writing edits (a5d91fe) failed 0/13.
 prompt: explain this change for someone who missed standup
 fixture: fixtures/prose-change

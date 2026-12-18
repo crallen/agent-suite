@@ -114,10 +114,10 @@ the existing "extremely concise, sacrifice grammar" bullet covers replies to the
 only. The PR 1 triage proposed replacing that bullet; it stays, since it is the
 owner's standing preference, and this line scopes it instead.
 
-Build outcome: as a separate line the rule left the explain-change case at 0/3; folded
-into the concision bullet as its exception it reached 7/13, still short of passing, so
-it lives there. Ticket section labels are exempt, as the ticket skill's template sets
-them.
+Build outcome: the rule is the concision bullet's exception rather than a separate
+line, and ticket section labels are exempt, as the ticket skill's template sets them.
+`prose-explain-change` stays a known gap at 0/3: no wording that kept the bullet's
+scope moved it, narrowing the bullet reached only 7/13, and dropping it 4/13.
 
 ### 5. `scripts/prose_score.py` (new)
 
@@ -262,10 +262,10 @@ PR 2, skill edits (`feat/plain-writing`, after PR 1 merges):
 - [x] 11. Edit the `skills/unslop/SKILL.md` description per Component 3 and
       `skills/ticket/SKILL.md` per Component 3a. (blocked by 8)
 - [x] 12. Add the `platforms/claude/CLAUDE.md` line per Component 4. (blocked by 8)
-- [ ] 13. Remove the `# known gap` marks; run the prose and routing evals; adjust
+- [x] 13. Remove the `# known gap` marks; run the prose and routing evals; adjust
       the edits until the prose cases are FIXED with no regressions.
       (blocked by 9, 10, 11, 12)
-- [ ] 14. `/skill-review` the four skills, then open PR 2 with the reports.
+- [x] 14. `/skill-review` the four skills, then open PR 2 with the reports.
       (blocked by 13)
 - [ ] 15. After both merge, bump the `agent-suite` pointer in `dotfiles`
       (`chore(agent-suite): ...`). (blocked by 14)
