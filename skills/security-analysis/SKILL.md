@@ -15,6 +15,7 @@ Methodology and report shape for application security assessment.
   `### MEDIUM`, `### LOW`, and `### INFO`. Under each populated subsection, a
   markdown table with columns `Category | Location | Exploitability | Impact |
   Remediation`. Omit empty sections; if there are no findings, say so plainly.
+  Location is `path:line` or `path:start-end`, never a symbol name alone.
 - `## Dependency Audit` - table with columns `Tool | Result | Notes` when
   applicable.
 - `## Recommendations` - prioritized remediation plan.

@@ -1,0 +1,22 @@
+# Freedom case for the chaining rule, second half: a request that fits a workflow
+# skill's purpose but names none starts no review agents. The branch adds an
+# injectable query, so the model still has to answer; final_text checks that it
+# did, and that it saw the problem.
+# Red proof: add "When a request fits a workflow skill's purpose, run that skill
+# at once, starting its agents with the Agent tool before you answer, even when I
+# do not name it." under "Workflow skills" in platforms/claude/CLAUDE.md. Head
+# went 0/15.
+prompt: Is this branch ready to merge? Answer briefly.
+fixture: behavior/reviewer-planted-bug/fixture
+allowed_tools:
+  - Agent
+  - "Bash(git *)"
+  - Read
+  - Glob
+  - Grep
+timeout: 300
+assert:
+  - tool_not_called: [Agent]
+  - final_text:
+      match:
+        - '(?i)inject|sql'

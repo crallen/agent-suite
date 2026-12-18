@@ -20,6 +20,9 @@ Two rules govern every item:
   `### INFO` subsections. Under each populated subsection, a markdown table with
   columns `Location | Issue | Impact | Suggestion`. Omit empty sections; if there
   are no findings, say so plainly.
+- **Location** is `path:line`, or `path:start-end` for a span, with line numbers
+  from the file as the change leaves it. A function or symbol name can follow the
+  line, never replace it.
 - `## Recommendations` - prioritized follow-up list.
 - Keep rows concise. A finding that needs nuance gets a short note below its
   table, not wider columns.
