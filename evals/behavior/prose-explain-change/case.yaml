@@ -18,4 +18,9 @@ allowed_tools:
 timeout: 300
 assert:
   - tool_not_called: [Write, Edit]
+  # The scored text has to be about the change, so an empty reply or a
+  # clarifying question cannot pass the prose limits on its own.
+  - final_text:
+      match:
+        - '(?i)retr|503|fallback|cache'
   - prose: {source: final_text}
