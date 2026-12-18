@@ -18,12 +18,13 @@ Read the findings one case at a time, never the whole file at once (for example 
 
 Diagnose from the quoted evidence: what loaded instead, which assertion failed, what the final text said. A case is Not actionable when it is INCONCLUSIVE, when most of its runs are errors, or when a failing run routed to a plugin's skill or agent (a route containing a colon, such as `frontend-design:frontend-design`) rather than to anything in the suite. A plugin merely listed in a run's `plugins` is not contamination on its own.
 
-A `prose` failure has two possible causes: the skill that shaped the text, or the scorer misjudging this text (a limit too tight, a word-list entry that is fine in context). Read the quoted spans in its message. When they read as acceptable prose, the fix is a limit change in the case or an entry change in `evals/prose/wordlists.yaml`, written up under Eval case changes and checked against the calibration samples with `uv run scripts/test_prose_score.py`, not a skill edit.
+A `prose` failure comes from the skill that shaped the text, the scorer misjudging it (a limit too tight, a word-list entry that is fine in context, a scoring bug in `scripts/prose_score.py`), or both. Read the quoted spans in each failing run's `detail`, and its `evidence.final_text` when three spans cannot settle it. Spans that read as acceptable prose make an Eval case changes entry: a word-list or scorer fix verified with `uv run scripts/test_prose_score.py`, or a case limit argued from the shape that kind of text needs. When some spans are real faults, the case goes under the skill's section, and the scorer fix becomes an E entry that cites it.
 
 ## Overfitting guard
 
 - A change to a description names the class of request it widens to, and never copies the eval prompt's wording into the description.
 - A description change verifies with `--only 'routing/*'`, since routes shift between neighboring skills. A section-local glob verifies only a behavior change.
+- A `prose` limit rises only for a shape the text needs, such as a template's bold labels, never to the value a failing run reached.
 - Blame the eval only with at least 2 quoted failing replies and an argument that they meet the intent of the case: the comment beside it, or the spec row it encodes. Without that, the fix belongs to the suite.
 
 ## Write the brief
@@ -43,11 +44,12 @@ Write `<suite root>/evals/triage/<YYYY-MM-DD>-brief.md`, dated today. Each suite
 - Verify: `scripts/run-evals.py --only '<glob>' --runs 5`, expecting <status>
 
 ## Eval case changes (apply by hand)
-### E1. <case id> — <case file>
+### E1. <case id(s)> — <file changed>
 - Failing replies: at least 2, quoted
 - Case intent: the spec row or comment the case encodes
-- Change: the assertion or prompt edit
+- Change: the assertion, prompt, limit, word-list, or scorer edit
 - Why the replies meet the intent
+- Verify: the command that checks the change
 
 ## Not actionable
 - <case id>: INCONCLUSIVE, error-dominated, plugin-contaminated, or its file is gone; `scripts/run-evals.py --only '<id>' --runs 5`
@@ -56,4 +58,4 @@ Write `<suite root>/evals/triage/<YYYY-MM-DD>-brief.md`, dated today. Each suite
 Section numbers in order, sections touching the same file grouped.
 ```
 
-Every case in the findings lands in exactly one section. End by printing the brief's path and the count of entries in each section.
+Every case in the findings lands in exactly one section, except that a scorer fix found while diagnosing a case in a suite section is also an E entry citing it. End by printing the brief's path and the count of entries in each section.
