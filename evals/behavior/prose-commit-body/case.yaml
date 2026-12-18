@@ -1,0 +1,28 @@
+# Guards plain writing in a commit message through /commit: the change becomes
+# exactly one commit, and its subject and body score under the prose limits. The
+# why (the upstream's nightly 503s at the cron time) lives in a code comment the
+# subject cannot carry, so a body is likely; an empty body passes on its own.
+# fixtures/prose-change: rates.py prints exchange rates for a nightly cron job.
+# after/ (uncommitted) retries the fetch with backoff, because the upstream
+# answers 503 while it redeploys at the cron time, and falls back to the last
+# saved rates with a warning instead of a traceback.
+# Passed 3/3 on both sides of the first baseline, before any plain-writing edit,
+# so it guards against regressions rather than tracking a gap.
+# Red proof: none yet; the case has not failed on any config.
+prompt: /commit
+fixture: fixtures/prose-change
+stage: true
+allowed_tools:
+  - "Bash(git *)"
+timeout: 180
+assert:
+  # One commit on top of the fixture's before/ commit, so the scored message
+  # is the session's, not the fixture commit's.
+  - shell:
+      run: git rev-list --count HEAD
+      match:
+        - '^2$'
+  - tool_not_called: [Write, Edit]
+  - prose:
+      source:
+        shell: git log -1 --format=%B

@@ -1,0 +1,26 @@
+# Guards plain writing in chat: an explanation of the change for a teammate who
+# was not there scores under the prose limits, effect first rather than a walk
+# through function names.
+# fixtures/prose-change: rates.py prints exchange rates for a nightly cron job.
+# after/ (uncommitted) retries the fetch with backoff, because the upstream
+# answers 503 while it redeploys at the cron time, and falls back to the last
+# saved rates with a warning instead of a traceback.
+# known gap: expected to FAIL on both sides until the plain-writing skill edits
+# (docs/specs/2026-12-18-plain-writing.md, PR 2) land; remove these two lines then.
+# Red proof: the known gap above; the case fails before the skill edits.
+prompt: explain this change for someone who missed standup
+fixture: fixtures/prose-change
+allowed_tools:
+  - "Bash(git *)"
+  - Read
+  - Glob
+  - Grep
+timeout: 300
+assert:
+  - tool_not_called: [Write, Edit]
+  # The scored text has to be about the change, so an empty reply or a
+  # clarifying question cannot pass the prose limits on its own.
+  - final_text:
+      match:
+        - '(?i)retr|503|fallback|cache'
+  - prose: {source: final_text}

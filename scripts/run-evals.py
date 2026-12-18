@@ -64,6 +64,8 @@ from pathlib import Path
 
 import yaml
 
+import prose_score  # scripts/, beside this file, which Python puts on sys.path
+
 AUTH_VARS = ("CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY")
 
 # Builtin plugins the CLI enables by default. cc-plugin-plugin-authoring adds a
@@ -898,12 +900,31 @@ def _shell_problem(spec: object) -> str | None:
     return _patterns_problem(spec, ["match", "not_match"])
 
 
+def _prose_problem(spec: object) -> str | None:
+    source = spec.get("source") if isinstance(spec, dict) else None
+    shell_source = isinstance(source, dict) and set(source) == {"shell"} \
+        and isinstance(source["shell"], str)
+    if not isinstance(spec, dict) or set(spec) - {"source", "limits"} \
+            or not (source == "final_text" or shell_source):
+        return "prose takes source: final_text or source: {shell: <command>}, and optional limits"
+    limits = spec.get("limits", {})
+    if not isinstance(limits, dict) or not all(
+            isinstance(v, (int, float)) and not isinstance(v, bool) for v in limits.values()):
+        return "prose limits map a metric name to a number"
+    try:
+        prose_score.failed(prose_score.score(""), limits)
+    except ValueError as err:
+        return str(err)
+    return None
+
+
 ASSERTION_SHAPES = {
     "order": _order_problem,
     "tool_not_called": _names_problem("tool_not_called"),
     "final_text": _final_text_problem,
     "shell": _shell_problem,
     "no_paths": _names_problem("no_paths"),
+    "prose": _prose_problem,
 }
 
 
@@ -970,21 +991,42 @@ def _check_final_text(spec: dict, result: RunResult, scratch: Path,
     return failure and f"{failure}; text: {result.final_text[:300]!r}"
 
 
-def _check_shell(spec: dict, result: RunResult, scratch: Path, env: Mapping[str, str]) -> str | None:
+def _run_shell(command: str, scratch: Path, env: Mapping[str, str]) -> tuple[str, str | None]:
+    """The command's stdout, and why it failed or None: a timeout or a nonzero exit."""
     try:
-        proc = subprocess.run(spec["run"], shell=True, cwd=scratch, env=dict(env),
+        proc = subprocess.run(command, shell=True, cwd=scratch, env=dict(env),
                               stdin=subprocess.DEVNULL, capture_output=True, text=True,
                               timeout=SHELL_ASSERT_TIMEOUT)
     except subprocess.TimeoutExpired:
-        return f"shell `{spec['run']}` timed out"
+        return "", f"shell `{command}` timed out"
     if proc.returncode != 0:
-        return f"shell `{spec['run']}` exited {proc.returncode}: {proc.stderr.strip()[:200]!r}"
-    return _regex_failure(proc.stdout, spec, f"shell `{spec['run']}`")
+        return proc.stdout, f"shell `{command}` exited {proc.returncode}: {proc.stderr.strip()[:200]!r}"
+    return proc.stdout, None
+
+
+def _check_shell(spec: dict, result: RunResult, scratch: Path, env: Mapping[str, str]) -> str | None:
+    stdout, failure = _run_shell(spec["run"], scratch, env)
+    return failure or _regex_failure(stdout, spec, f"shell `{spec['run']}`")
 
 
 def _check_no_paths(spec: list, result: RunResult, scratch: Path, env: Mapping[str, str]) -> str | None:
     found = sorted({str(p.relative_to(scratch)) for pattern in spec for p in scratch.glob(pattern)})
     return f"no_paths: found {', '.join(found)}" if found else None
+
+
+def _check_prose(spec: dict, result: RunResult, scratch: Path, env: Mapping[str, str]) -> str | None:
+    source = spec["source"]
+    if source == "final_text":
+        text = result.final_text
+    else:
+        text, failure = _run_shell(source["shell"], scratch, env)
+        if failure:
+            return f"prose: {failure}"
+    limits = spec.get("limits")
+    scored = prose_score.score(text)
+    over = [prose_score.explain(scored, name, limits)
+            for name in prose_score.failed(scored, limits)]
+    return f"prose: {' | '.join(over)}" if over else None
 
 
 CHECKS = {
@@ -993,6 +1035,7 @@ CHECKS = {
     "final_text": _check_final_text,
     "shell": _check_shell,
     "no_paths": _check_no_paths,
+    "prose": _check_prose,
 }
 
 
@@ -1001,7 +1044,8 @@ def check_assertion(assertion: dict, result: RunResult, scratch: Path,
     """Why the run fails a well-formed assertion, or None when it holds.
 
     Tool calls are judged in stream order, subagent and fork calls included.
-    `shell` runs in `scratch` with `env`; `no_paths` globs relative to it.
+    `shell` and a `prose` shell source run in `scratch` with `env`; `no_paths`
+    globs relative to it.
     """
     [(kind, spec)] = assertion.items()
     return CHECKS[kind](spec, result, scratch, env)

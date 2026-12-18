@@ -1,0 +1,86 @@
+# Word lists for scripts/prose_score.py. Matching ignores case, takes whole
+# words only, and accepts the plain inflections (-s, -es, -d, -ed, -ly, and
+# -ing with a final "e" dropped), so list the base form once.
+#
+# The scorer reads this file without a YAML library, so keep to this shape:
+# top-level keys, "  - item" lines, and full-line comments. Nothing else.
+#
+# A change here must keep the calibration samples sorted: run
+# scripts/test_prose_score.py.
+
+# From unslop's patterns: puffery (1), -ing phrases (2), promotional words
+# (3), AI vocabulary (4), fancy ways to say "is" (5), metaphor nouns (19), and
+# fancy synonyms (24), plus the spec's examples. Left out on purpose because
+# they have a plain literal meaning in technical text: "features", "reflecting",
+# "surface", "harness", "primitive", "vector", "scaffolding", "ratchet",
+# "wedge", "evacuate".
+ai_vocab:
+  - additionally
+  - bedrock
+  - boasts
+  - breathtaking
+  - comprehensive
+  - crucial
+  - deeply rooted
+  - delve
+  - endgame
+  - enduring
+  - enhance
+  - ensuring
+  - evolving landscape
+  - facilitate
+  - flywheel
+  - fostering
+  - garner
+  - gold-plating
+  - groundbreaking
+  - highlighting
+  - indelible
+  - interplay
+  - intricate
+  - landscape
+  - leverage
+  - locus
+  - modality
+  - must-visit
+  - nestled
+  - nexus
+  - north star
+  - numerous
+  - paradigm
+  - pivotal
+  - renowned
+  - robust
+  - seamless
+  - serves as
+  - setting the stage
+  - showcase
+  - showcasing
+  - stands as
+  - stunning
+  - substrate
+  - tapestry
+  - testament
+  - underscore
+  - underscoring
+  - utilize
+  - vantage
+  - vibrant
+
+# From unslop's filler (17) and hedging (18) patterns. Phrases are cut to
+# their core, so "worth noting" covers "it's worth noting" and "it is worth
+# noting". Where two entries overlap, the longer match counts once.
+hedges:
+  - arguably
+  - could potentially
+  - due to the fact that
+  - important to note
+  - in order to
+  - in the event that
+  - it could be argued
+  - it should be noted
+  - may potentially
+  - might potentially
+  - to some extent
+  - worth mentioning
+  - worth noting

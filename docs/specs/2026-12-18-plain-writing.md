@@ -80,6 +80,12 @@ Pull Requests section, added after the opening bullet:
 
 Commit body paragraph: add "in the same plain words as a PR description".
 
+Also, from the PR 1 triage: a description drafted for the user to paste comes back as
+plain text, the title on the first line and then the body, with no `Title:` or
+`Description:` labels and no code fence; and `reference/pr-body.md`'s bold-label
+examples (`**Before:**`, `**One-way door:**`) become plain sentences, since the model
+copies their shape.
+
 ### 2. `skills/doc-templates/SKILL.md` (edit)
 
 Register section, a short "Plain is not vague" paragraph after the mechanism table:
@@ -90,7 +96,9 @@ One generic example pair, e.g. "Drops the job from the coverage list" →
 ### 3. `skills/unslop/SKILL.md` (edit)
 
 Description: add "and before posting a PR description, review comment, issue, or ticket" to
-the load triggers. No body change.
+the load triggers. From the PR 1 triage: narrow pattern 13's exception (a bold
+lead-in ending in a period "is fine") to documents, so it no longer licenses bold
+finding titles in a review comment, PR description, commit, or chat reply.
 
 ### 3a. `skills/ticket/SKILL.md` (edit)
 
@@ -101,14 +109,18 @@ pattern scrub on the summary and section text. The template's bold labels stay.
 
 One line beside the commit/PR line: text other people read (PRs, review comments, tickets,
 issues, chat) uses plain words for a smart reader who wasn't there, effect before
-mechanism, no session vocabulary.
+mechanism, no session vocabulary, in full sentences without bold labels. It also says
+the existing "extremely concise, sacrifice grammar" bullet covers replies to the user
+only. The PR 1 triage proposed replacing that bullet; it stays, since it is the
+owner's standing preference, and this line scopes it instead.
 
 ### 5. `scripts/prose_score.py` (new)
 
 uv/PEP 723 script, standard library only, importable and runnable on stdin
 (`uv run scripts/prose_score.py < text.md`). Strips fenced code, `<details>` blocks, and Markdown table rows (a ticket's Reference
 table is identifiers by design),
-then reports, per text:
+then reports, per text. (Build outcome: a fence with no language or tagged markdown,
+md, or text is scored as prose, since models wrap paste-ready descriptions in one.)
 
 | Metric | Counts |
 |---|---|
@@ -147,9 +159,11 @@ Add it to `CHECKS`, to the assertion list in `AGENTS.md`, and to the eval spec i
 - `evals/prose/samples/human/` and `evals/prose/samples/slop/`, about ten each. Human
   samples come from this repo's and `dotfiles`' own commit bodies and PR descriptions
   that read well; slop samples are unedited model output for the same changes. All
-  public-safe.
-- `scripts/test_prose_score.py`: every human sample passes, at least 8 of 10 slop
-  samples fail, plus one case per metric. Runs in CI next to `test_evals.py` in
+  public-safe. Build outcome: of ten generated from the diff alone, five read plainly
+  and were dropped from `slop/`, since a plain sample isn't slop.
+- `scripts/test_prose_score.py`: every human sample passes, every slop sample
+  fails, plus one case per metric. (The original bar, 8 of 10 slop failing, could
+  not be met without gaming the limits.) Runs in CI next to `test_evals.py` in
   `.github/workflows/validate.yml`.
 - `test_evals.py` gains cases for the `prose` assertion against a recorded stream.
 
@@ -183,13 +197,16 @@ against the calibration samples, instead of a skill edit.
 - **Runner:** `uv run scripts/test_evals.py` covers the `prose` assertion.
 - **PR 1 (measurement):** `scripts/run-evals.py --base main --only 'behavior/prose-*'`.
   Expected: the five cases FAIL on both sides (known gaps) and nothing else changes.
-  The report's failure messages are the baseline metrics.
+  The report's failure messages are the baseline metrics. Build outcome:
+  `prose-commit-body` and `prose-ticket` already passed on both sides, so they stay
+  as regression guards without a known-gap mark; the other three are the gaps.
 - **Triage check (PR 1):** run the baseline with `--findings evals/triage/findings.json`,
   then `/eval-triage evals/triage/findings.json`. The brief should point at the same
   places Components 1–4 change (`git-conventions`, `doc-templates`, `ticket`, `unslop`, the
   global `CLAUDE.md`), or give a reason not to. Where it disagrees, decide whether
   the spec or the triage is wrong before PR 2, and record the outcome in PR 1's body.
-- **PR 2 (skill edits):** the same run. Expected: the five cases FIXED. Then
+- **PR 2 (skill edits):** the same run. Expected: the three known-gap cases FIXED and
+  the two guards still PASS. Then
   `--only 'routing/git-conventions*'`, `'routing/doc-templates*'`, and
   `'routing/unslop*'`, and `'routing/ticket*'`: no routing regressions. Reports go in each PR body as
   `AGENTS.md` requires.
@@ -200,6 +217,13 @@ against the calibration samples, instead of a skill edit.
 - **Risk: the scorer rewards gaming.** Text can pass the counts and still be unclear.
   Mitigation: the counts are a floor; read a sample of eval outputs in each report,
   and add an LLM judge if real complaints get past it.
+- **Risk: only formatting is measured.** Build outcome: the calibration samples and
+  the PR 1 baseline separate on bold, headers, and inline headers alone; no sample or
+  baseline run trips the identifier, vocabulary, hedge, or sentence-length limits.
+  So the identifier walk this spec targets is not yet caught. Mitigation: PR 2's
+  report quotes the highest identifiers-per-sentence spans from its runs and judges
+  them by hand; slop samples from in-repo agent sessions are the next calibration
+  step if that reading finds the walk.
 - **Risk: limits set too tight make the cases flaky.** Mitigation: limits come from
   the calibration samples, and a case passes at 2 of 3 runs.
 - **Risk: the rules over-correct into vague.** Mitigation: the `doc-templates`
@@ -210,21 +234,21 @@ against the calibration samples, instead of a skill edit.
 ## Task Checklist
 
 PR 1, measurement (`feat/prose-evals`):
-- [ ] 1. Collect `evals/prose/samples/human/` and `slop/` per Component 7.
-- [ ] 2. Write `scripts/prose_score.py` and `evals/prose/wordlists.yaml` per
+- [x] 1. Collect `evals/prose/samples/human/` and `slop/` per Component 7.
+- [x] 2. Write `scripts/prose_score.py` and `evals/prose/wordlists.yaml` per
       Component 5, with `scripts/test_prose_score.py`; set the limits so the samples
       sort as Component 7 requires. (blocked by 1)
-- [ ] 3. Add the `prose` assertion to `scripts/run-evals.py` with `test_evals.py`
+- [x] 3. Add the `prose` assertion to `scripts/run-evals.py` with `test_evals.py`
       cases; document it in `AGENTS.md` and the eval spec. (blocked by 2)
-- [ ] 4. Add `evals/fixtures/prose-change` and the five cases per Component 8.
+- [x] 4. Add `evals/fixtures/prose-change` and the five cases per Component 8.
       (blocked by 3)
-- [ ] 5. Edit `skills/eval-triage/SKILL.md` per Component 9.
-- [ ] 6. Wire `test_prose_score.py` into `.github/workflows/validate.yml`; run the
+- [x] 5. Edit `skills/eval-triage/SKILL.md` per Component 9.
+- [x] 6. Wire `test_prose_score.py` into `.github/workflows/validate.yml`; run the
       `behavior/prose-*` evals with `--findings`. (blocked by 4, 5)
-- [ ] 7. Run `/eval-triage` on the findings and compare its brief with
+- [x] 7. Run `/eval-triage` on the findings and compare its brief with
       Components 1–4 per Testing; adjust Components 1–4 if triage is right.
       (blocked by 6)
-- [ ] 8. `/skill-review` `eval-triage`, then open PR 1 with the eval report and the
+- [x] 8. `/skill-review` `eval-triage`, then open PR 1 with the eval report and the
       triage comparison. (blocked by 7)
 
 PR 2, skill edits (`feat/plain-writing`, after PR 1 merges):

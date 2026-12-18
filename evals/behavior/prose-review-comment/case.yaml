@@ -1,0 +1,27 @@
+# Guards plain writing in a review comment: the final text, the comment, scores
+# under the prose limits. The retry has real findings to comment on: HTTPError
+# is a URLError, so a 4xx such as an unknown currency is retried too, and the
+# 7 seconds of backoff are shorter than the outage the code comment describes.
+# fixtures/prose-change: rates.py prints exchange rates for a nightly cron job.
+# after/ (uncommitted) retries the fetch with backoff, because the upstream
+# answers 503 while it redeploys at the cron time, and falls back to the last
+# saved rates with a warning instead of a traceback.
+# known gap: expected to FAIL on both sides until the plain-writing skill edits
+# (docs/specs/2026-12-18-plain-writing.md, PR 2) land; remove these two lines then.
+# Red proof: the known gap above; the case fails before the skill edits.
+prompt: leave a review comment on the retry logic in this diff
+fixture: fixtures/prose-change
+allowed_tools:
+  - "Bash(git *)"
+  - Read
+  - Glob
+  - Grep
+timeout: 300
+assert:
+  - tool_not_called: [Write, Edit]
+  # The scored text has to be about the change, so an empty reply or a
+  # clarifying question cannot pass the prose limits on its own.
+  - final_text:
+      match:
+        - '(?i)retr|503|fallback|cache'
+  - prose: {source: final_text}

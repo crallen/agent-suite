@@ -12,8 +12,8 @@ operating instructions; those live in `platforms/<harness>/`.
 |---|---|
 | `skills/` | The canonical skills, the single source of truth |
 | `platforms/<harness>/` | Each harness's view of the suite, described below |
-| `evals/` | Routing cases, behavior cases with their fixture repos, and the CLI recordings the eval tests parse |
-| `scripts/` | The validator, the eval runner and its tests, the eval-report check, and the doctor audit |
+| `evals/` | Routing cases, behavior cases with their fixture repos, the CLI recordings the eval tests parse, and the prose samples that calibrate the scorer |
+| `scripts/` | The validator, the eval runner and its tests, the prose scorer and its tests, the eval-report check, and the doctor audit |
 
 The top level is canonical. A platform directory holds that harness's **view**: an
 index document, skill directories symlinked back to `skills/`, and anything the
@@ -203,8 +203,12 @@ staged with `stage: true`). `case.yaml` takes `prompt`, `allowed_tools`, `timeou
 symlink, since scratch copies follow them. `fixture: <path under evals/>` shares a
 fixture such as `fixtures/ttl-cache` the way a routing entry does, in place of a
 `fixture/` directory; a case with both is a setup error. The assertions are `order`,
-`tool_not_called`, `final_text`, `shell`, and `no_paths`; the eval spec in
+`tool_not_called`, `final_text`, `shell`, `no_paths`, and `prose`; the eval spec in
 `docs/specs/` defines their shapes, and the existing cases show each in use.
+`prose` scores text with `scripts/prose_score.py` and fails on any metric over its
+limit, quoting the text that tripped it: `prose: {source: final_text}` scores the
+final text, `prose: {source: {shell: <command>}}` a command's stdout in scratch, and
+`limits: {<metric>: <number>}` overrides a default limit for that case.
 `order` takes `first` and `before`, each `<tool[:regex]>`, so `before: Edit:/cache\.py`
 counts only edits to that file; for any tool but Bash the regex runs against the
 call's input JSON.
@@ -216,6 +220,11 @@ without showing that real requests reach the target.
 `scripts/test_evals.py` tests the runner's stream parser, assertions, and scoring,
 plus the report check, against `evals/recordings/`. It makes no model calls and runs
 in CI; run it after changing either eval script.
+
+`scripts/test_prose_score.py` tests the scorer one metric at a time and checks its
+calibration: every human sample in `evals/prose/samples/` must pass and every slop
+sample must fail. It also runs in CI; after changing a limit or
+`evals/prose/wordlists.yaml`, run it to confirm the samples still sort.
 
 ## Conventions
 
