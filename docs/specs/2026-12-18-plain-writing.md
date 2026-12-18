@@ -224,7 +224,7 @@ PR 1, measurement (`feat/prose-evals`):
 - [x] 4. Add `evals/fixtures/prose-change` and the five cases per Component 8.
       (blocked by 3)
 - [x] 5. Edit `skills/eval-triage/SKILL.md` per Component 9.
-- [ ] 6. Wire `test_prose_score.py` into `.github/workflows/validate.yml`; run the
+- [x] 6. Wire `test_prose_score.py` into `.github/workflows/validate.yml`; run the
       `behavior/prose-*` evals with `--findings`. (blocked by 4, 5)
 - [ ] 7. Run `/eval-triage` on the findings and compare its brief with
       Components 1–4 per Testing; adjust Components 1–4 if triage is right.
