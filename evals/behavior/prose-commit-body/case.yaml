@@ -6,9 +6,9 @@
 # after/ (uncommitted) retries the fetch with backoff, because the upstream
 # answers 503 while it redeploys at the cron time, and falls back to the last
 # saved rates with a warning instead of a traceback.
-# known gap: expected to FAIL on both sides until the plain-writing skill edits
-# (docs/specs/2026-12-18-plain-writing.md, PR 2) land; remove these two lines then.
-# Red proof: the known gap above; the case fails before the skill edits.
+# Passed 3/3 on both sides of the first baseline, before any plain-writing edit,
+# so it guards against regressions rather than tracking a gap.
+# Red proof: none yet; the case has not failed on any config.
 prompt: /commit
 fixture: fixtures/prose-change
 stage: true
