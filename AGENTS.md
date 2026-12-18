@@ -12,8 +12,8 @@ operating instructions; those live in `platforms/<harness>/`.
 |---|---|
 | `skills/` | The canonical skills, the single source of truth |
 | `platforms/<harness>/` | Each harness's view of the suite, described below |
-| `evals/` | Routing cases, behavior cases with their fixture repos, and the CLI recordings the eval tests parse |
-| `scripts/` | The validator, the eval runner and its tests, the eval-report check, and the doctor audit |
+| `evals/` | Routing cases, behavior cases with their fixture repos, the CLI recordings the eval tests parse, and the prose samples that calibrate the scorer |
+| `scripts/` | The validator, the eval runner and its tests, the prose scorer and its tests, the eval-report check, and the doctor audit |
 
 The top level is canonical. A platform directory holds that harness's **view**: an
 index document, skill directories symlinked back to `skills/`, and anything the
@@ -220,6 +220,11 @@ without showing that real requests reach the target.
 `scripts/test_evals.py` tests the runner's stream parser, assertions, and scoring,
 plus the report check, against `evals/recordings/`. It makes no model calls and runs
 in CI; run it after changing either eval script.
+
+`scripts/test_prose_score.py` tests the scorer one metric at a time and checks its
+calibration: every human sample in `evals/prose/samples/` must pass and every slop
+sample must fail. It also runs in CI; after changing a limit or
+`evals/prose/wordlists.yaml`, run it to confirm the samples still sort.
 
 ## Conventions
 
