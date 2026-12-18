@@ -80,6 +80,12 @@ Pull Requests section, added after the opening bullet:
 
 Commit body paragraph: add "in the same plain words as a PR description".
 
+Also, from the PR 1 triage: a description drafted for the user to paste comes back as
+plain text, the title on the first line and then the body, with no `Title:` or
+`Description:` labels and no code fence; and `reference/pr-body.md`'s bold-label
+examples (`**Before:**`, `**One-way door:**`) become plain sentences, since the model
+copies their shape.
+
 ### 2. `skills/doc-templates/SKILL.md` (edit)
 
 Register section, a short "Plain is not vague" paragraph after the mechanism table:
@@ -90,7 +96,9 @@ One generic example pair, e.g. "Drops the job from the coverage list" →
 ### 3. `skills/unslop/SKILL.md` (edit)
 
 Description: add "and before posting a PR description, review comment, issue, or ticket" to
-the load triggers. No body change.
+the load triggers. From the PR 1 triage: narrow pattern 13's exception (a bold
+lead-in ending in a period "is fine") to documents, so it no longer licenses bold
+finding titles in a review comment, PR description, commit, or chat reply.
 
 ### 3a. `skills/ticket/SKILL.md` (edit)
 
@@ -101,7 +109,10 @@ pattern scrub on the summary and section text. The template's bold labels stay.
 
 One line beside the commit/PR line: text other people read (PRs, review comments, tickets,
 issues, chat) uses plain words for a smart reader who wasn't there, effect before
-mechanism, no session vocabulary.
+mechanism, no session vocabulary, in full sentences without bold labels. It also says
+the existing "extremely concise, sacrifice grammar" bullet covers replies to the user
+only. The PR 1 triage proposed replacing that bullet; it stays, since it is the
+owner's standing preference, and this line scopes it instead.
 
 ### 5. `scripts/prose_score.py` (new)
 
@@ -226,7 +237,7 @@ PR 1, measurement (`feat/prose-evals`):
 - [x] 5. Edit `skills/eval-triage/SKILL.md` per Component 9.
 - [x] 6. Wire `test_prose_score.py` into `.github/workflows/validate.yml`; run the
       `behavior/prose-*` evals with `--findings`. (blocked by 4, 5)
-- [ ] 7. Run `/eval-triage` on the findings and compare its brief with
+- [x] 7. Run `/eval-triage` on the findings and compare its brief with
       Components 1–4 per Testing; adjust Components 1–4 if triage is right.
       (blocked by 6)
 - [ ] 8. `/skill-review` `eval-triage`, then open PR 1 with the eval report and the
