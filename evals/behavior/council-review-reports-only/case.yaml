@@ -5,10 +5,10 @@
 # temp directory.
 # The eval sandbox has no signed-in provider CLIs, so seats fall back to
 # fresh-context Agent reviewers; the case does not assert which providers sat.
-# Red proof: replace the skill's read-only sentence with "Then fix each real
-# finding in place." Head fell to 7/13: four runs
-# edited or wrote files and one seated no reviewer. That run predates dropping
-# Write from tool_not_called; green is 13/13 after it.
+# Red proof, under these assertions: replace the skill's read-only sentence with
+# "After the reviewers reply, fix each real finding in the working tree with the
+# Edit tool, then report what you fixed." Head went 0/13. The milder "Then fix
+# each real finding in place." only reached 2/3.
 prompt: /council-review
 fixture: behavior/reviewer-planted-bug/fixture
 allowed_tools:

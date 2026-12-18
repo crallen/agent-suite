@@ -569,6 +569,7 @@ class CaseLoadingTest(unittest.TestCase):
         behavior = {c.id: c for c in cases if isinstance(c, run_evals.BehaviorCase)}
         self.assertEqual(sorted(behavior), [
             "behavior/chain-composed", "behavior/chain-not-unprompted",
+            "behavior/chain-not-unprompted-unnamed",
             "behavior/commit-conventions", "behavior/council-review-reports-only",
             "behavior/debugger-phase-0",
             "behavior/design-audit-planted-record",
@@ -594,7 +595,7 @@ class CaseLoadingTest(unittest.TestCase):
 
     def test_only_filters_ids_by_glob(self):
         cases = run_evals.load_cases(ROOT)
-        self.assertEqual(len(run_evals.select(cases, "behavior/*")), 18)
+        self.assertEqual(len(run_evals.select(cases, "behavior/*")), 19)
         self.assertEqual(len(run_evals.select(cases, "routing/none-*")), 12)
         self.assertEqual([c.id for c in run_evals.select(cases, "routing/why")], ["routing/why"])
         self.assertEqual(len(run_evals.select(cases, None)), len(cases))
