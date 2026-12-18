@@ -9,8 +9,7 @@
     scripts/test_prose_score.py -v        name each test as it runs
 
 The calibration tests are the scorer's contract: every human sample passes and
-at least 8 of the 10 slop samples fail. A limit or word-list change must keep
-both true.
+every slop sample fails. A limit or word-list change must keep both true.
 """
 
 from __future__ import annotations
@@ -260,13 +259,13 @@ class CalibrationTest(unittest.TestCase):
                 result = prose_score.score(path.read_text())
                 self.assertEqual(prose_score.failed(result), [], result.metrics)
 
-    def test_at_least_eight_of_ten_slop_samples_fail(self):
+    def test_every_slop_sample_fails(self):
         files = sample_files("slop")
-        self.assertEqual(len(files), 10)
-        passing = [path.name for path in files
-                   if not prose_score.failed(prose_score.score(path.read_text()))]
-        self.assertLessEqual(len(passing), 2, f"slop samples that pass: {passing}")
-
+        self.assertTrue(files)
+        for path in files:
+            with self.subTest(sample=path.name):
+                result = prose_score.score(path.read_text())
+                self.assertNotEqual(prose_score.failed(result), [], result.metrics)
 
 if __name__ == "__main__":
     unittest.main()

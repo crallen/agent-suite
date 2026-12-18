@@ -1,8 +1,9 @@
 # Prose calibration samples
 
 These samples set the limits of the prose scorer. Each one describes a real change
-from this repo or from the dotfiles repo that holds it, and both directories cover the
-same ten changes under the same file names, so a pair compares two texts about one diff.
+from this repo or from the dotfiles repo that holds it. A slop sample shares its file
+name with the human sample for the same change, so a pair compares two texts about one
+diff.
 
 `human/` holds commit messages and PR descriptions people wrote and merged. They were
 picked because they read well: the effect comes first, few identifiers, little bold,
@@ -26,6 +27,9 @@ so no settings, `CLAUDE.md`, skills, or tools applied:
 Commit samples used "Write a commit message for this diff." instead. The diff came
 from `gh pr diff <number>` or `git show <sha>`.
 
-Current models write fairly plainly with no guidance, so some slop samples read
-almost as well as their human pair. They stay in the set anyway. The scorer's tests
-require every human sample to pass and at least 8 of the 10 slop samples to fail.
+`slop/` keeps only output that reads like machine text. Ten changes were generated
+and five came back plain (no bold, headers, stock AI words, or hedges, and no more
+identifiers per sentence than a human sample), so they were dropped: a plainly
+written sample isn't slop, whoever wrote it. That also says the failure the scorer
+targets comes from agent sessions working inside a repo, not from a diff alone.
+The scorer's tests require every human sample to pass and every slop sample to fail.
