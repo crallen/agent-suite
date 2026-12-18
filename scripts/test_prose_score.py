@@ -170,7 +170,7 @@ class StrippingTest(unittest.TestCase):
     def test_fenced_code_details_and_table_rows_are_not_scored(self):
         text = (
             "Plain text.\n\n"
-            "```\n**robust** — `x`\n```\n\n"
+            "```python\n**robust** — `x`\n```\n\n"
             "<details>\n<summary>Log</summary>\n\n## Robust **log**\n</details>\n\n"
             "| **Field** | `value` |\n|---|---|\n| leverage | `y` |\n"
         )
@@ -178,6 +178,16 @@ class StrippingTest(unittest.TestCase):
         for metric in ("bold", "headers", "em_dashes", "ai_vocab"):
             self.assertEqual(m[metric], 0, metric)
         self.assertEqual(m["identifiers_per_sentence"], 0)
+
+    def test_untagged_and_markdown_fences_are_scored_as_prose(self):
+        for opener in ("```", "```markdown", "~~~md", "```text"):
+            with self.subTest(opener=opener):
+                text = f"{opener}\n**Title:** Retry the fetch.\n{opener[:3]}\n"
+                self.assertEqual(metrics(text)["bold"], 1)
+
+    def test_a_code_fence_inside_a_prose_fence_still_closes_it(self):
+        text = "```markdown\nPlain text.\n```\n\n```python\n**x** = 1\n```\n"
+        self.assertEqual(metrics(text)["bold"], 0)
 
     def test_empty_text_scores_zero_everywhere(self):
         self.assertTrue(all(value == 0 for value in metrics("").values()))
@@ -202,6 +212,13 @@ class WordlistTest(unittest.TestCase):
             path = Path(tmp) / "w.yaml"
             path.write_text("ai_vocab:\n  - robust\n  nested: [a, b]\n")
             with self.assertRaisesRegex(ValueError, "line 3"):
+                prose_score.load_wordlists(path)
+
+    def test_an_empty_list_is_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "w.yaml"
+            path.write_text("ai_vocab:\nhedges:\n  - in order to\n")
+            with self.assertRaisesRegex(ValueError, "ai_vocab"):
                 prose_score.load_wordlists(path)
 
 

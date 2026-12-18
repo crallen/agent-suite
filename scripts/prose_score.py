@@ -12,7 +12,8 @@ For each failing metric, stderr gets the value, its limit, and up to three
 quoted spans that tripped it. Exit status: 0 on PASS, 1 on FAIL.
 
 Fenced code, <details> blocks, and Markdown table rows are not scored: they
-hold identifiers by design. The word lists live in evals/prose/wordlists.yaml.
+hold identifiers by design. A fence with no language, or tagged markdown, md, or
+text, is scored: models wrap paste-ready prose in one. The word lists live in evals/prose/wordlists.yaml.
 
 For other scripts (the eval runner's `prose` assertion):
 
@@ -101,8 +102,8 @@ def load_wordlists(path: Path = WORDLISTS) -> dict[str, list[str]]:
             raise ValueError(f"{path.name} line {number}: expected `key:`, "
                              f"`  - item`, or a comment, got {line!r}")
     for required in ("ai_vocab", "hedges"):
-        if required not in lists:
-            raise ValueError(f"{path.name}: missing the `{required}` list")
+        if not lists.get(required):
+            raise ValueError(f"{path.name}: the `{required}` list is missing or empty")
     return lists
 
 
@@ -126,7 +127,8 @@ def _word_pattern(entries: list[str]) -> re.Pattern:
 # --- text to blocks and sentences -----------------------------------------------
 
 CODE = "\x00"  # brackets a placeholder for one inline code span
-FENCE = re.compile(r"\s*(```|~~~)")
+FENCE = re.compile(r"\s*(```|~~~)\s*([\w+-]*)")
+PROSE_FENCES = {"", "markdown", "md", "text"}
 DETAILS = re.compile(r"<details\b.*?</details>", re.IGNORECASE | re.DOTALL)
 INLINE_CODE = re.compile(r"(`+)([^\n]+?)\1")
 HEADING = re.compile(r" {0,3}#{1,6}\s")
@@ -148,14 +150,23 @@ class _Block:
 
 
 def _visible_lines(text: str) -> list[str]:
-    """Drop details blocks, fenced code, table rows, and blockquote markers."""
-    lines, fenced = [], False
+    """Drop details blocks, code fences, table rows, and blockquote markers.
+
+    A prose fence (see PROSE_FENCES) loses only its delimiter lines.
+    """
+    lines: list[str] = []
+    fence, is_code = None, False  # the open fence's delimiter, and whether it is code
     for line in DETAILS.sub("", text).splitlines():
         if quote := QUOTE.match(line):
             line = line[quote.end():]
-        if FENCE.match(line):
-            fenced = not fenced
-        elif not fenced and not line.lstrip().startswith("|"):
+        if match := FENCE.match(line):
+            if fence is None:
+                fence, is_code = match[1], match[2].lower() not in PROSE_FENCES
+                continue
+            if match[1] == fence and not match[2]:
+                fence, is_code = None, False
+                continue
+        if not is_code and not line.lstrip().startswith("|"):
             lines.append(line)
     return lines
 
