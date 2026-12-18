@@ -87,6 +87,10 @@ class EmDashesTest(unittest.TestCase):
         text = "- a well-known pre-commit hook\n- another item"
         self.assertEqual(metrics(text)["em_dashes"], 0)
 
+    def test_quoted_list_bullets_are_not_dashes(self):
+        text = "> - Retry only 5xx errors.\n> - Add jitter.\n>\n> > - Nested quote."
+        self.assertEqual(metrics(text)["em_dashes"], 0)
+
     def test_span_is_the_sentence_holding_the_dash(self):
         text = "Plain sentence. The fix — a small one — lands today."
         self.assertEqual(spans(text, "em_dashes"),

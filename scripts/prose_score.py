@@ -130,6 +130,7 @@ FENCE = re.compile(r"\s*(```|~~~)")
 DETAILS = re.compile(r"<details\b.*?</details>", re.IGNORECASE | re.DOTALL)
 INLINE_CODE = re.compile(r"(`+)([^\n]+?)\1")
 HEADING = re.compile(r" {0,3}#{1,6}\s")
+QUOTE = re.compile(r" {0,3}(?:> ?)+")
 LIST_ITEM = re.compile(r"\s*(?:[-*+]|\d+[.)])\s+")
 SENTENCE_END = re.compile(rf"([.!?][\"')\]]*)\s+(?=[A-Z0-9{CODE}\"'(\[*_])")
 BOLD = re.compile(r"\*\*(.+?)\*\*")
@@ -147,9 +148,11 @@ class _Block:
 
 
 def _visible_lines(text: str) -> list[str]:
-    """Drop details blocks, fenced code, and table rows."""
+    """Drop details blocks, fenced code, table rows, and blockquote markers."""
     lines, fenced = [], False
     for line in DETAILS.sub("", text).splitlines():
+        if quote := QUOTE.match(line):
+            line = line[quote.end():]
         if FENCE.match(line):
             fenced = not fenced
         elif not fenced and not line.lstrip().startswith("|"):
