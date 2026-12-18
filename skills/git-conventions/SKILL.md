@@ -23,8 +23,8 @@ Type decides the version bump: `feat` is minor; `fix` and `perf` are patch;
 `revert` varies. A breaking change takes `!` after the type or scope, a
 `BREAKING CHANGE:` footer with migration instructions, or both, and bumps major.
 
-The body is a short summary of why, a few lines at most, and only when the subject
-alone does not carry it, separated from the subject by a blank line and wrapped at
+The body is a short summary of why, in the same plain words as a PR description,
+a few lines at most, and only when the subject alone does not carry it, separated from the subject by a blank line and wrapped at
 72 characters. Most commits need no body. Footers are for issue
 references (`Closes #42`) and breaking changes. Never add a `Co-Authored-By: Claude`
 trailer, a "Generated with Claude Code" line, or a session link.
@@ -79,6 +79,18 @@ stale base gets rebased onto `origin/<default>` before it is pushed.
   problem as the person who hit it would put it, then the fix in a sentence; an
   inventory of renamed functions and touched files belongs to the diff and commit
   list, not here.
+- Write for a teammate who wasn't in the session: what changes for them first, how
+  it works second.
+- Keep identifiers (resource addresses, function and variable names) out of the
+  sentences unless the reader has to go find them; the diff carries them. No terms
+  coined during the session.
+- Mention a caveat only if the reviewer has to act on it.
+- Plain paragraphs. Bullets only for a real list; no bold or headers unless the
+  repo's template asks for them.
+- A description drafted for someone else to paste comes back as plain text: the
+  title on the first line, then the body, with no `Title:` or `Description:` labels
+  and no code fence around it.
+- Before posting, run `unslop`'s pattern scrub on the description.
 - The description is Markdown that the host renders, not a commit body: no hard
   wrapping at 72 columns. Each paragraph or bullet is one line, however long.
 - Describe only what the PR contains: no "things to verify", no follow-up lists.
