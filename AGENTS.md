@@ -203,8 +203,12 @@ staged with `stage: true`). `case.yaml` takes `prompt`, `allowed_tools`, `timeou
 symlink, since scratch copies follow them. `fixture: <path under evals/>` shares a
 fixture such as `fixtures/ttl-cache` the way a routing entry does, in place of a
 `fixture/` directory; a case with both is a setup error. The assertions are `order`,
-`tool_not_called`, `final_text`, `shell`, and `no_paths`; the eval spec in
+`tool_not_called`, `final_text`, `shell`, `no_paths`, and `prose`; the eval spec in
 `docs/specs/` defines their shapes, and the existing cases show each in use.
+`prose` scores text with `scripts/prose_score.py` and fails on any metric over its
+limit, quoting the text that tripped it: `prose: {source: final_text}` scores the
+final text, `prose: {source: {shell: <command>}}` a command's stdout in scratch, and
+`limits: {<metric>: <number>}` overrides a default limit for that case.
 `order` takes `first` and `before`, each `<tool[:regex]>`, so `before: Edit:/cache\.py`
 counts only edits to that file; for any tool but Bash the regex runs against the
 call's input JSON.

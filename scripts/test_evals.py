@@ -694,6 +694,27 @@ class CaseLoadingTest(unittest.TestCase):
         with self.assertRaisesRegex(run_evals.SetupError, "behavior/c: shell"):
             run_evals.load_cases(root)
 
+    def test_malformed_prose_assertion_is_a_setup_error(self):
+        for spec, problem in [
+            ("{}", "prose takes source"),
+            ("{source: stdout}", "prose takes source"),
+            ("{source: {shell: 1}}", "prose takes source"),
+            ("{source: final_text, extra: 1}", "prose takes source"),
+            ("{source: final_text, limits: {bold: many}}", "prose limits"),
+            ("{source: final_text, limits: {boldness: 1}}", "boldness"),
+        ]:
+            with self.subTest(spec=spec):
+                root = self.write_suite("[]\n", f"prompt: hi\nassert:\n  - prose: {spec}\n")
+                with self.assertRaisesRegex(run_evals.SetupError, f"behavior/c: .*{problem}"):
+                    run_evals.load_cases(root)
+
+    def test_well_formed_prose_assertions_load(self):
+        root = self.write_suite("[]\n", "prompt: hi\nassert:\n"
+                                "  - prose: {source: final_text, limits: {bold: 2, avg_sentence_words: 35.5}}\n"
+                                "  - prose: {source: {shell: git log -1 --format=%B}}\n")
+        [case] = run_evals.load_cases(root)
+        self.assertEqual(len(case.asserts), 2)
+
     def test_invalid_regex_is_a_setup_error(self):
         root = self.write_suite("[]\n", "prompt: hi\nassert:\n  - final_text: {match: ['(']}\n")
         with self.assertRaisesRegex(run_evals.SetupError, "behavior/c"):
@@ -939,6 +960,40 @@ class AssertionTest(unittest.TestCase):
                                         "not_match": ["Co-Authored-By"]}}, run_result())
         self.assertIsNotNone(failure)
         self.assertIn("3", failure)
+
+    # prose
+
+    def test_prose_passes_plain_final_text(self):
+        result = read_recording("plain-answer")
+        self.assertIsNone(self.check({"prose": {"source": "final_text"}}, result))
+
+    def test_prose_failure_names_the_metric_and_quotes_its_spans(self):
+        # The recorded answer bolds three inline labels; its whole stream is
+        # read, since the route window closes before the final text.
+        result = read_recording("subagent", route_window=None)
+        self.assertEqual(self.check({"prose": {"source": "final_text"}}, result),
+                         'prose: bold 3 > 0: "Root cause:"; "Verification:"; "Other places:"')
+
+    def test_prose_names_every_failing_metric(self):
+        result = run_result(final_text="## Plan\n\nThis is a **robust** and **seamless** fix.")
+        failure = self.check({"prose": {"source": "final_text"}}, result)
+        self.assertRegex(failure, r'^prose: bold 2 > 0: "robust"; "seamless" \| headers 1 > 0: ')
+        self.assertIn("ai_vocab 2 > 1", failure)
+
+    def test_prose_limits_override_the_defaults_for_the_case(self):
+        result = read_recording("subagent", route_window=None)
+        self.assertIsNone(self.check({"prose": {"source": "final_text", "limits": {"bold": 3}}},
+                                     result))
+
+    def test_prose_scores_a_shell_commands_stdout_in_scratch(self):
+        (self.scratch / "body.txt").write_text("A **bold** claim.\n")
+        self.assertEqual(self.check({"prose": {"source": {"shell": "cat body.txt"}}}, run_result()),
+                         'prose: bold 1 > 0: "bold"')
+
+    def test_prose_fails_when_the_shell_source_exits_nonzero(self):
+        # An empty stdout would otherwise score as clean prose.
+        failure = self.check({"prose": {"source": {"shell": "exit 3"}}}, run_result())
+        self.assertRegex(failure, "^prose: shell `exit 3` exited 3")
 
     # no_paths
 
