@@ -248,7 +248,7 @@ PR 1, measurement (`feat/prose-evals`):
 - [x] 7. Run `/eval-triage` on the findings and compare its brief with
       Components 1–4 per Testing; adjust Components 1–4 if triage is right.
       (blocked by 6)
-- [ ] 8. `/skill-review` `eval-triage`, then open PR 1 with the eval report and the
+- [x] 8. `/skill-review` `eval-triage`, then open PR 1 with the eval report and the
       triage comparison. (blocked by 7)
 
 PR 2, skill edits (`feat/plain-writing`, after PR 1 merges):
