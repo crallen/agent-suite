@@ -114,6 +114,11 @@ the existing "extremely concise, sacrifice grammar" bullet covers replies to the
 only. The PR 1 triage proposed replacing that bullet; it stays, since it is the
 owner's standing preference, and this line scopes it instead.
 
+Build outcome: the rule is the concision bullet's exception rather than a separate
+line, and ticket section labels are exempt, as the ticket skill's template sets them.
+`prose-explain-change` stays a known gap at 0/3: no wording that kept the bullet's
+scope moved it, narrowing the bullet reached only 7/13, and dropping it 4/13.
+
 ### 5. `scripts/prose_score.py` (new)
 
 uv/PEP 723 script, standard library only, importable and runnable on stdin
@@ -228,7 +233,7 @@ against the calibration samples, instead of a skill edit.
   the calibration samples, and a case passes at 2 of 3 runs.
 - **Risk: the rules over-correct into vague.** Mitigation: the `doc-templates`
   paragraph keeps "name the mechanism" and adds plainness to it, not instead of it.
-- **Risk: `git-conventions` grows.** Mitigation: five short bullets and one phrase;
+- **Risk: `git-conventions` grows.** Mitigation: six short bullets and one phrase;
   the longer guidance stays in `reference/pr-body.md`.
 
 ## Task Checklist
@@ -252,15 +257,15 @@ PR 1, measurement (`feat/prose-evals`):
       triage comparison. (blocked by 7)
 
 PR 2, skill edits (`feat/plain-writing`, after PR 1 merges):
-- [ ] 9. Edit `skills/git-conventions/SKILL.md` per Component 1. (blocked by 8)
-- [ ] 10. Edit `skills/doc-templates/SKILL.md` per Component 2. (blocked by 8)
-- [ ] 11. Edit the `skills/unslop/SKILL.md` description per Component 3 and
+- [x] 9. Edit `skills/git-conventions/SKILL.md` per Component 1. (blocked by 8)
+- [x] 10. Edit `skills/doc-templates/SKILL.md` per Component 2. (blocked by 8)
+- [x] 11. Edit the `skills/unslop/SKILL.md` description per Component 3 and
       `skills/ticket/SKILL.md` per Component 3a. (blocked by 8)
-- [ ] 12. Add the `platforms/claude/CLAUDE.md` line per Component 4. (blocked by 8)
-- [ ] 13. Remove the `# known gap` marks; run the prose and routing evals; adjust
+- [x] 12. Add the `platforms/claude/CLAUDE.md` line per Component 4. (blocked by 8)
+- [x] 13. Remove the `# known gap` marks; run the prose and routing evals; adjust
       the edits until the prose cases are FIXED with no regressions.
       (blocked by 9, 10, 11, 12)
-- [ ] 14. `/skill-review` the four skills, then open PR 2 with the reports.
+- [x] 14. `/skill-review` the four skills, then open PR 2 with the reports.
       (blocked by 13)
 - [ ] 15. After both merge, bump the `agent-suite` pointer in `dotfiles`
       (`chore(agent-suite): ...`). (blocked by 14)

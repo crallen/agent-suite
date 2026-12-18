@@ -41,8 +41,7 @@ test or command so the reviewer can run it. Prefer evidence that was executed ov
 a description of what should happen.
 
 ```markdown
-**Before:** `test_expired_token_returns_401` fails: 200 returned
-**After:** passes; full suite green
+Before this change `test_expired_token_returns_401` failed with a 200; it passes now, and the full suite is green.
 ```
 
 ## Reversibility, when the merge is a one-way door
@@ -54,5 +53,5 @@ it reaches beyond the diff. `blast-radius` produces these facts; quote its
 critical safety fact and the rung it was verified to.
 
 ```markdown
-**One-way door:** drops `users.legacy_token`; a revert restores the column, not the data. Verified no reader remains (executed: grep plus the integration suite).
+This is a one-way door: it drops `users.legacy_token`, and a revert restores the column but not the data. No reader of it remains (checked by running grep and the integration suite).
 ```
