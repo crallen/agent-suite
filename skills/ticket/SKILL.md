@@ -19,6 +19,7 @@ Turn a spec, a set of requirements, or a conversation into JIRA or Linear ticket
 - **The description states the plan.** It says what will be true when the ticket is done. Work already finished elsewhere goes under Already done elsewhere with its link, and progress goes in comments. When the plan changes, rewrite the affected sentence rather than annotating it.
 - **Subtasks stand alone.** A subtask follows the same template. Its Summary states its slice in plain words, so a reader who lands on it from a board knows what it does without opening the parent, and its Done when checks only that slice.
 - **Plain register.** Tickets follow the Register rules in the `doc-templates` skill: name the mechanism, not a metaphor for it, and cut emphasis that adds nothing. Bullets are plain sentences; bold marks section labels.
+- **Scrub before posting.** Run `unslop`'s pattern scrub on the summary and section text before the ticket is posted. The template's bold section labels stay.
 
 ## Names and Identifiers
 

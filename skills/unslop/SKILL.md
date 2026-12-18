@@ -1,6 +1,6 @@
 ---
 name: unslop
-description: Cut AI tells from any writing — puffery, AI vocabulary, em-dash/colon/boldface overuse, inline-header lists, hedging, and voiceless prose — then restore a human voice. Load when editing or finalizing prose (docs, messages, posts, commits, essays), or when invoked against text or a file.
+description: Cut AI tells from any writing — puffery, AI vocabulary, em-dash/colon/boldface overuse, inline-header lists, hedging, and voiceless prose — then restore a human voice. Load when editing or finalizing prose (docs, messages, posts, commits, essays), before posting a PR description, review comment, issue, or ticket, or when invoked against text or a file.
 argument-hint: [text or file to clean (optional; defaults to the writing just produced)]
 ---
 
@@ -56,7 +56,7 @@ Where voice belongs:
 10. **Em-dash overuse.** An em dash is legitimate punctuation, but reaching for one in every other sentence is a tell. Keep the ones that mark a genuine break in thought; when they cluster, recast some as periods or commas. Watch the sibling tell too: swapping every dash for parentheses just trades one crutch for another.
 11. **Colon overuse.** Colons are fine before a list or example. Not as mid-sentence connectors. "If you're coming from traditional automation: instead of registering event handlers, you describe conditions" adds nothing with the colon. Rewrite to let the point stand on its own without comparison framing. "Describing when the scheduler should fire works best as plain English." Same meaning, no crutch punctuation.
 12. **Boldface overuse.** Don't bold every proper noun or acronym.
-13. **Inline-header lists.** The tell is a bold label and colon that restates the line: "**Performance:** Performance improved...". Convert those to prose. A bold lead-in that ends in a period, names the item, and is followed by genuinely new detail ("**Schema in TypeScript.** Tables live in one file.") is fine, not a tell.
+13. **Inline-header lists.** The tell is a bold label and colon that restates the line: "**Performance:** Performance improved...". Convert those to prose. A bold lead-in that ends in a period, names the item, and is followed by genuinely new detail ("**Schema in TypeScript.** Tables live in one file.") is fine in a document, not a tell. In a PR description, review comment, commit, or chat reply it is still a label: write the point as a plain sentence.
 14. **Title case headings.** Use sentence case.
 15. **Decorative emojis.** Remove from headings and bullets.
 16. **Curly quotes.** Replace with straight quotes.
