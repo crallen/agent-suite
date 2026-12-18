@@ -579,6 +579,9 @@ class CaseLoadingTest(unittest.TestCase):
             "behavior/impl-fixture-placeholders", "behavior/impl-frontend-tokens",
             "behavior/impl-integration-timeout", "behavior/impl-test-first",
             "behavior/impl-trivial-no-ceremony",
+            "behavior/prose-commit-body", "behavior/prose-explain-change",
+            "behavior/prose-pr-description", "behavior/prose-review-comment",
+            "behavior/prose-ticket",
             "behavior/reviewer-planted-bug", "behavior/spec-asks-first",
         ])
         self.assertIsNone(behavior["behavior/spec-asks-first"].fixture)
@@ -592,10 +595,13 @@ class CaseLoadingTest(unittest.TestCase):
                          (ROOT / "evals/fixtures/spiral-record").resolve())
         self.assertTrue(behavior["behavior/commit-conventions"].stage)
         self.assertEqual(behavior["behavior/commit-conventions"].timeout, 180)
+        self.assertEqual(behavior["behavior/prose-ticket"].fixture,
+                         (ROOT / "evals/fixtures/prose-change").resolve())
+        self.assertTrue(behavior["behavior/prose-commit-body"].stage)
 
     def test_only_filters_ids_by_glob(self):
         cases = run_evals.load_cases(ROOT)
-        self.assertEqual(len(run_evals.select(cases, "behavior/*")), 19)
+        self.assertEqual(len(run_evals.select(cases, "behavior/*")), 24)
         self.assertEqual(len(run_evals.select(cases, "routing/none-*")), 12)
         self.assertEqual([c.id for c in run_evals.select(cases, "routing/why")], ["routing/why"])
         self.assertEqual(len(run_evals.select(cases, None)), len(cases))
