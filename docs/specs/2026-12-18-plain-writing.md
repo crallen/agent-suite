@@ -119,7 +119,8 @@ owner's standing preference, and this line scopes it instead.
 uv/PEP 723 script, standard library only, importable and runnable on stdin
 (`uv run scripts/prose_score.py < text.md`). Strips fenced code, `<details>` blocks, and Markdown table rows (a ticket's Reference
 table is identifiers by design),
-then reports, per text:
+then reports, per text. (Build outcome: a fence with no language or tagged markdown,
+md, or text is scored as prose, since models wrap paste-ready descriptions in one.)
 
 | Metric | Counts |
 |---|---|
@@ -216,6 +217,13 @@ against the calibration samples, instead of a skill edit.
 - **Risk: the scorer rewards gaming.** Text can pass the counts and still be unclear.
   Mitigation: the counts are a floor; read a sample of eval outputs in each report,
   and add an LLM judge if real complaints get past it.
+- **Risk: only formatting is measured.** Build outcome: the calibration samples and
+  the PR 1 baseline separate on bold, headers, and inline headers alone; no sample or
+  baseline run trips the identifier, vocabulary, hedge, or sentence-length limits.
+  So the identifier walk this spec targets is not yet caught. Mitigation: PR 2's
+  report quotes the highest identifiers-per-sentence spans from its runs and judges
+  them by hand; slop samples from in-repo agent sessions are the next calibration
+  step if that reading finds the walk.
 - **Risk: limits set too tight make the cases flaky.** Mitigation: limits come from
   the calibration samples, and a case passes at 2 of 3 runs.
 - **Risk: the rules over-correct into vague.** Mitigation: the `doc-templates`

@@ -33,3 +33,8 @@ identifiers per sentence than a human sample), so they were dropped: a plainly
 written sample isn't slop, whoever wrote it. That also says the failure the scorer
 targets comes from agent sessions working inside a repo, not from a diff alone.
 The scorer's tests require every human sample to pass and every slop sample to fail.
+
+The samples only calibrate the formatting metrics: bold, headers, and inline headers
+separate the two sets, while every slop sample scores at or under the limits for AI
+vocabulary, hedges, identifiers per sentence, and sentence length. Those four limits
+rest on the human samples alone, and none of them is shown to catch anything yet.
