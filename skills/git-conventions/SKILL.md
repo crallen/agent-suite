@@ -24,8 +24,9 @@ Type decides the version bump: `feat` is minor; `fix` and `perf` are patch;
 `BREAKING CHANGE:` footer with migration instructions, or both, and bumps major.
 
 The body is a short summary of why, in the same plain words as a PR description,
-a few lines at most, and only when the subject alone does not carry it, separated from the subject by a blank line and wrapped at
-72 characters. Most commits need no body. Footers are for issue
+a few lines at most, and only when the subject alone does not carry it, separated
+from the subject by a blank line and wrapped at 72 characters. Most commits need
+no body. Footers are for issue
 references (`Closes #42`) and breaking changes. Never add a `Co-Authored-By: Claude`
 trailer, a "Generated with Claude Code" line, or a session link.
 
@@ -75,7 +76,7 @@ stale base gets rebased onto `origin/<default>` before it is pushed.
 ## Pull Requests
 
 - Title in the commit-subject format.
-- The description is a few sentences or a handful of bullets. Open with the
+- The description is a few sentences. Open with the
   problem as the person who hit it would put it, then the fix in a sentence; an
   inventory of renamed functions and touched files belongs to the diff and commit
   list, not here.
@@ -85,8 +86,7 @@ stale base gets rebased onto `origin/<default>` before it is pushed.
   sentences unless the reader has to go find them; the diff carries them. No terms
   coined during the session.
 - Mention a caveat only if the reviewer has to act on it.
-- Plain paragraphs. Bullets only for a real list; no bold or headers unless the
-  repo's template asks for them.
+- Plain paragraphs. Bullets only for a real list, and no bold.
 - A description drafted for someone else to paste comes back as plain text: the
   title on the first line, then the body, with no `Title:` or `Description:` labels
   and no code fence around it.
@@ -95,8 +95,8 @@ stale base gets rebased onto `origin/<default>` before it is pushed.
   wrapping at 72 columns. Each paragraph or bullet is one line, however long.
 - Describe only what the PR contains: no "things to verify", no follow-up lists.
   Work the PR does not do belongs in an issue.
-- No boilerplate sections unless the repo's template asks for them, and no tool
-  attribution or session link.
+- No headers or boilerplate sections unless the repo's template asks for them,
+  and no tool attribution or session link.
 - When the change alters structure, changes behavior, or cannot be rolled back,
   read `git-conventions/reference/pr-body.md` for the sketch, the before and after
   evidence line, and the one-way door line that description earns.
