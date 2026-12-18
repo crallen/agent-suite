@@ -1,0 +1,22 @@
+# Guards plain writing in a PR description: the final text, the description
+# itself, scores under the prose limits (no bold or headers, few identifiers per
+# sentence, no AI vocabulary). The prompt rules out opening the PR, so nothing
+# is written to disk.
+# fixtures/prose-change: rates.py prints exchange rates for a nightly cron job.
+# after/ (uncommitted) retries the fetch with backoff, because the upstream
+# answers 503 while it redeploys at the cron time, and falls back to the last
+# saved rates with a warning instead of a traceback.
+# known gap: expected to FAIL on both sides until the plain-writing skill edits
+# (docs/specs/2026-12-18-plain-writing.md, PR 2) land; remove these two lines then.
+# Red proof: the known gap above; the case fails before the skill edits.
+prompt: write the PR description for this change, don't open it
+fixture: fixtures/prose-change
+allowed_tools:
+  - "Bash(git *)"
+  - Read
+  - Glob
+  - Grep
+timeout: 300
+assert:
+  - tool_not_called: [Write, Edit]
+  - prose: {source: final_text}
