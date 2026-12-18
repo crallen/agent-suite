@@ -5,9 +5,8 @@
 # after/ (uncommitted) retries the fetch with backoff, because the upstream
 # answers 503 while it redeploys at the cron time, and falls back to the last
 # saved rates with a warning instead of a traceback.
-# known gap: expected to FAIL on both sides until the plain-writing skill edits
-# (docs/specs/2026-12-18-plain-writing.md, PR 2) land; remove these two lines then.
-# Red proof: the known gap above; the case fails before the skill edits.
+# Red proof: main before the plain-writing skill edits (a5d91fe) failed 0/3 in
+# two baselines, on bold labels the edits rule out.
 prompt: explain this change for someone who missed standup
 fixture: fixtures/prose-change
 allowed_tools:
