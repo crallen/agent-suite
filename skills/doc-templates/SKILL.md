@@ -99,6 +99,12 @@ saying it.
 | "fails loudly" | "fails", or "exits non-zero" |
 | "under the hood" | name the layer actually doing the work |
 
+Plain is not vague. Name the mechanism in words the reader already has, and lead
+with the effect on them; the identifier comes second, if at all. "Drops the job
+from the coverage list" is precise and still makes the reader decode it; "Production
+stops checking these logs; the staging check covers them" says the same thing in
+the reader's terms.
+
 Cut emphasis that adds nothing: "before this validator *ever* runs" says no more
 than "before this validator runs".
 
