@@ -39,10 +39,10 @@ Start every seat in parallel and let the whole round finish before editing anyth
 - **Wrong:** record the evidence (`file:line`, a test, command output) for the next brief.
 - **Nit, or a test that names no realistic regression:** decline in one line.
 
-Rerun the checks and `git diff --shortstat <base>`. When review fixes have grown the change meaningfully past its starting size, stop and ask before going further. Otherwise run another round, sending each seat its original brief plus what changed and what was disputed with evidence, and asking it to mark each old finding `resolved` or `still open` and to review only the changed code.
+Rerun the checks and `git diff --shortstat <base>`. When review fixes have grown the change meaningfully past its starting size, stop and ask before going further. Otherwise run another round with only the seats still short of done: a score below the target, or an open blocker or should. A seat already at the target with none open keeps its last score. Send each re-seated reviewer its original brief plus what changed and what was disputed with evidence, and ask it to mark each old finding `resolved` or `still open` and to review only the changed code.
 
 The council is done when every seat scores at least the target N (9 when none was given) with no open blocker or should. A finding you disputed with evidence that its reviewer still marks `still open` is a split, not a reason for another round. After three rounds without agreement, stop: a round limit is not approval.
 
 ## 4. Report
 
-In the conversation, not on the PR: a score table with one column per round and one row per seat, naming the model behind each seat and any fallback; the starting and final diff size; each fix made; and each declined finding with the one-line reason. Write `no score` where a reviewer gave none. When the council ended split, give each side in two or three lines and recommend which to take.
+In the conversation, not on the PR: a score table with one column per round and one row per seat, naming the model behind each seat and any fallback; the starting and final diff size; each fix made; and each declined finding with the one-line reason. Write `no score` where a reviewer gave none, and `carried` where a seat sat out a round. When the council ended split, give each side in two or three lines and recommend which to take.
