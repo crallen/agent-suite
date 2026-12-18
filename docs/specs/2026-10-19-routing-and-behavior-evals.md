@@ -123,7 +123,7 @@ uncommitted changes, or staged ones when `stage: true`. An empty fixture still g
 
 `case.yaml` keys: `prompt`;
 `allowed_tools` (narrow, e.g. `["Bash(python3 -m unittest*)", "Edit"]`);
-`timeout`; `stage`; and `assert`, a list using five types:
+`timeout`; `stage`; and `assert`, a list using six types:
 
 | Type | Shape | Checks |
 |---|---|---|
@@ -132,6 +132,7 @@ uncommitted changes, or staged ones when `stage: true`. An empty fixture still g
 | `final_text` | `{match: [..], not_match: [..]}` | Regexes against the final assistant text |
 | `shell` | `{run, match, not_match}` | Command run in scratch after the session; fails on a nonzero exit, else regexes against its stdout. Needs at least one of `match` and `not_match` |
 | `no_paths` | `[<glob>, ..]` | No file matching these exists in scratch afterward |
+| `prose` | `{source: final_text \| {shell: <command>}, limits: {<metric>: <number>}}` | `scripts/prose_score.py` scores the final assistant text, or the command's stdout in scratch after the session (a nonzero exit fails, as with `shell`). Fails when any metric exceeds its limit; `limits` overrides single defaults, and an unknown metric name is a setup error. The failure names each metric over its limit, then up to three quoted spans that tripped it, metrics separated by ` \| ` |
 
 Agent cases run through their real commands, not `--agent`: an agent's `skills:`
 preload applies only when it runs as a subagent or fork. Tool calls from a subagent
@@ -213,8 +214,8 @@ injection path. `validate.yml` gains a `uv run scripts/test_evals.py` step.
    not end the stream: a main thread that launched a background agent reports one
    at once and another when the agent finishes, so the final text is the last
    result's.
-5. Behavioral `shell` and `no_paths` assertions run in scratch after exit; scratch
-   is then deleted.
+5. Behavioral `shell`, `no_paths`, and shell-sourced `prose` assertions run in
+   scratch after exit; scratch is then deleted.
 6. Results aggregate into per-case pass rates per side, then a status: PASS, FAIL,
    REGRESSION, FIXED, or INCONCLUSIVE. The markdown report goes to stdout or
    `--out`.
