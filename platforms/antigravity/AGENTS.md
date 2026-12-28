@@ -78,9 +78,9 @@ knowledge for a particular kind of task.
   and match the conventions already in the file.
 - Verify with concrete checks — run the tests, run the code — rather than asserting
   that a change works.
-- Keep commit messages and PR descriptions short: a subject line and a few lines of
-  why. The diff carries the detail. Never attach a TODO list or suggested follow-up
-  work to either.
+- Keep commit messages and PR descriptions short: a subject line, plus a few
+  lines of why when the subject alone does not carry it. The diff carries the
+  detail. Never attach a TODO list or suggested follow-up work to either.
 - Never append tool or session attribution to commits or PR descriptions. A human
   contributor's `Co-authored-by` trailer is credit, not attribution, and stays.
 - Never read `.env` files or other secret-bearing files, by any method. `.env.example`
