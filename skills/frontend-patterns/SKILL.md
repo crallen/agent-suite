@@ -11,7 +11,6 @@ Gather the right context, decide whether to clarify or escalate, then consult on
 
 - The UI follows the product's workflow and tone, not a stock look; House Taste names the stock defaults to avoid.
 - Cover the states that matter: loading, empty, error, disabled, focus, and success when relevant.
-- Verify explicitly. Do not stop at "the JSX/CSS looks right."
 - Escalate to `spec` when the request is really about workflow, information architecture, or product direction.
 
 ## House Taste

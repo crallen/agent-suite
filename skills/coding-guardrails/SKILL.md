@@ -44,7 +44,6 @@ These bound your **reach** — which code you may touch — not the **shape** of
 - Decide what will prove the change before making it.
 - Prefer failing tests or repeatable reproductions before bug fixes.
 - For refactors, establish behavior baselines and confirm they still hold afterward.
-- Loop until verified; do not stop at "the code looks right."
 
 ## Structure, Errors, and Safety
 
