@@ -29,11 +29,13 @@ Two rules govern every item:
 
 Severity:
 
-- **CRITICAL**: must fix before merge. Security vulnerabilities, data corruption
-  risks, correctness bugs in critical paths.
+- **CRITICAL**: must fix before merge. Data corruption risks, correctness bugs in
+  critical paths.
 - **WARNING**: should fix before merge. Performance issues, missing error handling,
   maintainability problems.
 - **INFO**: consider addressing. Style suggestions, minor improvements.
+- **Security findings**: grade by the matrix in `security-analysis`, then map:
+  CRITICAL stays CRITICAL, HIGH is WARNING, MEDIUM and below are INFO.
 
 Calibration:
 
@@ -64,8 +66,8 @@ asked for it:
 Trace the logic by hand and check the edges: empty input, nulls, boundaries,
 concurrency, failure conditions, type conversions. For performance, look for
 N+1 access, unbounded result sets, and work in hot paths that a cache or a better
-algorithm removes. Security findings follow `security-analysis`; apply its
-taxonomy and report exploitable issues at CRITICAL.
+algorithm removes. Security findings follow `security-analysis`: apply its
+taxonomy and its severity matrix, mapped as above.
 
 ## Maintainability
 

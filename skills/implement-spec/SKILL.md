@@ -51,4 +51,4 @@ A task whose implementer cannot finish stays unticked, and every task it blocks 
 
 ## Sizing
 
-A linear chain has a frontier of one: work it in sequence, one fresh implementer per task. A spec of one or two small tasks needs no orchestration; implement it directly. In a harness without subagents or worktrees, work the frontier one task at a time on the integration branch and keep every other step.
+A linear chain has a frontier of one: work it yourself, in sequence on the integration branch, and start an implementer only for a task large enough to crowd your context. A spec of one or two small tasks needs no orchestration; implement it directly. In a harness without subagents or worktrees, work the frontier one task at a time on the integration branch and keep every other step.

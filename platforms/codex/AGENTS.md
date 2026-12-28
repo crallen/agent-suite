@@ -32,7 +32,7 @@ plus the one domain skill that fits; adding more crowds out the actual task.
 | `catch-up` | Return to stale work: decide whether it still matters, rebase it or retire it, then brief in plain English; explicit-only | Picking up a PR or branch left for a while |
 | `ci-pipeline` | CI/CD stage order, architecture and coverage enforcement gates, auditing an inherited pipeline, per-stack reference workflows, and a discovery procedure for unfamiliar stacks | Building, auditing, or adding gates to a pipeline |
 | `code-review` | Review pending changes, changes since a base ref, or the whole codebase for quality and security; explicit-only | Getting a read-only review of a change |
-| `code-review-checklist` | The review rubric and report format — spec fidelity as its own axis, the house rules for naming and error shape, the Fowler design-smell baseline, and severity calibration. Load when reviewing a diff, a pull request, or a file for quality. | Reviewing a diff and wanting a rubric |
+| `code-review-checklist` | The review rubric and report format: spec fidelity, repo-convention fit, design smells, and severity calibration | Reviewing a diff, drafting feedback on someone's change, or judging how severe a finding is |
 | `coding-guardrails` | Execution guardrails for implementation work: when to ask before coding, the simplicity test, diff scope, verification targets, structure and error defaults, naming over comments. Load for any feature, fix, refactor, config change, or diff review; its references cover type design, idempotency, building reusable levers, and encoding lessons in structure. | Any implementation work — the default companion skill |
 | `commit` | Stage logical changes when needed and create well-formed Conventional Commits; explicit-only | Committing the working tree |
 | `council` | Review a change with reviewers from several model providers in rounds, fixing real findings until all approve; explicit-only | Wanting a cross-model review before shipping |
@@ -40,7 +40,7 @@ plus the one domain skill that fits; adding more crowds out the actual task.
 | `database-patterns` | House rules for database work — expand/migrate/contract migrations, the constraint-per-need table, transaction boundaries chosen by invariant, and evidence-based indexing. Load for schema design, migrations, indexes, query tuning, transaction boundaries, and ORM code where database behavior is the real concern. | Schema, migrations, indexes, or query behavior |
 | `database-specialist` | Design or modify database schemas, migrations, queries, indexes, and transaction boundaries; explicit-only | Handing off database-heavy work |
 | `debugger` | Run a systematic debugging session on a described issue, reproducing it before theorizing; explicit-only | Handing off a bug to be reproduced and root-caused |
-| `debugging-methodology` | The debugging discipline — build a pass/fail feedback loop before anything else, rank falsifiable hypotheses and show them, tag instrumentation for removal, fix at a correct test seam or record that none exists. Load when investigating a bug, a failing test, or unexplained behavior. | Chasing a bug, test failure, or unexplained behavior |
+| `debugging-methodology` | The debugging discipline: feedback loop first, ranked falsifiable hypotheses, tagged instrumentation, a fix at a correct test seam | Chasing a bug, a failing or flaky test, or unexplained behavior, or advising someone on one |
 | `design-conformance` | Judge whether a change fits the system's recorded design — ADR precedent, ownership, existing mechanisms, contract growth, spec scope — with every claim cited and a conditional path per plausible intent | Reviewing a PR that adds contract surface (API fields, claims, schema, events) |
 | `design-review` | Judge whether a PR, branch, or changes since a base ref fit the system's recorded design; explicit-only | Checking a change against ADRs, ownership, and contract growth |
 | `doc-templates` | Templates for READMEs, API docs, changelogs, code comments, plus Diátaxis document-type selection and global-audience prose rules, and register/naming rules — ADRs defer to `domain-modeling` | Writing a README, API doc, or changelog |
@@ -50,7 +50,7 @@ plus the one domain skill that fits; adding more crowds out the actual task.
 | `frontend` | Build, update, or fix frontend UI components and pages; explicit-only | Handing off UI implementation |
 | `frontend-audit` | Audit a frontend surface's states, accessibility, responsiveness, and anti-patterns without editing files; explicit-only | Wanting a report-only UI quality audit |
 | `frontend-critique` | Critique a frontend surface's UX and visual direction, then suggest targeted improvements; explicit-only | Wanting a report-only UX and visual critique |
-| `frontend-patterns` | Frontend house rules and router — the non-negotiables and house taste for UI work, when to infer from precedent versus ask versus escalate, and which reference to load for anti-patterns, component architecture, or accessibility and responsiveness. Load first for any UI component, page, form, layout, styling, or state-management task. | Building or reshaping UI |
+| `frontend-patterns` | Frontend house rules and router to references on anti-patterns, component architecture, accessibility, and responsiveness | Building or reshaping UI, or deciding where UI state belongs or how to split a component |
 | `frontend-polish` | Apply a focused frontend polish pass before handoff, with verification and restraint; explicit-only | A UI works but needs a finishing pass |
 | `full-review` | Run code, security, and design reviews of a change in parallel and merge them into one report; explicit-only | Wanting every review of a change before merge |
 | `git-conventions` | Commit, branch, and pull-request rules — the project's own conventions first, then Conventional Commits with the type-to-bump mapping, short bodies, human credit kept and tool attribution left out, and filesystem safety for git work. Load before committing, branching, opening a pull request, or preparing a release. | Writing commits, branches, or a PR description |
@@ -128,9 +128,9 @@ plus the one domain skill that fits; adding more crowds out the actual task.
   and match the conventions already in the file.
 - Verify with concrete checks — run the tests, run the code — rather than asserting
   that a change works.
-- Keep commit messages and PR descriptions short: a subject line and a few lines of
-  why. The diff carries the detail. Never attach a TODO list or suggested follow-up
-  work to either.
+- Keep commit messages and PR descriptions short: a subject line, plus a few
+  lines of why when the subject alone does not carry it. The diff carries the
+  detail. Never attach a TODO list or suggested follow-up work to either.
 - Never append tool or session attribution to commits or PR descriptions. A human
   contributor's `Co-authored-by` trailer is credit, not attribution, and stays.
 - Never read `.env` files or other secret-bearing files, by any method. `.env.example` is the exception — it holds placeholder values and may be read and edited (never put real secrets in it).

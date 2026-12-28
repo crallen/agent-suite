@@ -9,7 +9,8 @@ restrictions the harness enforces, an MCP server, persistent memory, or a model
 pin. Everything else is a skill you load and work you do yourself.
 
 - **Route to an agent** when you want what it enforces. `@code-reviewer`,
-  `@security-analyst`, and `@skill-reviewer` cannot write repository files.
+  `@security-analyst`, and `@skill-reviewer` run with the edit tools
+  withheld by the harness; not writing through Bash is their instruction.
   `@frontend-engineer` carries Playwright. `@code-reviewer` keeps project-local
   memory across sessions.
 - **Load a skill and do the work** for everything else, backend, database,
@@ -100,5 +101,5 @@ Run one yourself when I name it as a step in a request ("Run /code-review and /s
 - Use the GitHub CLI (`gh`) for GitHub-hosted tasks.
 - Write US English in code, comments, docs, and commits, unless the project already uses another locale.
 - Describe a repo's layout in docs by what each directory owns and where new work goes, never as a file tree or directory listing: a reader or agent gets those from `ls`, and they go stale on the next rename. A layout the reader must create is the one exception.
-- Keep commit messages and PR descriptions to short summaries: a subject line plus a few lines of why. Describe only what the change contains — no TODO lists, follow-up work, or tool or session attribution of any kind (a "Generated with" line, a model's co-author trailer, a session link), including from subagents. A human contributor's `Co-authored-by` trailer is credit, not attribution, and stays.
+- Keep commit messages and PR descriptions to short summaries: a subject line, plus a few lines of why when the subject alone does not carry it. Describe only what the change contains — no TODO lists, follow-up work, or tool or session attribution of any kind (a "Generated with" line, a model's co-author trailer, a session link), including from subagents. A human contributor's `Co-authored-by` trailer is credit, not attribution, and stays.
 - Never read `.env` files or other secret-bearing files, by any method. `.env.example` is the exception — it holds placeholder values and may be read and edited (never put real secrets in it).

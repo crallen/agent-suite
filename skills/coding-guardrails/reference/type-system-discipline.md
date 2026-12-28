@@ -2,7 +2,7 @@
 
 The type checker is a proof assistant. Use it to eliminate impossible states, mismatched primitives, and unhandled variants at compile time. A case the types let you ignore becomes a runtime failure the compiler could have stopped. Prefer defining errors and special cases out of existence over proliferating handlers.
 
-Applies to any statically-typed language. A stack skill (e.g. a `typescript-*` or `rust-*` patterns skill) grounds these in specific syntax.
+Applies to any statically-typed language.
 
 ## Patterns
 

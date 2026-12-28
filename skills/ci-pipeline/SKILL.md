@@ -56,7 +56,7 @@ Lint and check first (format, lint, typecheck where the build does not cover it,
 
 ## Enforcing Conventions
 
-A convention that lives only in a review checklist decays. When a project agrees a rule a machine could check — the inward dependency direction in `backend-patterns`, a layer boundary, a module nothing else may import, a coverage floor — encode it so the build fails instead of a reviewer having to notice.
+A convention that lives only in a review checklist decays. When a project agrees a rule a machine could check — the one-way dependency direction in `code-review-checklist`, a layer boundary, a module nothing else may import, a coverage floor — encode it so the build fails instead of a reviewer having to notice.
 
 ### Architecture rules
 
@@ -129,7 +129,7 @@ Target the ecosystem's current supported release. "LTS" only means something in 
 
 | Ecosystem | Target | How it works |
 |---|---|---|
-| Node | Active LTS | Even majors enter LTS each October. Current carries unreleased-feature risk; Maintenance LTS is an upgrade signal, not a resting place |
+| Node | Active LTS | Through 26, only even majors enter LTS, each in October; from 27, every major does, in the October after its April release. Current carries unreleased-feature risk; Maintenance LTS is an upgrade signal, not a resting place |
 | Go | Latest stable | No LTS. Only the two most recent majors get security fixes, so one behind is the floor rather than the goal |
 | Rust | `stable` channel | No LTS. Pin the channel and let the toolchain action resolve it |
 | Python | Latest stable minor | No LTS. Each minor is supported roughly five years |
