@@ -60,6 +60,10 @@ When asked to commit the working tree:
 - Nothing staged: group the unstaged and untracked changes into logical commits,
   then stage and commit each group. When the split is ambiguous, propose the
   grouping and ask before committing.
+- On the default branch, with something to commit: create a branch first, as
+  Branches describes, and commit there, unless the project's convention or the
+  request puts commits on the default branch. Branch from `HEAD` instead of
+  `origin/<default>` when there is no remote or local commits are still unpushed.
 
 ## Branches
 
