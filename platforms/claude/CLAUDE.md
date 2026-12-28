@@ -9,7 +9,8 @@ restrictions the harness enforces, an MCP server, persistent memory, or a model
 pin. Everything else is a skill you load and work you do yourself.
 
 - **Route to an agent** when you want what it enforces. `@code-reviewer`,
-  `@security-analyst`, and `@skill-reviewer` cannot write repository files.
+  `@security-analyst`, and `@skill-reviewer` run with the edit tools
+  withheld by the harness; not writing through Bash is their instruction.
   `@frontend-engineer` carries Playwright. `@code-reviewer` keeps project-local
   memory across sessions.
 - **Load a skill and do the work** for everything else, backend, database,

@@ -11,7 +11,8 @@
 #      the installed checkout, not a worktree.
 #
 # Makes model calls and takes several minutes. Read-only: plan mode, and the
-# audit's proposed diff lands under ~/.claude/plans rather than in the repo.
+# audit's proposed diff goes to stdout or a file under ~/.claude/plans, never
+# into the repo.
 # The suite's settings disable bundled skills, which the audit needs, so they
 # are re-enabled for this run only.
 set -uo pipefail
