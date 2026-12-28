@@ -105,7 +105,7 @@ Re-read with fresh eyes and fix inline; no second review after fixing.
 
 Present the finished spec and ask for review. Apply requested changes and re-run the self-review; hand off only once the user approves. Do not begin implementation.
 
-Save the approved spec as `docs/specs/YYYY-MM-DD-<topic>.md`, or follow the project's existing convention; a top-level `DESIGN.md` suits greenfield work. Confirm before writing the file.
+Save the approved spec as `docs/specs/YYYY-MM-DD-<topic>.md`, or follow the project's existing convention; a top-level `DESIGN.md` suits greenfield work. The user's approval of the spec covers the save; report the path.
 
 ## Design Principle: Depth
 
