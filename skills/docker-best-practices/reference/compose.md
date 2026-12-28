@@ -24,7 +24,7 @@ services:
   db:
     image: postgres:18-alpine
     volumes:
-      - db-data:/var/lib/postgresql/data
+      - db-data:/var/lib/postgresql  # 18+ exits at startup if mounted at .../data
     environment:
       - POSTGRES_PASSWORD=devpassword
     healthcheck:

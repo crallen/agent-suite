@@ -68,7 +68,9 @@ HEALTHCHECK --interval=30s --timeout=10s --retries=3 \
     CMD curl -f http://localhost:8080/health || exit 1
 ```
 
-A `scratch` or distroless image has no `curl` and no shell. Either build a health endpoint the orchestrator probes directly (Kubernetes `httpGet`), or compile a tiny health subcommand into the binary itself and use `CMD ["/app", "healthcheck"]`.
+This works only where the final image has `curl`; most `-slim` and `-alpine` bases do not, and the container then reports unhealthy forever. Probe with what the image already carries: the language runtime (`node -e` with `fetch`, `python -c` with `urllib`), or BusyBox `wget -q -O /dev/null <url>` on Alpine. Install `curl` only as a deliberate choice.
+
+A `scratch` or distroless static image has no shell either. Either build a health endpoint the orchestrator probes directly (Kubernetes `httpGet`), or compile a tiny health subcommand into the binary itself and use `CMD ["/app", "healthcheck"]`.
 
 ## .dockerignore
 
