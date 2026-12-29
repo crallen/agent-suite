@@ -83,7 +83,7 @@ Surface the URL and the `?variant=` keys. The interesting feedback is usually "I
 
 ### 6. Capture the Answer and Clean Up
 
-Once a variant has won, write down which one and why (commit message, ADR, issue, or `NOTES.md`). Then:
+Once a variant has won, write down which one and why, as the skill's *When Done* describes, and commit all the variants to the throwaway prototype branch. Then, on the working branch:
 - **Sub-shape A** — delete the losing variants and the switcher; fold the winner into the existing page.
 - **Sub-shape B** — promote the winning variant to a real route, delete the throwaway route and the switcher.
 

@@ -36,6 +36,6 @@ Never pose a neutral question — you're stress-testing, not surveying, so a rec
 
 Each answer reshapes the tree: a settled decision pushes the frontier outward and unblocks the questions that depended on it. Anchor the agreed answer as a resolved decision, recompute the frontier, then ask the next question. Do not move on while the current question is unsettled — if an answer reveals a contradiction or gap, stay on that branch until it's resolved.
 
-Finding **facts** is your job, never the user's. When a frontier question needs a fact from the environment, read the relevant files — or dispatch a subagent for anything sizable — instead of asking. Don't block on it: a running exploration is an unsettled prerequisite, so ask a frontier question that doesn't depend on it while the report comes back. **Decisions** belong to the user: put each one to them and wait.
+Finding **facts** is your job, never the user's. When a frontier question needs a fact from the environment, read the relevant files — or dispatch a fresh-context subagent for anything sizable — instead of asking. Don't block on it: a running exploration is an unsettled prerequisite, so ask a frontier question that doesn't depend on it while the report comes back. **Decisions** belong to the user: put each one to them and wait.
 
-The session is done when the frontier is empty: every branch of the design tree visited, nothing left silently assumed. Implementation starts only after the user confirms shared understanding.
+The session is done when the frontier is empty: every branch of the design tree visited, every fact looked up, nothing left silently assumed. Implementation starts only after the user confirms shared understanding.

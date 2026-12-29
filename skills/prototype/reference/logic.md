@@ -1,21 +1,21 @@
 # Logic Prototype
 
-A tiny interactive terminal app that lets the user drive a state model by hand. Use this when the question is about **business logic, state transitions, or data shape** — the kind of thing that looks reasonable on paper but only feels wrong once you push it through real cases.
+A single self-contained HTML file — a **shareable demo** — that lets anyone drive a state model by clicking buttons. Use this when the question is about **business logic, state transitions, or data shape**: the kind of thing that looks reasonable on paper but only feels wrong once you push it through real cases.
+
+One file with nothing to install can go to a non-developer — a designer, a product owner, a domain expert — so it speaks their language, not the code's.
 
 ## When This Is the Right Shape
 
 - "I'm not sure if this state machine handles the edge case where X then Y."
 - "Does this data model actually let me represent the case where..."
 - "I want to feel out what the API should look like before writing it."
-- Anything where the user wants to **press buttons and watch state change**.
+- Anything where someone wants to **press buttons and watch state change**.
 
 ## Process
 
-
-
 ### 1. Isolate the Logic in a Portable Module
 
-Put the actual logic behind a small, pure interface that could be lifted into the real codebase later. The TUI around it is throwaway; the logic module shouldn't be.
+Put the logic that answers the question in one `<script>` block written as a small, pure module that could be lifted into the real codebase later, or serve as the reference implementation when the real code is in another language. The page around it is throwaway; the module isn't.
 
 Right shapes to consider:
 - **A pure reducer** — `(state, action) => state`. Good when actions are discrete events and state is a single value.
@@ -23,30 +23,25 @@ Right shapes to consider:
 - **A small set of pure functions** over a plain data type. Good when there's no implicit current state — just transformations.
 - **A class or module with a clear method surface** when the logic genuinely owns ongoing internal state.
 
-Keep it pure: no I/O, no terminal code, no `console.log` for control flow. The TUI imports it and calls into it; nothing flows the other direction.
+Pick the shape the question calls for, not the one easiest to wire to a page. Keep it pure: no DOM, no `document`, no button handlers reaching inside it. The page calls into the module; nothing flows the other direction.
 
-### 2. Build the Smallest TUI That Exposes the State
+### 2. Build the Page
 
-Build it as a **lightweight TUI** — on every tick, clear the screen and re-render the whole frame. The user should always see one stable view, not an ever-growing scrollback.
+Plain HTML, CSS, and JavaScript, everything inline: no framework, no bundler, no server, so it opens by double-click and survives being emailed. Label every button and field in **domain language** (`CONTEXT.md` where present), never the reducer's identifiers.
 
-Each frame has two parts:
+Top to bottom:
 
-1. **Current state**, pretty-printed and diff-friendly (one field per line, or formatted JSON). Use **bold** for field names or section headers and **dim** for less important context (timestamps, IDs, derived values). Native ANSI escape codes are fine — `\x1b[1m` bold, `\x1b[2m` dim, `\x1b[0m` reset.
-2. **Keyboard shortcuts** listed at the bottom: `[a] add user  [d] delete user  [t] tick clock  [q] quit`.
+1. **Title and the question** the demo explores, in a visible intro.
+2. **Current state** as a readable panel of labeled fields, not a raw JSON dump, re-rendered after every click with what just changed called out.
+3. **Free-play buttons**, one per action, always available, so anyone can poke the model in any order.
+4. **Guided scenarios**, one per tab: a plain-language description of the situation and what to watch for, then the ordered buttons to press. Starting a scenario resets to a known initial state so it runs the same way every time. Cover the happy path, a tricky edge case, and an attempt at something that should be illegal.
 
-Behavior:
-1. Initialize state — a single in-memory object/struct. Render the first frame on start.
-2. Read one keystroke (or one line) at a time, dispatch to a handler that mutates state.
-3. Re-render the full frame after every action — don't append, replace.
-4. Loop until quit.
-
-The whole frame should fit on one screen.
-
+Keep it restrained: clean typography, generous spacing, one accent color, no animation.
 
 ### 3. Hand It Over
 
-Give the user the run command. They'll drive it themselves; the interesting moments are "wait, that shouldn't be possible" or "huh, I assumed X would be different" — those are the bugs in the *idea*. If they want new actions added, add them.
+Give the user the file path, or open it for them. The interesting moments are "wait, that shouldn't be possible" or "huh, I assumed X would be different" — those are the bugs in the *idea*. If they want new actions or a new scenario, add them.
 
 ### 4. Capture the Answer
 
-When the prototype has done its job, ask what it taught them (or leave a `NOTES.md` if running AFK). The validated reducer / machine / function set can be lifted into the real module — the TUI shell gets deleted.
+When the prototype has done its job, ask what it taught them, then capture it as the skill's *When Done* describes. The validated reducer, machine, or function set lifts into the real module; the HTML file goes to the prototype branch, where it stays re-runnable by double-click.

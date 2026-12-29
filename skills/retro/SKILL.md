@@ -18,7 +18,7 @@ The output is a ranked list of proposals. Nothing is edited until the user picks
 
 3. **Route each event to a category** from the table below, and name the specific change. An event that fits no category is recorded as unrouted, never stretched to fit.
 
-4. **Present the proposals**, most severe first. Each one carries the event that motivates it, the change, where the change lives, and its rung from `coding-guardrails/reference/encode-lessons-in-structure.md`. Then stop for the user's pick.
+4. **Present the proposals**, most severe first. Each one carries the event that motivates it, the change, where the change lives, and its rung from `coding-guardrails/reference/encode-lessons-in-structure.md`. Draft any proposed steering-file text to `skill-design`'s pruning rules, so it passes the no-op test before the user sees it. Then stop for the user's pick.
 
 ## Categories
 
