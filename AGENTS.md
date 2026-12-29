@@ -68,6 +68,9 @@ Sharing a skill with a platform is opt-in by existence: create
 `platforms/<harness>/skills/<name>` as a symlink to `../../../skills/<name>`.
 `eval-triage` is shared with no platform: it drives this repo's Claude-only eval
 runner.
+`wayfinder-loop` is the one skill that names a host's tools in its body: it runs
+only inside T3 Code, which hosts both Claude Code and Codex, so it is linked for
+Codex and not Antigravity.
 
 ## Index documents
 
