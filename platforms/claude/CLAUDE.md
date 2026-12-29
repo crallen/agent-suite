@@ -57,7 +57,7 @@ Run one yourself when I name it as a step in a request ("Run /code-review and /s
 | `/council` | Review a change with reviewers from several model providers in rounds until all approve | — (inline) |
 | `/council-review` | Review a change or PR with reviewers from several model providers in one round; report only, no fixes | — (inline) |
 | `/catch-up` | Return to stale work: drop it, rework it, or rebase it, then brief me in plain English | — (inline) |
-| `/wayfinder-loop` | Work a wayfinder map to the end, one fresh thread per ticket, committing or pushing between tickets if asked | — (inline) |
+| `/wayfinder-loop` | Work a wayfinder map to the end, one fresh T3 Code thread per ticket, committing or pushing between tickets if asked | — (inline) |
 | `/research` | Research a question against primary sources in the background; save cited findings | background subagent |
 
 `/spec`, `/implement-spec`, `/grill`, `/wayfinder`, `/prototype`, `/architecture`, `/record-audit`, `/ticket`, `/retro`, and `/skill-builder` are skills too, invoked the same way, but you may also load them when the work matches.
