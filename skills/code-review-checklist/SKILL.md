@@ -8,8 +8,9 @@ description: The review rubric and report format — spec fidelity and repo-conv
 Two rules govern every item:
 
 - **The repo overrides.** Documented project standards (`CONTRIBUTING.md`,
-  `CODING_STANDARDS.md`, `CONTEXT.md`, style guides) win over any generic item
-  here. Where the repo endorses something this rubric would flag, follow the repo.
+  `CODING_STANDARDS.md`, `CONTEXT.md`, style guides, nested `AGENTS.md` and
+  `CLAUDE.md`) win over any generic item here. Search the repo for every file that
+  documents how code is written before judging convention fit. Where the repo endorses something this rubric would flag, follow the repo.
 - **Skip what tooling enforces.** Report only what the project's linters,
   formatters, and type-checkers can't see.
 
@@ -46,6 +47,11 @@ Calibration:
   when the impact in this diff is concrete, never CRITICAL.
 
 ## Scope and Spec Fidelity
+
+Find the spec before judging fidelity: an issue or spec referenced in the commit
+messages or the request, then a path named with the review, then a `docs/specs/`
+file matching the branch. With none found, report fidelity as "no spec
+available" rather than inferring one from the diff.
 
 `coding-guardrails` defines the diff discipline the change should have met.
 Review what's absent, not just what changed: anything the request or spec asked

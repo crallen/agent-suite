@@ -21,6 +21,8 @@ Create these lazily, only when there is something to write.
 
 **Sharpen fuzzy language** — "manage", "handle", "process", and "sync" hide decisions: ask what specifically happens, who initiates it, and what the result is. Check any term the domain might own against the project's established language and propose the canonical one when it drifts.
 
+**Qualify generic nouns** — when a word like "action", "event", "status", or "type" would name two things in one context, prefix it with the concept that owns it: "Message Action", not "Action". A bare generic noun is fine when it means one thing in its context.
+
 **Probe concept boundaries with scenarios** — when domain relationships are on the table, invent edge cases that force precision about where one concept ends and another begins. "Is a canceled Order still an Order?" "What does a partial refund do to the Invoice?"
 
 **Cross-reference domain claims with code** — when someone states how the domain works, check whether the code agrees. Surface contradictions: "The code cancels entire Orders, but you just said partial cancellation is possible — which is right?"
@@ -47,11 +49,11 @@ A request from a customer to deliver specific items at a price.
 _Avoid_: Purchase, transaction
 
 **Invoice**:
-A request for payment sent to a customer after delivery.
+A request for payment for an **Order**, sent to its **Customer** after delivery.
 _Avoid_: Bill, payment request
 
 **Customer**:
-A person or organization that places orders.
+A person or organization that places **Orders**.
 _Avoid_: Client, buyer, account
 ```
 
@@ -59,8 +61,9 @@ _Avoid_: Client, buyer, account
 - CONTEXT.md is a glossary and nothing else — no implementation details, specs, or scratch notes. Decisions belong in ADRs.
 - Be opinionated — when multiple words describe the same concept, pick the best one and list the rest under `_Avoid_`.
 - Keep definitions tight — one or two sentences max. Define what it IS, not what it does.
+- Bold every other glossary term a definition mentions, and let the sentence say how the two relate.
 - Group under subheadings only when natural clusters emerge; a flat list is fine otherwise.
-- For multi-context repos: update only the context file relevant to the current session. If a new context is warranted, add it to `CONTEXT-MAP.md` and create its file.
+- For multi-context repos: update only the context file relevant to the current session; when it is unclear which context owns a term, ask. If a new context is warranted, add it to `CONTEXT-MAP.md` and create its file.
 
 **Creating CONTEXT.md lazily**: if no CONTEXT.md exists yet, create `CONTEXT.md` at the repo root when the first term is resolved. Start from the template above, naming the context after the primary domain (e.g., `# Orders` or `# Billing`).
 
@@ -99,7 +102,7 @@ Offer to write an ADR when all three of these are true:
 
 If only one or two of these apply, skip the ADR. Most decisions don't need one.
 
-**File location**: `docs/adr/` using sequential numbering: `0001-slug.md`, `0002-slug.md`. Create the directory lazily — only when the first ADR is needed. In multi-context repos, context-specific decisions go in that context's `docs/adr/`; system-wide ones at the root.
+**File location**: `docs/adr/` using sequential numbering: `0001-slug.md`, `0002-slug.md` — take the highest existing number and add one. Create the directory lazily — only when the first ADR is needed. In multi-context repos, context-specific decisions go in that context's `docs/adr/`; system-wide ones at the root.
 
 **ADR format:**
 

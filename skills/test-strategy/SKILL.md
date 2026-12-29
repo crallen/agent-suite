@@ -15,7 +15,8 @@ tests first and then all the code produces tests of imagined behavior, coupled t
 shape rather than outcome.
 
 Before the first test, list the behaviors to test in the project's domain
-vocabulary (`CONTEXT.md` where present), critical paths first. The first test is
+vocabulary (`CONTEXT.md` where present), critical paths first, each with the seam
+it is tested through and a line on what that seam catches and misses. The first test is
 the **tracer bullet**: one behavior, end to end, red then green. Then one test per
 remaining behavior, never anticipating the next. Refactor only at green, never
 while red.
@@ -35,6 +36,11 @@ Mock at boundaries (external services, databases in unit tests, clocks, randomne
 never internal interfaces between your own modules. Prefer fakes (in-memory
 implementations) over mocks. If a single test needs more than three mocks, the code
 under test has too many dependencies; refactor it rather than the test.
+
+A boundary mock returns only what the real dependency would. Take its responses
+from a source independent of your code, as with expected values: a recorded
+response, the dependency's documentation or types, a contract test. A mock shaped
+by what the code expects drifts from the real dependency and passes anyway.
 
 ## Coverage Targets
 

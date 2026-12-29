@@ -81,7 +81,7 @@ grilling · after: tenancy-shape, key-tiers
 
 Living under **Tickets** is what makes a ticket open, so there is no status to maintain and none to fall out of date. A ticket is **unblocked** when no handle on its `after:` line still appears under **Tickets**. The **frontier** is every unblocked ticket — the edge of the known, and what a session picks from.
 
-Resolving a ticket **removes its section** and leaves one line under **Decisions so far**. The map therefore holds only live tickets plus a growing index, and stays small however long the effort runs.
+Resolving a ticket **removes its section** and leaves the record *Recording a resolution* describes, usually one line under **Decisions so far**. The map therefore holds only live tickets plus a growing index, and stays small however long the effort runs.
 
 ## Ticket types
 
@@ -89,14 +89,14 @@ Every ticket is either **HITL** — worked *with* the user, who speaks for thems
 
 | Type | Mode | What it is |
 |---|---|---|
-| `research` | AFK | Surfacing a fact a decision waits on, from outside the working directory: third-party docs, an API's real behavior, a local knowledge base. Dispatch a read-only subagent for in-repo facts, a web-capable one when the answer lives on the web. |
+| `research` | AFK | Surfacing a fact a decision waits on, from outside the working directory: third-party docs, an API's real behavior, a local knowledge base. Dispatch a fresh-context subagent: read-only for in-repo facts, web-capable when the answer lives on the web. It always feeds a `grilling` ticket that lists it on its `after:` line, where the user weighs the findings, so a finding never becomes a decision the user did not make. |
 | `prototype` | HITL | Raise the fidelity of the discussion with a cheap, rough, concrete artifact to react to. Load `prototype`. Reach for it when *how should it look* or *how should it behave* is the open question. |
 | `grilling` | HITL | Conversation, and the default case. Load `grill` and `domain-modeling`. |
 | `task` | Either | Manual work that must happen before a decision can be made: signing up for a service so its API can be judged, provisioning access, moving data so its shape is visible. The one type that *does* rather than decides, and it earns its place by unblocking a decision. The agent drives it alone where it can; otherwise it hands the user a precise checklist. Its resolution records what was done plus any facts later tickets depend on. |
 
 ## Recording a resolution
 
-A resolved ticket leaves **one line** under **Decisions so far**: the decision in bold, the reason it went that way, and a pointer to wherever the detail now lives.
+A resolved `research` ticket decides nothing: remove its section and write its findings, with their sources, into the `grilling` ticket it feeds. Every other resolved ticket leaves **one line** under **Decisions so far**: the decision in bold, the reason it went that way, and a pointer to wherever the detail now lives.
 
 Where the detail lives depends on how hard the decision is to reverse. Load `domain-modeling` for the ADR test and apply it here:
 
@@ -134,7 +134,7 @@ The user arrives with a loose idea. Charting is one session's work and hand-reso
 2. **Map the frontier.** Grill again, **breadth-first** — fan out across the whole space rather than deep on any one thread, surfacing the open decisions and the steps takeable now. Done when the user has nothing further to add and you can name both the sharp questions and the fogged areas.
 3. **Write the map**, with the destination and notes filled in, Decisions-so-far empty, and the fog sketched into **Not yet specified**.
 4. **Write every ticket you can specify now**, wiring `after:` handles as you go. Done when at least one ticket is unblocked and every fogged area is either a ticket or a line under **Not yet specified**.
-5. **Resolve the research tickets.** Dispatch a subagent per `research` ticket to run them in parallel, then record each resolution as below.
+5. **Resolve the research tickets.** Dispatch a subagent per `research` ticket to run them in parallel, then record each one's findings in the `grilling` ticket it feeds.
 6. **Stop.** Report the map path, the destination, and the frontier.
 
 ## Work through the map
@@ -144,8 +144,8 @@ The user arrives with a map, and optionally a ticket. Without one, you pick the 
 **Resolve at most one decision-bearing ticket per session** — one `grilling` or one `prototype`. The limit is anchoring, not effort: a second decision worked in the same context gets argued by an agent that just spent the session building the case for the first, and the fresh-context boundary is what buys each decision an independent look. `task` and `research` tickets do not count against it, since a task reaches no decision to anchor on and research runs AFK in a subagent that never touches this context.
 
 1. **Read the map**, and orient to the destination before choosing anything.
-2. **Choose the ticket.** Use the one the user named, otherwise the first unblocked ticket under **Tickets**. If nothing is unblocked, say so rather than picking a blocked one.
+2. **Choose the ticket.** Use the one the user named, otherwise the first unblocked ticket under **Tickets**. If no tickets remain but **Not yet specified** still has entries, ask the user how to sharpen them into tickets. If tickets remain but none is unblocked, say so rather than picking a blocked one.
 3. **Resolve it.** Work it by its type, loading whichever skills the **Notes** block names; when in doubt, `grill` and `domain-modeling`.
-4. **Record the resolution** per *Recording a resolution*: remove the ticket's section, add its line to **Decisions so far**, and write the ADR or CONTEXT.md entry if the decision earns one.
+4. **Record the resolution** per *Recording a resolution*, including the ADR or CONTEXT.md entry if the decision earns one.
 5. **Advance the frontier.** Add newly surfaced tickets, and graduate any fog the answer made specifiable — clearing each graduated patch from **Not yet specified** so it lives only as its ticket. If the answer puts a ticket past the destination, rule it out of scope rather than resolving it. If it invalidates part of the map, update or delete the affected tickets.
-6. **Report** the decision made, what it unblocked, and the new frontier. When no tickets remain, say the way is clear and name the handoff — usually `spec`.
+6. **Report** the decision made, what it unblocked, and the new frontier. The way is clear only when **Tickets** and **Not yet specified** are both empty; then say so and name the handoff — usually `spec`.

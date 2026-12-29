@@ -70,7 +70,10 @@ How data moves through the system.
 Failure modes and how they are handled.
 
 ## Testing
-How correctness will be proven. Unit/integration/e2e split if applicable.
+The seams the tests go through: existing ones first, as high as the change allows, as few as possible. Name similar tests in the codebase to follow.
+
+## Out of Scope
+What this change deliberately leaves alone, so review can catch scope creep.
 
 ## Risks & Open Questions
 - **Risk**: Description and mitigation.

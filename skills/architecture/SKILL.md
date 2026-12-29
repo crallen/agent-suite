@@ -18,7 +18,7 @@ If `CONTEXT.md` exists at the repo root (or `CONTEXT-MAP.md` for multi-context r
 
 ### 2. Explore
 
-Walk the codebase. Don't follow rigid heuristics — explore organically and note where you experience friction:
+With no area named, start where change is landing: read a stretch of `git log` for the files changed most often, explore there first, and widen only if the changes are scattered. Don't follow rigid heuristics — explore organically and note where you experience friction:
 
 - Where does understanding one concept require bouncing between many small modules?
 - Where are modules **shallow** — interface nearly as complex as the implementation?
@@ -48,11 +48,11 @@ Hold interface proposals until the user picks a candidate; the grilling loop des
 
 ### 4. Grilling Loop
 
-Once the user picks a candidate, drop into a grilling conversation, run by the `grill` skill. Walk the design tree with them — constraints, dependencies, the shape of the deepened module, what sits behind the seam, what tests survive.
+Once the user picks a candidate, load `grill` and `domain-modeling` together and drop into a grilling conversation, run by `grill`. Walk the design tree with them — constraints, dependencies, the shape of the deepened module, what sits behind the seam, what tests survive.
 
 Read `architecture/reference/deepening.md` to classify the candidate's dependencies and determine the right testing strategy across the seam.
 
-Side effects happen inline as decisions crystallize — follow `domain-modeling` for the CONTEXT.md and ADR formats:
+Side effects happen inline as decisions crystallize, in `domain-modeling`'s CONTEXT.md and ADR formats:
 
 - **Naming a deepened module after a concept not in CONTEXT.md?** Add the term to CONTEXT.md.
 - **Sharpening a fuzzy term?** Update CONTEXT.md right there.

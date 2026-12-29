@@ -104,7 +104,7 @@ Write the regression test **before the fix** — but only if there is a **correc
 
 **If no correct seam exists, that itself is the finding.** Note it — the codebase architecture is preventing the bug from being locked down. This is a candidate for `architecture` work.
 
-With a seam: minimized repro becomes a failing test there, minimal root-cause fix, test passes, then re-run the Phase 0 loop against the original un-minimized scenario and search the codebase for variants of the same pattern.
+With a seam: minimized repro becomes a failing test there, and you watch it fail; when you forced the failure by mutating code or a fixture, diff against a clean copy to prove the mutation landed. Then the minimal root-cause fix, test passes, then re-run the Phase 0 loop against the original un-minimized scenario and search the codebase for variants of the same pattern.
 
 ## Phase 6: Cleanup and Post-Mortem
 

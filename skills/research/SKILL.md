@@ -5,7 +5,7 @@ argument-hint: [question to research]
 disable-model-invocation: true
 ---
 
-Launch a background subagent to research the question in the request, and keep working while it reads; where the harness has no background subagent, do the research yourself. Brief it to:
+Launch a background subagent with a fresh context to research the question in the request, and keep working while it reads; where the harness has no background subagent, do the research yourself. Brief it to:
 
 1. Investigate against primary sources: official docs, source code, specs, first-party APIs. Follow every claim back to the source that owns it; a secondary write-up is a lead, not a source.
 2. Write the findings to one Markdown file, each claim cited, with anything it could not confirm marked as unconfirmed.
