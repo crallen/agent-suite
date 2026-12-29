@@ -32,7 +32,7 @@ Plain HTML, CSS, and JavaScript, everything inline: no framework, no bundler, no
 Top to bottom:
 
 1. **Title and the question** the demo explores, in a visible intro.
-2. **Current state** as a readable panel of labelled fields, not a raw JSON dump, re-rendered after every click with what just changed called out.
+2. **Current state** as a readable panel of labeled fields, not a raw JSON dump, re-rendered after every click with what just changed called out.
 3. **Free-play buttons**, one per action, always available, so anyone can poke the model in any order.
 4. **Guided scenarios**, one per tab: a plain-language description of the situation and what to watch for, then the ordered buttons to press. Starting a scenario resets to a known initial state so it runs the same way every time. Cover the happy path, a tricky edge case, and an attempt at something that should be illegal.
 
