@@ -19,6 +19,7 @@ import importlib.util
 import io
 import json
 import os
+import shutil
 import signal
 import stat
 import subprocess
@@ -417,7 +418,7 @@ class LoadEnvTest(unittest.TestCase):
         self.assertIsNone(run_evals.resolve_auth({"ANTHROPIC_API_KEY": ""}, self.path))
 
 
-class RunnerPlanTest(unittest.TestCase):
+class StubCLIs(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -425,16 +426,28 @@ class RunnerPlanTest(unittest.TestCase):
         self.enterContext(patch.dict(os.environ, {
             "PATH": f"{tmp.name}:{os.defpath}", "ANTHROPIC_API_KEY": "claude-placeholder",
             "CODEX_API_KEY": "codex-placeholder"}, clear=True))
-        self.cli("claude", "echo Claude-test")
-        self.cli("codex", "echo Codex-test --json --ephemeral --strict-config --ignore-rules "
-                 "--no-subagents --no-read-memories --skip-git-repo-check --web-search "
-                 "--sandbox --model --effort")
+        self.stub("claude", "exit 1")
+        self.stub("codex", "exit 1")
 
-    def cli(self, name, body):
+    def stub(self, name, body):
         path = self.directory / name
-        path.write_text("#!/bin/sh\n" + body + "\n")
+        path.write_text(f"""#!/bin/sh
+if [ "$1" = --version ]; then
+    echo {name}-test
+    exit 0
+fi
+if [ "$1" = exec ] && [ "$2" = --help ]; then
+    echo --json --ephemeral --strict-config --ignore-rules --no-subagents --no-read-memories \
+         --skip-git-repo-check --web-search --sandbox --model --effort
+    exit 0
+fi
+set -eu
+{body}
+""")
         path.chmod(0o755)
 
+
+class RunnerPlanTest(StubCLIs):
     def invoke(self, *args):
         with contextlib.redirect_stdout(io.StringIO()) as out, \
                 contextlib.redirect_stderr(io.StringIO()) as err:
@@ -508,7 +521,7 @@ class RunnerPlanTest(unittest.TestCase):
         self.assertIn("bad link", output)
 
     def test_codex_shell_assertions_and_retained_evidence_are_credential_free(self):
-        self.cli("codex", """
+        self.stub("codex", """
 cat <<EOF
 {"type":"item.completed","item":{"id":"a","type":"agent_message","phase":"final_answer","text":"$CODEX_API_KEY"}}
 {"type":"turn.completed"}
@@ -529,13 +542,7 @@ EOF
     def test_both_clis_get_private_homes_only_their_key_and_live_parser_paths(self):
         log = self.directory / "runs"
         for name in ("claude", "codex"):
-            probe = (self.directory / name).read_text()
             body = f"""
-if [ "$1" = --version ] || [ "$2" = --help ]; then
-{probe}
-exit 0
-fi
-set -eu
 mkdir '{self.directory}/active'
 trap "rmdir '{self.directory}/active'" EXIT
 echo "{name} $HOME $PWD" >> '{log}'
@@ -557,7 +564,7 @@ cat <<EOF
 {"type":"turn.completed"}
 EOF
 """
-            self.cli(name, body)
+            self.stub(name, body)
         before = git_out(ROOT, "worktree", "list", "--porcelain").count("/evals-base-")
         code, output = self.invoke("--harness", "all", "--only", "routing/why",
                                    "--jobs", "1", "--runs", "2")
@@ -567,6 +574,169 @@ EOF
         self.assertEqual(len(set(paths)), 16)
         self.assertFalse(any(path.exists() for path in paths))
         self.assertEqual(before, git_out(ROOT, "worktree", "list", "--porcelain").count("/evals-base-"))
+
+
+class OfflineRunnerTest(StubCLIs):
+    """Run the CLI against a tiny suite with distinct base and dirty head skills."""
+
+    def setUp(self):
+        super().setUp()
+        self.root = self.directory / "suite"
+        self.tmp = self.directory / "tmp"
+        self.tmp.mkdir()
+        os.environ.update(HOME=str(self.directory), TMPDIR=str(self.tmp))
+        scripts = self.root / "scripts"
+        scripts.mkdir(parents=True)
+        for source in SCRIPTS.glob("*.py"):
+            if not source.name.startswith("test_"):
+                shutil.copyfile(source, scripts / source.name)
+        self.skill = self.root / "skills/probe/SKILL.md"
+        self.skill.parent.mkdir(parents=True)
+        self.skill.write_text("base")
+        claude = self.root / "platforms/claude"
+        claude.mkdir(parents=True)
+        (claude / "CLAUDE.md").touch()
+        self.settings = claude / "settings.json.example"
+        self.settings.write_text("{}")
+        codex = self.root / "platforms/codex"
+        (codex / "skills").mkdir(parents=True)
+        (codex / "AGENTS.md").touch()
+        (codex / "skills/probe").symlink_to("../../../skills/probe")
+        self.case = self.root / "evals/behavior/probe/case.yaml"
+        self.case.parent.mkdir(parents=True)
+        (self.root / "evals/routing.yaml").write_text("[]")
+        (self.root / "evals/coverage.yaml").write_text(
+            "behavior/probe: {claude: portable, codex: portable}")
+        self.case.write_text("""
+prompt: Check the probe.
+assert:
+  - final_text: {match: ['^ok']}
+  - shell:
+      run: 'test -z "$ANTHROPIC_API_KEY$CLAUDE_CODE_OAUTH_TOKEN$CODEX_API_KEY" && echo clean'
+      match: ['^clean$']
+""")
+        git_out(self.root, "init", "-q")
+        git_out(self.root, "add", ".")
+        git_out(self.root, "-c", "user.name=evals", "-c", "user.email=evals@example.org",
+                "commit", "-qm", "base")
+        self.skill.write_text("head")
+        self.findings = self.directory / "findings.json"
+        self.command = [sys.executable, "-B", str(scripts / "run-evals.py"), "--base", "HEAD",
+                        "--env-file", str(self.directory / "missing"), "--findings", str(self.findings)]
+
+    def assert_clean(self):
+        self.assertEqual(list(self.tmp.iterdir()), [])
+        self.assertEqual(git_out(self.root, "worktree", "list", "--porcelain").count("worktree "), 1)
+
+    def test_only_claude_confirms_a_dirty_head_regression_and_triage_agrees(self):
+        self.stub("claude", """
+revision=$(cat "$CLAUDE_CONFIG_DIR/skills/probe/SKILL.md")
+answer=ok
+if [ "$revision" = head ]; then answer=wrong; fi
+cat <<EOF
+{"type":"result","result":"$answer $revision $ANTHROPIC_API_KEY"}
+EOF
+""")
+        self.stub("codex", """
+revision=$(cat "$CODEX_HOME/skills/probe/SKILL.md")
+cat <<EOF
+{"type":"item.completed","item":{"id":"a","type":"agent_message","phase":"final_answer","text":"ok $revision $CODEX_API_KEY"}}
+{"type":"turn.completed"}
+EOF
+""")
+        result = subprocess.run(self.command, capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        data = json.loads(self.findings.read_text())
+        self.assertNotIn("placeholder", result.stdout + result.stderr + self.findings.read_text())
+        self.assertTrue(data["head"]["dirty"])
+        self.assertTrue(check_eval_report.has_report(result.stdout, {"claude", "codex"}))
+        self.assertEqual(data["comparisons"], {"behavior/probe": "CLAUDE GAP"})
+        self.assertIn("CLAUDE GAP `behavior/probe`", result.stdout)
+        for name, count, status, head in (("claude", 13, "REGRESSION", "0/13"),
+                                          ("codex", 3, "PASS", "3/3")):
+            [case] = data["harnesses"][name]["cases"]
+            self.assertEqual((case["status"], case["base"], case["head"]),
+                             (status, f"{count}/{count}", head))
+            self.assertIn(f"| `behavior/probe` | {count}/{count} | {head} | {status} |", result.stdout)
+            self.assertEqual(len(case["runs"]), 2 * count)
+            for run in case["runs"]:
+                [action] = run["actions"]
+                self.assertEqual(action["kind"], "final_response")
+                self.assertIn(f" {run['side']} <REDACTED>", action["subject"])
+        [legacy] = data["cases"]
+        self.assertEqual(legacy["status"], "REGRESSION")
+        self.assertEqual(len(legacy["runs"]), 26)
+        self.assertEqual(legacy["runs"][-1]["evidence"]["final_text"], "wrong head <REDACTED>")
+        self.assert_clean()
+
+    def test_missing_codex_response_evidence_invalidates_full_report(self):
+        self.stub("claude", """echo '{"type":"result","result":"ok"}'""")
+        self.stub("codex", """echo '{"type":"turn.completed"}'""")
+        result = subprocess.run(self.command, capture_output=True, text=True, timeout=15)
+        self.assertEqual(result.returncode, 2, result.stderr)
+        data = json.loads(self.findings.read_text())
+        [case] = data["harnesses"]["codex"]["cases"]
+        self.assertEqual(case["status"], "UNSUPPORTED")
+        self.assertIn("final_response", case["unsupported"])
+        self.assertTrue(all(not run["counted"] for run in case["runs"]))
+        self.assertEqual(data["comparisons"]["behavior/probe"], "NOT COMPARABLE")
+        self.assertFalse(data["full"])
+        self.assertFalse(check_eval_report.has_report(result.stdout, {"claude", "codex"}))
+        self.assert_clean()
+
+    def blocking_stubs(self):
+        # A surviving child would hold the stream open past communicate's deadline.
+        for name in ("claude", "codex"):
+            self.stub(name, f"""
+sleep 30 &
+echo $$ >> '{self.directory}/{name}.pids'
+wait
+""")
+
+    def assert_stopped(self, name, count):
+        pids = (self.directory / f"{name}.pids").read_text().splitlines()
+        self.assertEqual(len(pids), count)
+        for pid in pids:
+            with self.assertRaises(ProcessLookupError):
+                os.kill(int(pid), 0)
+
+    def test_timeout_counts_as_failure_and_reaps_both_sides(self):
+        self.blocking_stubs()
+        self.case.write_text(self.case.read_text() + "timeout: 1\n")
+        result = subprocess.run([*self.command, "--harness", "codex", "--runs", "2"],
+                                capture_output=True, text=True, timeout=15)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stderr.count("fail (timeout)"), 4)
+        self.assertIn("| `behavior/probe` | 0/2 | 0/2 | FAIL |", result.stdout)
+        self.assert_stopped("codex", 4)
+        self.assert_clean()
+
+    def test_interrupt_reaps_both_harnesses_and_removes_the_base_worktree(self):
+        self.blocking_stubs()
+        with subprocess.Popen([*self.command, "--runs", "1"], stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, text=True) as runner:
+            try:
+                deadline = time.monotonic() + 10
+                while runner.poll() is None and time.monotonic() < deadline:
+                    if sum(len(p.read_text().splitlines()) for p in self.directory.glob("*.pids")) == 4:
+                        break
+                    time.sleep(0.02)
+                runner.send_signal(signal.SIGINT)
+                _, error = runner.communicate(timeout=15)
+            finally:
+                if runner.poll() is None:
+                    runner.kill()
+        self.assertEqual(runner.returncode, 130, error)
+        self.assert_stopped("claude", 2)
+        self.assert_stopped("codex", 2)
+        self.assert_clean()
+
+    def test_invalid_head_settings_leave_no_config_or_base_checkout(self):
+        self.settings.write_text("{")
+        result = subprocess.run(self.command, capture_output=True, text=True, timeout=15)
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("Expecting property name", result.stderr)
+        self.assert_clean()
 
 
 class PreflightTest(unittest.TestCase):

@@ -113,18 +113,22 @@ def build_config(root: Path) -> Path:
         if skill.resolve() != skill or not skill.is_file():
             raise ValueError(f"Expected a suite skill in this revision at {skill}")
     config = Path(tempfile.mkdtemp(prefix="evals-cfg-"))
-    config.chmod(0o700)
-    for name in ("agents", "CLAUDE.md"):
-        (config / name).symlink_to(platform / name)
-    if (platform / "commands").is_dir():
-        (config / "commands").symlink_to(platform / "commands")
-    skills = config / "skills"
-    skills.mkdir()
-    for name in names:
-        (skills / name).symlink_to(root / "skills" / name)
-    settings = json.loads((platform / "settings.json.example").read_text())
-    settings["enabledPlugins"] = {plugin: False for plugin in BUILTIN_PLUGINS}
-    (config / "settings.json").write_text(json.dumps(settings, indent=2) + "\n")
+    try:
+        config.chmod(0o700)
+        for name in ("agents", "CLAUDE.md"):
+            (config / name).symlink_to(platform / name)
+        if (platform / "commands").is_dir():
+            (config / "commands").symlink_to(platform / "commands")
+        skills = config / "skills"
+        skills.mkdir()
+        for name in names:
+            (skills / name).symlink_to(root / "skills" / name)
+        settings = json.loads((platform / "settings.json.example").read_text())
+        settings["enabledPlugins"] = {plugin: False for plugin in BUILTIN_PLUGINS}
+        (config / "settings.json").write_text(json.dumps(settings, indent=2) + "\n")
+    except BaseException:
+        shutil.rmtree(config, ignore_errors=True)
+        raise
     return config
 
 
