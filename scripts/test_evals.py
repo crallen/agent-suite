@@ -55,6 +55,49 @@ def read_recording(name: str, route_window: int | None = 3):
         return run_evals.read_stream(lines, route_window)
 
 
+class CodexRecordingTest(unittest.TestCase):
+    def events(self, name):
+        with (RECORDINGS / "codex" / f"{name}.jsonl").open() as lines:
+            return [json.loads(line) for line in lines]
+
+    def test_routing_capture_contains_direct_and_batched_skill_reads(self):
+        events = self.events("routing")
+        commands = [e["item"] for e in events if e["type"] == "item.completed"
+                    and e["item"]["type"] == "command_execution"]
+        self.assertIn("skills/alpha/SKILL.md", commands[0]["command"])
+        self.assertIn("skills/alpha/SKILL.md skills/beta/SKILL.md", commands[1]["command"])
+        self.assertEqual([c["exit_code"] for c in commands], [0, 0])
+        self.assertIn("blue", commands[1]["aggregated_output"])
+        self.assertIn("amber", commands[0]["aggregated_output"])
+        self.assertEqual(events[-1]["type"], "turn.completed")
+
+    def test_edit_capture_has_a_completed_patch_and_final_answer(self):
+        events = self.events("edit")
+        items = [e["item"] for e in events if e["type"] == "item.completed"]
+        patch, = [item for item in items if item["type"] == "file_change"]
+        self.assertEqual(patch["status"], "completed")
+        self.assertEqual({change["path"]: change["kind"] for change in patch["changes"]},
+                         {"$FIXTURE/note.txt": "update", "$FIXTURE/copy.txt": "add"})
+        self.assertEqual(items[-1]["phase"], "final_answer")
+        self.assertEqual(events[-1]["type"], "turn.completed")
+
+    def test_failed_turn_capture_has_no_successful_completion(self):
+        events = self.events("error")
+        self.assertEqual(events[-1]["type"], "turn.failed")
+        self.assertTrue(events[-1]["error"]["message"])
+        self.assertNotIn("turn.completed", [e["type"] for e in events])
+
+    def test_reference_read_and_failed_shell_command_still_complete_the_turn(self):
+        events = self.events("no-route")
+        commands = [e["item"] for e in events if e["type"] == "item.completed"
+                    and e["item"]["type"] == "command_execution"]
+        self.assertTrue(any("reference/color.md" in c["command"] and c["exit_code"] == 0
+                            for c in commands))
+        self.assertTrue(any(c["exit_code"] == 1 for c in commands))
+        self.assertFalse(any("SKILL.md" in c["command"] for c in commands))
+        self.assertEqual(events[-1]["type"], "turn.completed")
+
+
 class StreamParserTest(unittest.TestCase):
     def test_skill_call_is_a_route_but_reading_continues(self):
         # The recording was cut right after the Skill call, so the stream
@@ -1163,6 +1206,44 @@ class JudgeTest(unittest.TestCase):
 
     def judge(self, case, result):
         return run_evals.judge(case, result, Path("/nonexistent"), {})
+
+    def test_claude_routing_recordings_preserve_counted_verdicts_and_rate(self):
+        # The skill and read recordings end mid-run. Even a matching route
+        # cannot rescue an incomplete stream. Agent and window stops are clean.
+        examples = [
+            ("route-skill", ("docker-best-practices",), False, False),
+            ("route-read", ("git-conventions",), False, False),
+            ("route-agent", ("security-analyst",), True, True),
+            ("no-route", (), True, True),
+            ("window", ("why",), False, True),
+            ("error", (), False, False),
+        ]
+        verdicts = []
+        for name, targets, passed, counted in examples:
+            with self.subTest(recording=name):
+                verdict = self.judge(self.routing(*targets), read_recording(name))
+                self.assertEqual((verdict.passed, verdict.counted), (passed, counted))
+                verdicts.append(verdict)
+        rate = run_evals.Rate.of(verdicts)
+        self.assertEqual(rate, run_evals.Rate(passes=2, counted=3, errors=3))
+        self.assertTrue(rate.passing)
+
+    def test_claude_behavior_recordings_include_child_calls_and_last_response(self):
+        examples = [
+            ("subagent", {"order": {"first": "Bash:-m unittest", "before": "Edit"}},
+             "^Fixed", True, True),
+            ("fork", {"tool_not_called": ["Read"]}, "db.py:25", False, True),
+            ("plain-answer", {"tool_not_called": ["Edit"]}, "^Retries", True, True),
+            ("command-denied", {"tool_not_called": ["Edit"]}, "^$", False, False),
+        ]
+        for name, assertion, pattern, passed, counted in examples:
+            with self.subTest(recording=name):
+                case = run_evals.BehaviorCase(
+                    id=f"behavior/{name}", prompt="p", allowed_tools=(), timeout=60,
+                    stage=False, fixture=None,
+                    asserts=(assertion, {"final_text": {"match": [pattern]}}))
+                verdict = self.judge(case, read_recording(name, route_window=None))
+                self.assertEqual((verdict.passed, verdict.counted), (passed, counted))
 
     def test_expected_skill_passes(self):
         self.assertTrue(self.judge(self.routing("why"), run_result(routes=("why",))).passed)
