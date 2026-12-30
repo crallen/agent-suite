@@ -47,6 +47,8 @@ def load_script(filename: str):
 
 run_evals = load_script("run-evals.py")
 
+import eval_harness as h
+
 
 def read_recording(name: str, route_window: int | None = 3):
     with (RECORDINGS / f"{name}.jsonl").open() as lines:
@@ -527,7 +529,9 @@ def call(name: str, parent: str | None = None, **tool_input) -> object:
 
 def run_result(*calls, final_text: str = "", error_class: str = "none",
                routes: tuple[str, ...] = (), plugins: tuple[str, ...] = ()) -> object:
-    return run_evals.RunResult(
+    return h.RunResult(
+        capabilities=h.Capabilities(actions=frozenset({"final_response"}),
+                                    complete_routing=True, native_tools=True),
         tool_calls=tuple(calls), routes=routes, final_text=final_text, stop="result",
         exit_status=0, error_class=error_class, plugins=plugins, model="claude-sonnet-5-5",
     )
@@ -539,6 +543,92 @@ def git_out(repo: Path, *args: str) -> str:
 
 
 class CaseLoadingTest(unittest.TestCase):
+    def test_effective_cases_keep_ids_and_add_harness_assertions(self):
+        root = self.write_suite("""
+- {prompt: one, expect: none, harnesses: [claude]}
+- prompt: two
+  expect: none
+  overrides:
+    codex: {prompt: custom}
+""", """
+prompt: shared
+permissions: workspace-write
+allowed_tools: [Read]
+assert: [{no_paths: [unexpected]}]
+overrides:
+  codex:
+    permissions: read-only
+    assert: [{final_text: {match: [ok]}}]
+""")
+        route, behavior = run_evals.load_cases(root, "codex")
+        self.assertEqual((route.id, route.prompt), ("routing/none-2", "custom"))
+        self.assertEqual(behavior.permissions, "read-only")
+        self.assertEqual(behavior.allowed_tools, ())
+        self.assertEqual(behavior.asserts, ({"no_paths": ["unexpected"]},
+                                          {"final_text": {"match": ["ok"]}}))
+        _, route, behavior = run_evals.load_cases(root)
+        self.assertEqual(route.prompt, "two")
+        self.assertEqual(behavior.permissions, "workspace-write")
+        self.assertEqual(behavior.allowed_tools, ("Read",))
+        self.assertEqual(len(behavior.asserts), 1)
+
+    def test_only_standalone_workflow_tokens_translate_and_overrides_are_literal(self):
+        root = self.write_suite("""
+- prompt: Run /commit and /security. Keep /tmp/commit /commit/x https://example.com/commit /unknown /why
+  expect: commit
+- prompt: $commit
+  expect: none
+  overrides:
+    codex: {prompt: Explain /commit}
+""")
+        for name in ("commit", "security", "why"):
+            skill = root / "skills" / name
+            skill.mkdir(parents=True)
+            flag = "false" if name == "why" else "true"
+            (skill / "SKILL.md").write_text(f"---\ndisable-model-invocation: {flag}\n---\n")
+        first, second = run_evals.load_cases(root, "codex")
+        self.assertEqual(first.prompt, "Run $commit and $security. Keep /tmp/commit /commit/x "
+                         "https://example.com/commit /unknown /why")
+        self.assertEqual(second.prompt, "Explain /commit")
+        self.assertEqual(run_evals.load_cases(root, "claude")[1].prompt, "/commit")
+
+    def test_per_harness_assertions_can_supply_all_effective_checks(self):
+        root = self.write_suite("[]", """
+prompt: investigate
+overrides:
+  claude:
+    assert: [{action_called: 'agent_start:reviewer'}]
+  codex:
+    assert: [{action_not_called: [file_edit]}, {order: {first: 'shell:run', before: file_edit}}]
+""")
+        self.assertEqual(len(run_evals.load_cases(root, "codex")[0].asserts), 2)
+        self.assertEqual(len(run_evals.load_cases(root)[0].asserts), 1)
+
+    def test_bad_matchers_fail_before_execution(self):
+        for assertion in ({"action_called": "shells"}, {"action_called": "shell:["},
+                          {"action_called": []}, {"action_not_called": []},
+                          {"action_not_called": ["file_read:"]},
+                          {"order": {"first": "shell", "before": "Edit"}},
+                          {"order": {"first": "shells", "before": "file_change"}},
+                          {"order": {"first": "shell", "before": "file_edit", "typo": 1}}):
+            with self.subTest(assertion=assertion):
+                self.assertIsNotNone(run_evals.assertion_problem(assertion))
+
+    def test_validate_all_variants_before_filtering(self):
+        for config in ("harnesses: [unknown]", "harnesses: []", "permissions: unsafe",
+                       "harnesses: [claude]\noverrides: {codex: {prompt: override}}",
+                       "overrides: {codex: {permissions: workspace-write}}",
+                       "overrides: {codex: {typo: true}}", "overrides: {codex: {assert: [bad]}}",
+                       "allowed_tools: [Read]\noverrides: {claude: {allowed_tools: [Write]}}",
+                       "timeout: .nan", "stage: 'false'"):
+            with self.subTest(config=config):
+                root = self.write_suite("[]", "prompt: hi\nassert: [{no_paths: [x]}]\n" + config)
+                with self.assertRaises(run_evals.SetupError):
+                    run_evals.load_cases(root)
+        root = self.write_suite("[]", "prompt: hi\noverrides: {claude: {assert: [{no_paths: [x]}]}}")
+        with self.assertRaisesRegex(run_evals.SetupError, "codex"):
+            run_evals.load_cases(root)
+
     def test_routing_ids_name_the_target_and_number_only_repeats(self):
         self.assertEqual(
             run_evals.routing_ids(["why", "none", "debugger", "none"]),
@@ -670,6 +760,13 @@ class CaseLoadingTest(unittest.TestCase):
         # A misspelled fixture would otherwise run in an empty dir and read as a gap.
         root = self.write_suite("- prompt: hi\n  expect: why\n  fixutre: fixtures/repo\n")
         with self.assertRaisesRegex(run_evals.SetupError, "routing.yaml entry 1: unknown keys.*fixutre"):
+            run_evals.load_cases(root)
+
+    def test_a_link_to_a_fixture_is_rejected_even_when_its_contents_are_regular(self):
+        root = self.write_suite("- {prompt: hi, expect: none, fixture: alias}")
+        self.write_fixture(root, "real")
+        (root / "evals" / "alias").symlink_to("real")
+        with self.assertRaisesRegex(run_evals.SetupError, "symlink"):
             run_evals.load_cases(root)
 
     def test_symlink_inside_a_routing_fixture_is_a_setup_error(self):
@@ -817,6 +914,53 @@ class FixtureTest(unittest.TestCase):
                               capture_output=True)
         self.assertNotEqual(head.returncode, 0)
         self.assertEqual([p.name for p in self.scratch.iterdir()], [".git"])
+
+
+class PortableAssertionTest(unittest.TestCase):
+    def judge(self, assertion, *actions, kinds=("file_edit", "shell"), error="none"):
+        case = h.BehaviorCase("behavior/c", "go", (), 60, False, (assertion,), None)
+        result = h.RunResult((), (), "", "result", 0, error, (), "", actions,
+                             h.Capabilities(actions=frozenset(kinds)))
+        return run_evals.judge(case, result, Path("/nonexistent"), {})
+
+    def test_actions_match_subjects_and_missing_evidence_is_uncounted(self):
+        command = h.Action("shell", "python -m unittest", 1, "exec", {"other": "edit"})
+        self.assertTrue(self.judge({"action_called": "shell:-m unittest"}, command).passed)
+        self.assertFalse(self.judge({"action_called": "shell:edit"}, command).passed)
+        self.assertTrue(self.judge({"action_not_called": ["file_edit", "shell:git"]}, command).passed)
+        self.assertFalse(self.judge({"action_not_called": ["shell"]}, command).passed)
+        for assertion in ({"action_not_called": ["agent_start"]}, {"action_called": "agent_start"},
+                          {"tool_not_called": ["Write"]}, {"order": {"first": "Read", "before": "Edit"}},
+                          {"order": {"first": "shell", "before": "agent_start"}}):
+            with self.subTest(assertion=assertion):
+                verdict = self.judge(assertion, command)
+                self.assertTrue(verdict.unsupported)
+                self.assertFalse(verdict.counted)
+                self.assertFalse(self.judge(assertion, error="error").unsupported)
+                self.assertTrue(self.judge(assertion, error="timeout").counted)
+
+    def test_final_text_checks_require_response_visibility(self):
+        for assertion in ({"final_text": {"not_match": ["warning"]}},
+                          {"prose": {"source": "final_text"}}):
+            self.assertTrue(self.judge(assertion).unsupported)
+            self.assertTrue(self.judge(assertion, kinds=("final_response",)).passed)
+
+    def test_negative_routing_requires_a_complete_window(self):
+        case = h.RoutingCase("routing/none", "go", frozenset())
+        result = h.RunResult((), (), "", "result", 0, "none", (), "")
+        self.assertTrue(run_evals.judge(case, result, Path("/nonexistent"), {}).unsupported)
+
+    def test_order_requires_first_allows_missing_second_and_rejects_atomic_order(self):
+        order = {"order": {"first": "file_edit:^test_", "before": "file_edit:^cache"}}
+        test = h.Action("file_edit", "test_cache.py", 1, "patch")
+        code = h.Action("file_edit", "cache.py", 2, "patch")
+        self.assertTrue(self.judge(order, test, code).passed)
+        self.assertTrue(self.judge(order, test).passed)
+        self.assertFalse(self.judge(order, code).passed)
+        self.assertFalse(self.judge(order, h.Action("file_edit", "cache.py", 0, "patch"), test).passed)
+        verdict = self.judge(order, test, h.Action("file_edit", "cache.py", 1, "patch"))
+        self.assertTrue(verdict.unsupported)
+        self.assertFalse(verdict.counted)
 
 
 class AssertionTest(unittest.TestCase):
