@@ -56,6 +56,22 @@ class MutationTests(unittest.TestCase):
         with self.assertRaises(UnsupportedAssertion):
             caps.require("file_read")
 
+    def test_opaque_command_without_target_open_is_a_missed_route(self):
+        self.parser.finish(0, False)
+        case = run_evals.RoutingCase("routing/why", "go", frozenset({"why"}))
+        with CodexHarness().prepare(ROOT) as config:
+            for opened in (False, True):
+                self.parser = CodexHarness().parser(case, config=config, fixture=self.root)
+                self.parser.feed('{"type":"turn.started"}')
+                if opened:
+                    (config.config / "skills/why/SKILL.md").read_text()
+                self.command()
+                self.finish()
+                verdict = run_evals.judge(case, self.result, self.root, {})
+                self.assertFalse(verdict.passed)
+                self.assertEqual(verdict.unsupported, opened)
+                self.assertEqual(verdict.counted, not opened)
+
     def test_read_only_review_can_establish_no_edits_after_shell_inspection(self):
         self.parser.finish(0, False)
         case = run_evals.load_behavior(ROOT / "evals/behavior/chain-composed", "codex")

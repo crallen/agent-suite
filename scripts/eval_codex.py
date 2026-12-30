@@ -15,7 +15,7 @@ from eval_harness import (
     Action, BehaviorCase, Capabilities, Case, Configuration, Invocation, Options,
     RoutingCase, RunResult, ToolCall, UnsupportedAssertion,
 )
-from eval_mutations import FixtureMutations
+from eval_mutations import FixtureMutations, watch_opens
 
 CAPABILITIES = Capabilities(
     actions=frozenset({"shell", "file_read", "file_edit", "skill_load", "final_response"}),
@@ -49,6 +49,10 @@ class CodexParser:
                 skill = self.skills / name / "SKILL.md"
                 if name != ".system" and skill.is_file():
                     self.skill_prefixes[skill] = skill.read_text()[:256]
+        self.target_files = []
+        self.target_watch = None
+        if self.routing and self.installed and case.targets <= self.installed:
+            self.target_files = [self.skills / name / "SKILL.md" for name in case.targets]
         self.warnings = set()
         self.fixture = fixture or Path("$FIXTURE")
         self.visible = set(CAPABILITIES.actions) - {"final_response"}
@@ -106,6 +110,9 @@ class CodexParser:
         if event["type"] in {"turn.failed", "error"}:
             self.failure = event.get("error", event).get("message") or "Codex execution failed"
             return False
+        if event["type"] == "turn.started" and self.target_files and not self.sequence:
+            # Ignore the CLI's startup scan. An open alone never proves a load.
+            self.target_watch = watch_opens(self.target_files)
         if event["type"] == "item.started":
             item = event["item"]
             self.pending[item["id"]] = item["type"]
@@ -192,6 +199,12 @@ class CodexParser:
         self._collect_edits(set())
         if self.mutations:
             self.mutations.close()
+        if self.target_watch:
+            with self.target_watch as watch:
+                if watch.read(4096) is None:
+                    # No target was opened in the routing window, even by opaque commands.
+                    self.visible.add("skill_load")
+                    self.gaps.pop("skill_load", None)
         error = "none"
         if timed_out:
             error = "timeout"

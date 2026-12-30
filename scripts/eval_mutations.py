@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 # linux/inotify.h
-_MODIFY, _ATTRIB, _CLOSE_WRITE = 0x02, 0x04, 0x08
+_MODIFY, _ATTRIB, _CLOSE_WRITE, _OPEN = 0x02, 0x04, 0x08, 0x20
 _MOVED_FROM, _MOVED_TO, _CREATE, _DELETE = 0x40, 0x80, 0x100, 0x200
 _DELETE_SELF, _MOVE_SELF = 0x400, 0x800
 _UNMOUNT, _OVERFLOW, _IGNORED = 0x2000, 0x4000, 0x8000
@@ -82,4 +82,23 @@ class FixtureMutations:
             return None if writable - paths else paths
         except (OSError, struct.error):
             return None
+        return None
+
+
+def watch_opens(paths: list[Path]):
+    """An empty queue rules out target opens. Any event leaves the question open."""
+    if sys.platform != "linux" or not paths:
+        return None
+    try:
+        libc = ctypes.CDLL(None)
+        fd = libc.inotify_init1(os.O_NONBLOCK | os.O_CLOEXEC)
+        if fd < 0:
+            return None
+        stream = os.fdopen(fd, "rb", buffering=0)
+        for path in paths:
+            if libc.inotify_add_watch(fd, os.fsencode(path), _OPEN | _MOVE_SELF | _DELETE_SELF) < 0:
+                stream.close()
+                return None
+        return stream
+    except (AttributeError, OSError):
         return None
