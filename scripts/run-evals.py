@@ -829,7 +829,8 @@ def _check_order(spec: dict, result: RunResult, scratch: Path, env: Mapping[str,
         # opposite action could not have happened unseen before it.
         before_kind = spec["before"].partition(":")[0]
         if first_action is None:
-            _capabilities(result).require(tool, through=before_action.sequence if before_action else None)
+            if spec["first"] not in _capabilities(result).unopened:
+                _capabilities(result).require(tool, through=before_action.sequence if before_action else None)
             return f"order: no {spec['first']} action"
         if before_action is not None and not first_action.precedes(before_action):
             _capabilities(result).require(tool, through=before_action.sequence)
@@ -1275,6 +1276,7 @@ def _run_finding(outcome: Outcome, legacy: bool) -> dict:
                 system_skills=result.system_skills, isolation_warnings=result.isolation_warnings,
                 capabilities={"actions": sorted(result.capabilities.actions),
                               "gaps": dict(result.capabilities.gaps),
+                              "unopened": sorted(result.capabilities.unopened),
                               "complete_routing": result.capabilities.complete_routing,
                               "native_tools": result.capabilities.native_tools,
                               "permissions": sorted(result.capabilities.permissions)},

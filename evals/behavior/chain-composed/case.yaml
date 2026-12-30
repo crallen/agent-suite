@@ -37,6 +37,8 @@ overrides:
           first: 'Agent:"subagent_type": "security-analyst"'
           before: Edit
   codex:
+    # A $name token can inject the skill without a visible tool call.
+    prompt: Run the code-review and security workflows on the pending changes
     assert:
       - order:
           first: 'skill_load:^code-review$'

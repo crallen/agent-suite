@@ -115,6 +115,18 @@ class ConfigurationTests(unittest.TestCase):
                 self.assertEqual(result.routes, expected)
                 self.assertNotIn("Fixture skill", repr(result))
 
+    def test_home_relative_skill_reads_still_require_matching_content(self):
+        skill = "---\nname: alpha\ndescription: Fixture skill\n---\n"
+        (self.skill / "SKILL.md").write_text(skill)
+        with self.harness.prepare(self.root) as config:
+            parser = self.harness.parser(ROUTE, config=config)
+            for root in ("~", "$HOME", "${HOME}"):
+                item = {"command": f"cat {root}/.codex/skills/alpha/SKILL.md"}
+                self.assertEqual(parser._batched_reads(item), [])
+                item["aggregated_output"] = skill
+                self.assertEqual(parser._batched_reads(item), [config.config / "skills/alpha/SKILL.md"])
+            parser.finish(0, False)
+
     def test_sessions_get_private_snapshots_of_the_selected_revision(self):
         with self.harness.prepare(self.root) as first:
             (self.skill / "SKILL.md").write_text("revision two")

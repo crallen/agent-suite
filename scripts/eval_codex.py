@@ -49,10 +49,17 @@ class CodexParser:
                 skill = self.skills / name / "SKILL.md"
                 if name != ".system" and skill.is_file():
                     self.skill_prefixes[skill] = skill.read_text()[:256]
-        self.target_files = []
-        self.target_watch = None
+        self.targets = {}
+        self.watches = {}
         if self.routing and self.installed and case.targets <= self.installed:
-            self.target_files = [self.skills / name / "SKILL.md" for name in case.targets]
+            self.targets["route"] = [self.skills / name / "SKILL.md" for name in case.targets]
+        elif isinstance(case, BehaviorCase) and self.installed:
+            for assertion in case.asserts:
+                matcher = assertion.get("order", {}).get("first", "")
+                kind, _, pattern = matcher.partition(":")
+                if kind == "skill_load":
+                    self.targets[matcher] = [p for p in self.skill_prefixes
+                                             if re.search(pattern, p.parent.name)]
         self.warnings = set()
         self.fixture = fixture or Path("$FIXTURE")
         self.visible = set(CAPABILITIES.actions) - {"final_response"}
@@ -68,6 +75,11 @@ class CodexParser:
         self.failure = ""
         self.mutations = None
         if fixture and isinstance(case, BehaviorCase):
+            # The workspace sandbox creates these protected mount points on
+            # demand. Monitor them from the start like any other subtree.
+            if case.permissions == "workspace-write":
+                for name in (".agents", ".aws", ".codex"):
+                    (fixture / name).mkdir(exist_ok=True)
             self.mutations = FixtureMutations(fixture)
 
     def _path(self, path: Path) -> str:
@@ -90,7 +102,10 @@ class CodexParser:
         # A compound command's exit code applies to its last part. Confirm
         # individual skill reads against the selected revision's output.
         cmd = item["command"]
-        if str(self.skills) not in cmd or "SKILL.md" not in cmd:
+        # The shell's HOME is the isolated home for this revision.
+        roots = (str(self.skills), "~/.codex/skills", "$HOME/.codex/skills",
+                 "${HOME}/.codex/skills")
+        if "SKILL.md" not in cmd or not any(root in cmd for root in roots):
             return []
         output = item.get("aggregated_output") or ""
         matches = []
@@ -110,9 +125,9 @@ class CodexParser:
         if event["type"] in {"turn.failed", "error"}:
             self.failure = event.get("error", event).get("message") or "Codex execution failed"
             return False
-        if event["type"] == "turn.started" and self.target_files and not self.sequence:
+        if event["type"] == "turn.started" and self.targets and not self.watches and not self.sequence:
             # Ignore the CLI's startup scan. An open alone never proves a load.
-            self.target_watch = watch_opens(self.target_files)
+            self.watches = {key: watch_opens(paths) for key, paths in self.targets.items()}
         if event["type"] == "item.started":
             item = event["item"]
             self.pending[item["id"]] = item["type"]
@@ -199,12 +214,16 @@ class CodexParser:
         self._collect_edits(set())
         if self.mutations:
             self.mutations.close()
-        if self.target_watch:
-            with self.target_watch as watch:
-                if watch.read(4096) is None:
-                    # No target was opened in the routing window, even by opaque commands.
-                    self.visible.add("skill_load")
-                    self.gaps.pop("skill_load", None)
+        unopened = set()
+        for key, watch in self.watches.items():
+            if watch is not None:
+                with watch:
+                    if watch.read(4096) is None:
+                        unopened.add(key)
+        if "route" in unopened:
+            unopened.remove("route")
+            self.visible.add("skill_load")
+            self.gaps.pop("skill_load", None)
         error = "none"
         if timed_out:
             error = "timeout"
@@ -218,7 +237,8 @@ class CodexParser:
         system = ()
         if self.installed is not None:
             system = tuple(sorted(p.parent.name for p in self.skills.glob(".system/*/SKILL.md")))
-        capabilities = replace(CAPABILITIES, actions=frozenset(self.visible), gaps=dict(self.gaps))
+        capabilities = replace(CAPABILITIES, actions=frozenset(self.visible),
+                               gaps=dict(self.gaps), unopened=frozenset(unopened))
         return RunResult(
             tool_calls=tuple(self.calls), routes=tuple(self.routes),
             final_text=self.failure or self.final, stop=self.stop, exit_status=exit_status,

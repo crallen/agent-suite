@@ -36,6 +36,7 @@ class Capabilities:
 
     # First sequence where the adapter could have missed an action of this kind.
     gaps: Mapping[ActionKind, int] = field(default_factory=dict)
+    unopened: frozenset[str] = frozenset()  # Skill matchers with no open during the turn.
 
     def require(self, *kinds: ActionKind, through: int | None = None) -> None:
         missing = set(kinds) - self.actions

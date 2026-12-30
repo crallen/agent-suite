@@ -45,6 +45,12 @@ class MutationTests(unittest.TestCase):
         self.edits = [a for a in result.actions if a.kind == "file_edit"]
         return result.capabilities
 
+    def test_sandbox_mount_points_are_watched_before_the_first_command(self):
+        paths = [f"{name}/example" for name in (".agents", ".aws", ".codex")]
+        self.command(*paths)
+        self.finish().require("file_edit")
+        self.assertCountEqual([a.subject for a in self.edits], paths)
+
     def test_opaque_command_without_writes_proves_no_edit(self):
         self.command()
         caps = self.finish()
@@ -71,6 +77,22 @@ class MutationTests(unittest.TestCase):
                 self.assertFalse(verdict.passed)
                 self.assertEqual(verdict.unsupported, opened)
                 self.assertEqual(verdict.counted, not opened)
+
+    def test_chain_distinguishes_unopened_workflow_from_unverified_open(self):
+        self.parser.finish(0, False)
+        case = run_evals.load_behavior(ROOT / "evals/behavior/chain-composed", "codex")
+        review, security = [a for a in case.asserts if "order" in a]
+        with CodexHarness().prepare(ROOT) as config:
+            self.parser = CodexHarness().parser(case, config=config, fixture=self.root)
+            self.parser.feed('{"type":"turn.started"}')
+            for name in ("code-review-checklist", "security"):
+                (config.config / "skills" / name / "SKILL.md").read_text()
+            self.command()
+            self.finish()
+            failure = run_evals.check_assertion(review, self.result, self.root, {})
+            self.assertIn("no skill_load", failure)
+            with self.assertRaises(UnsupportedAssertion):
+                run_evals.check_assertion(security, self.result, self.root, {})
 
     def test_read_only_review_can_establish_no_edits_after_shell_inspection(self):
         self.parser.finish(0, False)
