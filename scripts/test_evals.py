@@ -1019,6 +1019,7 @@ def git_out(repo: Path, *args: str) -> str:
 
 class CaseLoadingTest(unittest.TestCase):
     def test_empty_claude_grants_never_inherit_write_defaults(self):
+        self.enterContext(patch("shutil.which", return_value="/bin/claude"))
         config = h.Configuration(ROOT, Path("/cfg"), Path("/home-tmp"))
         for profile in ("workspace-write", "git-write"):
             for rules in ("allowed_tools: []", "allowed_tools: [Read]\noverrides: {claude: {allowed_tools: []}}", ""):
@@ -1846,6 +1847,9 @@ def claude_plan(cases):
 
 
 class RunOneTest(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(patch("shutil.which", return_value="/bin/claude"))
+
     def test_a_run_that_raises_is_an_error_outcome_not_an_abort(self):
         # An empty before/ makes the fixture's `git commit` fail before claude
         # starts; the run must come back as an uncounted error naming the cause.

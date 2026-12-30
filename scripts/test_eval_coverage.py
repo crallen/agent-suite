@@ -9,6 +9,7 @@ import tempfile
 import unittest
 from dataclasses import replace
 from pathlib import Path
+from unittest.mock import patch
 
 from test_evals import ROOT, run_evals
 from test_eval_codex import replay
@@ -75,6 +76,7 @@ class InventoryTests(unittest.TestCase):
 
 class MigrationTests(unittest.TestCase):
     def test_review_grants_do_not_allow_arbitrary_scripts_or_branch_writes(self):
+        self.enterContext(patch("shutil.which", return_value="/bin/claude"))
         review = run_evals.load_behavior(ROOT / "evals/behavior/reviewer-planted-bug")
         config = Configuration(ROOT, ROOT / "config", ROOT)
         argv = ClaudeHarness().command(review, config, Options()).argv
@@ -156,6 +158,7 @@ class MigrationTests(unittest.TestCase):
             self.assertNotIn(key, gaps["codex"])
 
     def test_all_claude_cases_can_build_commands(self):
+        self.enterContext(patch("shutil.which", return_value="/bin/claude"))
         config = Configuration(ROOT, ROOT, ROOT)
         for case in run_evals.load_cases(ROOT):
             with self.subTest(case=case.id):
