@@ -177,6 +177,7 @@ class Harness(Protocol):
         """Return the command and isolated execution environment."""
         ...
 
-    def parser(self, case: Case) -> EventParser:
+    def parser(self, case: Case, *, config: Configuration | None = None,
+               fixture: Path | None = None) -> EventParser:
         """Create an incremental parser for one run."""
         ...

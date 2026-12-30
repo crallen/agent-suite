@@ -44,9 +44,11 @@ class ClaudeTest(unittest.TestCase):
                            ("Bash", {"command": "python3 -m unittest"}),
                            ("Edit", {"file_path": "./test.py"}),
                            ("Write", {"file_path": "/fixture/app.py"})]:
-            block = {"type": "tool_use", "name": name, "input": args}
+            block = {"type": "tool_use", "id": name, "name": name, "input": args}
             self.assertFalse(parser.feed(json.dumps({"type": "assistant",
                 "parent_tool_use_id": "fork", "message": {"content": [block]}})))
+        parser.feed('{"type":"user","parent_tool_use_id":"fork","message":{"content":'
+                    '[{"type":"tool_result","tool_use_id":"Read","content":"data"}]}}')
         parser.feed('{"type":"result","result":"done"}')
         actions = parser.finish(0, False).actions
         self.assertEqual([(a.kind, a.subject) for a in actions], [
@@ -62,9 +64,11 @@ class ClaudeTest(unittest.TestCase):
             ("Bash", {"command": "cat ~/.claude/skills/why/SKILL.md skills/grill/SKILL.md"}),
             ("Read", {"file_path": "skills/why/reference/notes.md"}),
         ]:
-            block = {"type": "tool_use", "name": name, "input": args}
+            block = {"type": "tool_use", "id": name, "name": name, "input": args}
             stopped = parser.feed(json.dumps({"type": "assistant", "message": {"content": [block]}}))
-        self.assertTrue(stopped)
+        self.assertFalse(stopped)
+        self.assertTrue(parser.feed('{"type":"user","message":{"content":'
+                                    '[{"type":"tool_result","tool_use_id":"Bash","content":"data"}]}}'))
         result = parser.finish(-15, False)
         self.assertEqual(result.routes, ("why", "grill"))
         loads = [a for a in result.actions if a.kind == "skill_load"]

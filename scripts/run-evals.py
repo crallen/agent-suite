@@ -1359,8 +1359,7 @@ def run_one(case: Case, side: Side, plan: Plan, n: int) -> Outcome:
             if behavior or case.fixture is not None:
                 prepare_fixture(case.fixture, scratch, case.stage if behavior else False)
             invocation = harness.command(case, config, plan.options)
-            parser = (harness.parser(case, config=config, fixture=scratch)
-                      if isinstance(harness, CodexHarness) else harness.parser(case))
+            parser = harness.parser(case, config=config, fixture=scratch)
             result = run_process(invocation, scratch, case.timeout if behavior else ROUTING_TIMEOUT,
                                  parser, secrets)
             if isinstance(harness, CodexHarness) and harness.login_home is not None:

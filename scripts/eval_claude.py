@@ -192,14 +192,19 @@ def assertion_env(
     return child_env(config, home, {}, parent)
 
 
-def _suite_path(path: Path) -> Path:
-    for prefix in ("~/.claude", "$HOME/.claude", "$CLAUDE_CONFIG_DIR", "$TMP"):
+def _suite_path(path: Path, config: Configuration | None) -> Path | None:
+    if ".." in path.parts:
+        return None
+    prefixes = [Path("~/.claude"), Path("$HOME/.claude"), Path("$CLAUDE_CONFIG_DIR")]
+    if config:
+        prefixes.extend((config.config, config.home / ".claude", config.root))
+    else:
+        # Sanitized recordings replace temporary paths with $TMP.
+        prefixes.extend((Path("$TMP"), Path(".")))
+    for prefix in prefixes:
         if path.is_relative_to(prefix):
             return path.relative_to(prefix)
-    for parent in path.parents:
-        if parent.name == ".claude" or parent.name.startswith("evals-cfg-"):
-            return path.relative_to(parent)
-    return path
+    return None
 
 
 def _reads(call: ToolCall) -> Iterator[Path]:
@@ -215,18 +220,19 @@ def _reads(call: ToolCall) -> Iterator[Path]:
             words = shlex.split(command, comments=True)
         except ValueError:
             return
-        if words and words[0] == "cat":
+        if words and words[0] == "cat" and not {"--help", "--version"}.intersection(words):
             yield from (Path(word) for word in words[1:] if not word.startswith("-"))
 
 
-def _actions(call: ToolCall, sequence: int, cwd: Path | None) -> Iterator[Action]:
+def _actions(call: ToolCall, sequence: int, cwd: Path | None,
+             config: Configuration | None) -> Iterator[Action]:
     def action(kind, subject):
         return Action(kind, subject, sequence, call.name, call.input, call.parent_tool_use_id)
 
     def relative(path: Path) -> str:
         if cwd and path.is_relative_to(cwd):
             return str(path.relative_to(cwd))
-        return str(_suite_path(path))
+        return str(_suite_path(path, config) or path)
 
     if call.name == "Skill" and call.input.get("skill"):
         yield action("skill_load", call.input["skill"])
@@ -240,9 +246,11 @@ def _actions(call: ToolCall, sequence: int, cwd: Path | None) -> Iterator[Action
         yield action("shell", call.input.get("command", ""))
     for path in _reads(call):
         yield action("file_read", relative(path))
-        suite = _suite_path(path)
-        if (len(suite.parts) == 3 and suite.parts[0] == "skills"
-                and suite.name == "SKILL.md" and suite.parent.name != ".."):
+        suite = _suite_path(path, config)
+        if (suite and len(suite.parts) == 3 and suite.parts[0] == "skills"
+                and suite.name == "SKILL.md"):
+            if config and (config.config / suite).resolve() != config.root / suite:
+                continue
             yield action("skill_load", suite.parent.name)
 
 
@@ -263,8 +271,9 @@ def read_stream(lines: Iterable[str], route_window: int | None) -> RunResult:
 
     With a route window, reading stops at the `assistant` event carrying an
     Agent call (the subagent starts there) or once the main thread has made
-    `route_window` calls. Skill loads and SKILL.md reads in the window are
-    routes too, but reading goes on past them: a skill load has no side
+    `route_window` calls and pending skill reads have returned. Skill loads
+    and confirmed SKILL.md reads in the window are routes too, but reading
+    goes on past them: a skill load has no side
     effects, and the expected skill may load after another one. With None it
     reads to the end, past any number of `result` events; the final text is
     the last one's.
@@ -298,13 +307,14 @@ CAPABILITIES = Capabilities(
 
 
 class ClaudeParser:
-    def __init__(self, route_window: int | None):
+    def __init__(self, route_window: int | None, config: Configuration | None = None):
+        self.config = config
         self.capabilities = CAPABILITIES
         self.cwd: Path | None = None
         self.route_window = route_window
         self.calls: list[ToolCall] = []
         self.actions: list[Action] = []
-        self.routes: list[str] = []
+        self.pending: dict[tuple[str | None, str | int], list[Action]] = {}
         self.plugins: tuple[str, ...] = ()
         self.model = ""
         self.last_text = ""
@@ -312,6 +322,23 @@ class ClaudeParser:
         self.is_error = False
         self.main_calls = 0
         self.stop = "eof"
+
+    def _awaiting_route(self) -> bool:
+        return any(a.kind == "skill_load" and a.parent_tool_use_id is None
+                   for reads in self.pending.values() for a in reads)
+
+    def _results(self, event: dict) -> None:
+        content = event.get("message", {}).get("content")
+        if not isinstance(content, list):
+            return
+        for block in content:
+            call_id = block.get("tool_use_id")
+            if block.get("type") != "tool_result" or not isinstance(call_id, str) or not call_id:
+                continue
+            key = (event.get("parent_tool_use_id"), call_id)
+            reads = self.pending.pop(key, [])
+            if not block.get("is_error"):
+                self.actions.extend(reads)
 
     def feed(self, line: str) -> bool:
         try:
@@ -331,9 +358,13 @@ class ClaudeParser:
             self.result_text = event.get("result") or ""
             self.is_error |= bool(event.get("is_error"))
             self.stop = "result"
-        elif kind == "user" and _is_local_command_error(event):
-            self.is_error = True
+        elif kind == "user":
+            if _is_local_command_error(event):
+                self.is_error = True
+            self._results(event)
         elif kind == "assistant":
+            if self.route_window is not None and self.main_calls >= self.route_window:
+                return False
             parent = event.get("parent_tool_use_id")
             for block in event.get("message", {}).get("content", ()):
                 if block.get("type") == "text" and parent is None:
@@ -342,28 +373,47 @@ class ClaudeParser:
                     continue
                 call = ToolCall(block.get("name", ""), block.get("input") or {}, parent)
                 self.calls.append(call)
-                actions = list(_actions(call, len(self.calls), self.cwd))
-                self.actions.extend(actions)
+                reads = []
+                for action in _actions(call, len(self.calls), self.cwd, self.config):
+                    if call.name in ("Read", "Bash") and action.kind in ("file_read", "skill_load"):
+                        reads.append(action)
+                    else:
+                        self.actions.append(action)
+                if reads:
+                    # A missing ID leaves a gap that no tool result can fill.
+                    self.pending[parent, block.get("id") or len(self.calls)] = reads
                 if parent is not None:
                     continue
                 self.main_calls += 1
-                self.routes.extend(a.subject for a in actions
-                                   if a.kind in ("skill_load", "agent_start"))
                 if self.route_window is not None:
                     if call.name in AGENT_TOOLS:
                         self.stop = "route"
                         return True
                     if self.main_calls >= self.route_window:
-                        self.stop = "window"
-                        return True
+                        break
+        if (self.route_window is not None and self.main_calls >= self.route_window
+                and not self._awaiting_route()):
+            self.stop = "window"
+            return True
         return False
 
     def finish(self, exit_status: int | None, timed_out: bool) -> RunResult:
-        actions = tuple(self.actions)
+        actions = tuple(sorted(self.actions, key=lambda action: action.sequence))
+        routes = tuple(a.subject for a in actions if a.parent_tool_use_id is None
+                       and a.kind in ("skill_load", "agent_start"))
+        if self.pending:
+            gaps = {}
+            for reads in self.pending.values():
+                for action in reads:
+                    gaps.setdefault(action.kind, action.sequence)
+            self.capabilities = replace(self.capabilities, gaps=gaps,
+                                        actions=self.capabilities.actions.difference(gaps),
+                                        complete_routing=self.capabilities.complete_routing
+                                        and not self._awaiting_route())
         if self.result_text is not None:
             actions += (Action("final_response", self.result_text, len(self.calls) + 1, "result"),)
         return RunResult(
-            tool_calls=tuple(self.calls), routes=tuple(self.routes),
+            tool_calls=tuple(self.calls), routes=routes,
             final_text=self.result_text if self.result_text is not None else self.last_text,
             stop=self.stop, exit_status=exit_status,
             error_class=classify(self.stop, self.is_error, exit_status, timed_out),
@@ -458,5 +508,6 @@ class ClaudeHarness:
                              permission_mode="dontAsk", denied_tools=denied)
         return Invocation(tuple(cmd), child_env(config.config, config.home, options.auth))
 
-    def parser(self, case: Case) -> ClaudeParser:
-        return ClaudeParser(ROUTE_WINDOW if isinstance(case, RoutingCase) else None)
+    def parser(self, case: Case, *, config: Configuration | None = None,
+               fixture: Path | None = None) -> ClaudeParser:
+        return ClaudeParser(ROUTE_WINDOW if isinstance(case, RoutingCase) else None, config)

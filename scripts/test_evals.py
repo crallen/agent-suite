@@ -133,6 +133,7 @@ class StreamParserTest(unittest.TestCase):
     def test_agent_call_stops_the_stream_after_earlier_skill_loads(self):
         lines = [
             assistant_tool_use("Read", {"file_path": "skills/why/SKILL.md"}, parent=None),
+            tool_result(),
             assistant_tool_use("Agent", {"subagent_type": "debugger"}, parent=None),
             assistant_tool_use("Read", {"file_path": "a.py"}, parent=None),
         ]
@@ -151,9 +152,9 @@ class StreamParserTest(unittest.TestCase):
         self.assertEqual(result.tool_calls[0].name, "Agent")
         self.assertIsNone(result.tool_calls[0].parent_tool_use_id)
 
-    def test_read_of_a_skill_file_routes_to_that_skill(self):
+    def test_truncated_skill_read_has_no_confirmed_route(self):
         result = read_recording("route-read")
-        self.assertEqual(result.routes, ("git-conventions",))
+        self.assertEqual(result.routes, ())
         self.assertEqual(result.stop, "eof")  # cut after the Read; no kill there
 
     def test_answer_without_tools_has_no_route_and_keeps_the_final_text(self):
@@ -261,11 +262,16 @@ class StreamParserTest(unittest.TestCase):
         self.assertEqual(run_evals.read_stream(lines, 3).routes, ("Plan",))
 
 
-def assistant_tool_use(name: str, tool_input: dict, parent: str | None) -> str:
+def tool_result(call_id="toolu_x", *, failed=False):
+    block = {"type": "tool_result", "tool_use_id": call_id, "is_error": failed}
+    return json.dumps({"type": "user", "message": {"content": [block]}})
+
+
+def assistant_tool_use(name: str, tool_input: dict, parent: str | None, call_id="toolu_x") -> str:
     return json.dumps({
         "type": "assistant",
         "parent_tool_use_id": parent,
-        "message": {"content": [{"type": "tool_use", "id": "toolu_x", "name": name,
+        "message": {"content": [{"type": "tool_use", "id": call_id, "name": name,
                                  "input": tool_input}]},
     })
 
@@ -1626,9 +1632,63 @@ class JudgeTest(unittest.TestCase):
     def judge(self, case, result):
         return run_evals.judge(case, result, Path("/nonexistent"), {})
 
+    def test_claude_routes_require_a_successful_read_of_the_selected_skill(self):
+        case = self.routing("why")
+        adapter = run_evals.ClaudeHarness()
+        with adapter.prepare(ROOT) as config:
+            for directory, failed, matches in [
+                (config.config, False, True), (config.home / ".claude", False, True),
+                (config.config, True, False), (Path("/other/.claude"), False, False),
+                (Path("/other/evals-cfg-foreign"), False, False),
+                (Path("."), False, False),
+            ]:
+                path = directory / "skills/why/SKILL.md"
+                for tool, args in [("Read", {"file_path": str(path)}),
+                                   ("Bash", {"command": f"cat {path}"})]:
+                    with self.subTest(path=path, tool=tool, failed=failed):
+                        parser = adapter.parser(case, config=config)
+                        parser.feed(assistant_tool_use(tool, args, parent=None))
+                        parser.feed(tool_result(failed=failed))
+                        parser.feed('{"type":"result","result":"done"}')
+                        result = parser.finish(0, False)
+                        self.assertEqual(self.judge(case, result).passed, matches)
+                        self.assertEqual(self.judge(self.routing(), result).passed, not matches)
+                        self.assertEqual(any(a.kind == "file_read" for a in result.actions), not failed)
+
+    def test_window_waits_for_the_matching_read_result_and_ignores_later_calls(self):
+        parser = run_evals.ClaudeParser(3)
+        for path in ("app.py", "other.py", "skills/why/SKILL.md"):
+            self.assertFalse(parser.feed(assistant_tool_use("Read", {"file_path": path}, None, path)))
+        self.assertFalse(parser.feed(tool_result("unrelated")))
+        self.assertFalse(parser.feed(assistant_tool_use("Skill", {"skill": "grill"}, None)))
+        self.assertTrue(parser.feed(tool_result("skills/why/SKILL.md")))
+        result = parser.finish(-15, False)
+        self.assertTrue(self.judge(self.routing("why"), result).passed)
+        self.assertEqual((result.routes, result.stop, len(result.tool_calls)), (("why",), "window", 3))
+
+    def test_out_of_order_results_credit_only_the_successful_call(self):
+        result = run_evals.read_stream([
+            assistant_tool_use("Read", {"file_path": "skills/why/SKILL.md"}, None, "read"),
+            assistant_tool_use("Bash", {"command": "cat skills/grill/SKILL.md"}, None, "cat"),
+            tool_result("cat"),
+            tool_result("read", failed=True),
+            '{"type":"result","result":"done"}',
+        ], 3)
+        self.assertFalse(self.judge(self.routing("why"), result).passed)
+        self.assertTrue(self.judge(self.routing("grill"), result).passed)
+
+    def test_missing_read_result_cannot_pass_negative_routing(self):
+        result = run_evals.read_stream([
+            assistant_tool_use("Read", {"file_path": "skills/why/SKILL.md"}, None),
+            tool_result("other"),
+            '{"type":"result","result":"done"}',
+        ], 3)
+        self.assertFalse(self.judge(self.routing("why"), result).passed)
+        self.assertTrue(self.judge(self.routing(), result).unsupported)
+
     def test_claude_routing_recordings_preserve_counted_verdicts_and_rate(self):
-        # The skill and read recordings end mid-run. Even a matching route
-        # cannot rescue an incomplete stream. Agent and window stops are clean.
+        # Skill and Read end mid-run, before the Read result arrives.
+        # Agent and window stops are clean.
         examples = [
             ("route-skill", ("docker-best-practices",), False, False),
             ("route-read", ("git-conventions",), False, False),
