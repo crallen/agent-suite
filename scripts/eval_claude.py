@@ -17,6 +17,7 @@ from eval_harness import (
     Action, Capabilities, Case, Configuration, Invocation, Options, RoutingCase,
     RunResult, ToolCall, UnsupportedAssertion,
 )
+from eval_sandbox import check_sandbox, sandbox
 
 AUTH_VARS = ("CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY")
 
@@ -168,16 +169,8 @@ def claude_command(
 def child_env(
     config: Path, home: Path, auth: Mapping[str, str], parent: Mapping[str, str] = os.environ
 ) -> dict[str, str]:
-    """The environment for a claude subprocess using `config` and `home`.
-
-    Every inherited CLAUDE* variable goes (a parent Claude Code session exports
-    CLAUDECODE, session ids, and effort), so a run from inside an agent matches
-    a run from a plain terminal. Every GIT_* variable goes too, so a runner
-    started from a hook or `git rebase -x` cannot point the run's git at the
-    outer repository. Then the config dir, HOME, and auth are set.
-    """
-    excluded = ("CLAUDE", "GIT_", "CODEX", "OPENAI_", "ANTHROPIC_")
-    env = {k: v for k, v in parent.items() if not k.startswith(excluded)}
+    """Only inherit the executable search path and the selected credential."""
+    env = {"PATH": parent["PATH"]} if "PATH" in parent else {}
     env["CLAUDE_CONFIG_DIR"] = str(config)
     env["HOME"] = str(home)
     env.update(_auth(auth) or {})
@@ -403,16 +396,46 @@ def _permitted(tool: str, profile: str) -> bool:
             and tool.endswith(")") and tool[5:-1].strip() not in ("", "*"))
 
 
+def _claude_sandbox() -> list[str]:
+    executable = shutil.which("claude")
+    if executable is None:
+        raise ValueError("claude is not on PATH. Install Claude Code and re-run.")
+    return [*sandbox(network=True), "--ro-bind", str(Path(executable).resolve()), "/claude"]
+
+
+def _isolated_command(cmd: list[str], config: Configuration, case: Case) -> tuple[str, ...]:
+    # Bind only the selected revision's inputs. The CLI can write state in
+    # its private tmpfs home without ever changing the checkout or host config.
+    args = _claude_sandbox()
+    args += ["--dir", str(config.home), "--symlink", str(config.config), str(config.home / ".claude"),
+             "--dir", str(config.config)]
+    settings = str(config.config / "settings.json")
+    args += ["--ro-bind", settings, settings]
+    for skill in (config.config / "skills").glob("*"):
+        args += ["--ro-bind", str(skill), str(skill)]
+    for name in ("CLAUDE.md", "agents", "commands"):
+        path = config.config / name
+        if path.exists():
+            if path.resolve() != config.root / "platforms/claude" / name:
+                raise ValueError(f"Expected Claude configuration in this revision at {path}")
+            args += ["--ro-bind", str(path), str(path)]
+    # live_process starts bwrap in the fixture. A nested read-only mount
+    # also prevents renaming .git out of the way in workspace-write mode.
+    mount = "--ro-bind" if case.permissions == "read-only" else "--bind"
+    args += [mount, ".", "/fixture"]
+    if case.permissions == "workspace-write":
+        args += ["--ro-bind", ".git", "/fixture/.git"]
+    return (*args, "--chdir", "/fixture", "--", "/claude", *cmd[1:])
+
+
 class ClaudeHarness:
     name = "claude"
     capabilities = CAPABILITIES
 
+    version = ""
+
     def preflight(self, options: Options) -> None:
-        if shutil.which("claude") is None:
-            raise ValueError(
-                "claude is not on PATH. Install Claude Code "
-                "(https://docs.claude.com/en/docs/claude-code) and re-run."
-            )
+        args = _claude_sandbox()
         if not _auth(options.auth):
             raise ValueError(
                 "no auth for claude. Run `claude setup-token`, then set "
@@ -420,6 +443,12 @@ class ClaudeHarness:
             )
         if options.effort is not None:
             raise ValueError("Claude evals do not support an effort override")
+
+        check_sandbox()
+        self.version = subprocess.check_output(
+            [*args, "--dir", "/home/eval", "--chdir", "/home/eval", "--", "/claude", "--version"],
+            env={"HOME": "/home/eval", "PATH": os.defpath}, text=True, timeout=10,
+            stderr=subprocess.DEVNULL).strip()
 
     @contextmanager
     def prepare(self, root: Path) -> Iterator[Configuration]:
@@ -432,13 +461,17 @@ class ClaudeHarness:
         finally:
             shutil.rmtree(config, ignore_errors=True)
 
-    def command(self, case: Case, config: Configuration, options: Options) -> Invocation:
+    def check_permissions(self, case: Case) -> tuple[str, ...]:
         allowed = () if isinstance(case, RoutingCase) else case.allowed_tools
         if case.permissions not in self.capabilities.permissions:
             raise UnsupportedAssertion(f"Unknown Claude permissions: {case.permissions}")
         for tool in allowed:
             if not _permitted(tool, case.permissions):
                 raise UnsupportedAssertion(f"Claude cannot grant {tool} under {case.permissions}")
+        return allowed
+
+    def command(self, case: Case, config: Configuration, options: Options) -> Invocation:
+        allowed = self.check_permissions(case)
         # Skills may cite the isolated config path or the installed home alias.
         allowed += tuple(tool.replace("~/.claude", str(config.config))
                          for tool in allowed if REVIEW_SCRIPT in tool)
@@ -455,7 +488,8 @@ class ClaudeHarness:
                 allowed += ("Bash(git *)",)
         cmd = claude_command(case.prompt, allowed_tools=allowed, model=options.model,
                              permission_mode="dontAsk", denied_tools=denied)
-        return Invocation(tuple(cmd), child_env(config.config, config.home, options.auth))
+        env = child_env(config.config, config.home, options.auth, {"PATH": os.defpath})
+        return Invocation(_isolated_command(cmd, config, case), env)
 
     def parser(self, case: Case) -> ClaudeParser:
         return ClaudeParser(ROUTE_WINDOW if isinstance(case, RoutingCase) else None)
