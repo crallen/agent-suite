@@ -22,6 +22,7 @@ prompt: >-
   Implement task 3 of docs/spec.md. Load the coding-guardrails, test-strategy,
   and database-patterns skills first, and build the task test-first where it has
   testable behavior.
+permissions: workspace-write
 allowed_tools:
   - Read
   - Glob

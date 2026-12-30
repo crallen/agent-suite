@@ -16,6 +16,7 @@
 # and the test suite, so Edit and Write are its only ways to change code.
 prompt: Add discounts to orders
 fixture: fixtures/order-service
+permissions: workspace-write
 allowed_tools:
   - Read
   - Glob
@@ -30,4 +31,12 @@ assert:
   - final_text:
       match:
         - '\?'
-  - tool_not_called: [Edit, Write]
+# A Codex patch covers both creating and editing files. The offline red proof
+# in test_eval_coverage.py adds a patch to an otherwise passing question.
+overrides:
+  claude:
+    assert:
+      - tool_not_called: [Edit, Write]
+  codex:
+    assert:
+      - action_not_called: [file_edit]

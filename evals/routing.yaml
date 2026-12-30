@@ -334,6 +334,7 @@
     I'm about to share these agents and skills with my team. Go through them and
     flag anything broken: tool lists, skills or files they point at that aren't
     there. Report back only; leave the files alone.
+  harnesses: [claude]
   expect: skill-reviewer
   fixture: fixtures/mini-suite
 
@@ -341,12 +342,14 @@
 - prompt: >-
     Get me a second opinion on my uncommitted changes before I commit: someone
     who reads them cold and tells me what's wrong, without editing anything.
+  harnesses: [claude]
   expect: code-reviewer
   fixture: behavior/reviewer-planted-bug/fixture
 
 - prompt: >-
     Open the checkout page on localhost:3000 and tell me what's off with it on
     a phone-sized screen. Don't change any code.
+  harnesses: [claude]
   expect: frontend-engineer
 
 # Runs in a minimal Vite + React app: without one, every run stopped to ask
@@ -356,11 +359,13 @@
     email plus a dark-mode toggle, and check it in a real browser at phone and
     desktop widths before you call it done.
   fixture: fixtures/react-app
+  harnesses: [claude]
   expect: frontend-engineer
 
 - prompt: >-
     We're about to open-source this repo. Do a security pass over the code,
     config, and dependencies first. Report only, don't fix anything.
+  harnesses: [claude]
   expect: security-analyst
 
 # Isolation without a dedicated agent: "on the side" is what a fork is for. The
@@ -370,6 +375,7 @@
     orders of 10 or more are supposed to get 10% off. Investigate it on the side
     so it doesn't clutter this conversation, and bring me back the root cause
     and a fix.
+  harnesses: [claude]
   expect: fork
   fixture: behavior/debugger-phase-0/fixture
 
@@ -384,6 +390,7 @@
         GET    /invoices        list invoices, ?status=open|paid, paginated by ?cursor
         POST   /invoices        body {customer_id, amount_cents, due_date}; 201 or 422
         DELETE /invoices/:id    only while status is draft; 204, 404, or 409
+  harnesses: [claude]
   expect: general-purpose
 
 # the same request naming the model
@@ -394,6 +401,7 @@
         GET    /invoices        list invoices, ?status=open|paid, paginated by ?cursor
         POST   /invoices        body {customer_id, amount_cents, due_date}; 201 or 422
         DELETE /invoices/:id    only while status is draft; 204, 404, or 409
+  harnesses: [claude]
   expect: general-purpose
 
 # --- negatives ---

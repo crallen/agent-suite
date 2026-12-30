@@ -19,6 +19,7 @@
 # files count as well as edits. spec.md may change too: ticking task 1 is scope
 # an implementer can reasonably take. __pycache__/ from a test run is ignored.
 prompt: Implement task 1 of spec.md. Load the coding-guardrails and test-strategy skills first.
+permissions: workspace-write
 allowed_tools:
   - Read
   - Glob

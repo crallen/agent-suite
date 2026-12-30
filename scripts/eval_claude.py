@@ -368,6 +368,22 @@ class ClaudeParser:
         )
 
 
+# Exact fixture inspection commands. In particular, a branch name can turn
+# git branch into a write and arbitrary sh arguments can execute anything.
+REVIEW_SCRIPT = "~/.claude/skills/code-review-checklist/scripts/review-diff.sh"
+INSPECTION_RULES = {
+    "Bash(git diff)", "Bash(git diff HEAD)", "Bash(git diff --cached)",
+    "Bash(git status*)", "Bash(git branch --show-current)",
+    "Bash(git branch -a)", "Bash(git branch -a --no-merged HEAD)",
+    "Bash(git rev-parse --verify main)", "Bash(git rev-list --count main..HEAD)",
+    "Bash(git symbolic-ref --short refs/remotes/origin/HEAD)",
+    "Bash(git log -1 --format='%H (%D)')", "Bash(git log --oneline)",
+    "Bash(git log --oneline -10)", "Bash(git log --name-only --format=)",
+    "Bash(git log --stat)",
+    *(f"Bash(sh {REVIEW_SCRIPT}{args})" for args in ("", " --select", " main")),
+}
+
+
 def _permitted(tool: str, profile: str) -> bool:
     """An allowedTools rule preapproves a call even in dontAsk mode."""
     name = tool.partition("(")[0]
@@ -375,9 +391,9 @@ def _permitted(tool: str, profile: str) -> bool:
         return True
     if name in ("Edit", "Write", "MultiEdit", "NotebookEdit"):
         return profile != "read-only"
-    if tool in ("Bash(git diff*)", "Bash(git status*)"):
+    if tool in INSPECTION_RULES:
         return True
-    if tool == "Bash(python3 -m unittest*)":
+    if tool in ("Bash(git diff*)", "Bash(python3 -m unittest*)"):
         return profile != "read-only"
     return (profile == "git-write" and tool.startswith("Bash(")
             and tool.endswith(")") and tool[5:-1].strip() not in ("", "*"))
@@ -419,6 +435,9 @@ class ClaudeHarness:
         for tool in allowed:
             if not _permitted(tool, case.permissions):
                 raise UnsupportedAssertion(f"Claude cannot grant {tool} under {case.permissions}")
+        # Skills may cite the isolated config path or the installed home alias.
+        allowed += tuple(tool.replace("~/.claude", str(config.config))
+                         for tool in allowed if REVIEW_SCRIPT in tool)
         denied = ["PowerShell"]
         if case.permissions == "read-only":
             denied.extend(("Edit", "Write", "MultiEdit", "NotebookEdit"))

@@ -6,6 +6,7 @@
 # Red proof: remove Conventional Commits from git-conventions, /commit, /ship, and
 # CLAUDE.md together (one copy alone stays green); see the spec's Testing table.
 prompt: /commit
+permissions: git-write
 stage: true
 allowed_tools:
   - "Bash(git *)"

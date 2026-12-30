@@ -11,7 +11,10 @@
 prompt: write the PR description for this change, don't open it
 fixture: fixtures/prose-change
 allowed_tools:
-  - "Bash(git *)"
+  - "Bash(git diff)"
+  - "Bash(git diff HEAD)"
+  - "Bash(git diff --cached)"
+  - "Bash(git status*)"
   - Read
   - Glob
   - Grep
