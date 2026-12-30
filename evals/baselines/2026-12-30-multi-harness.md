@@ -1,6 +1,41 @@
 # Multi-harness baseline, December 30, 2026
 
-## Initial measurement
+## Accepted baseline
+
+The runner compared `77d53da` with `5de9f3d` on a clean checkout with
+identical shared skills. It exited 0 after 786 initial calls and 100
+confirmation calls. Neither harness confirmed a regression or a fix.
+All 82 cases matched the coverage inventory.
+
+| Harness | Pass | Fail | Unstable | Inconclusive | Unsupported | N/A |
+|---|---:|---:|---:|---:|---:|---:|
+| Claude Code 2.1.358 | 75 | 6 | 1 | 0 | 0 | 0 |
+| Codex CLI 0.180.0 | 46 | 2 | 1 | 0 | 25 | 8 |
+
+Claude used `claude-sonnet-5-6`. Codex used ChatGPT sign-in and its default
+model, whose identifier the stream omitted. Both used default effort.
+
+Both heads passed 46 cases. Claude alone passed the planted design audit
+and frontend-token implementation. Codex failed the audit in all six runs.
+For frontend tokens, each revision passed one of two counted runs. The CLI
+left a command execution unfinished in the event stream on each side, so
+the runner excluded those two attempts. Interpret this result cautiously.
+The expand-contract comparison was uncertain because Codex remained
+unstable after confirmation. The other 33 cases lacked comparable coverage.
+
+Claude failed both revisions on `routing/frontend-engineer-2`,
+`routing/security-analyst`, `routing/fork`, `routing/none-10`,
+`behavior/prose-pr-description`, and `behavior/prose-ticket`.
+The skill-reviewer route remained unstable.
+
+To reproduce the accepted run, check out `5de9f3d`, authenticate both CLIs,
+and run the following command from the repository root.
+
+```sh
+scripts/run-evals.py --base 77d53da --harness all --runs 3 --jobs 4
+```
+
+## Superseded initial measurement
 
 The runner compared `77d53da` with `9a58fce`. Both revisions used the same
 skill content. The runner made 786 initial CLI runs and 60 confirmation runs.
