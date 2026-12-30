@@ -1346,6 +1346,38 @@ class PortableAssertionTest(unittest.TestCase):
                 self.assertFalse(self.judge(assertion, error="error").unsupported)
                 self.assertTrue(self.judge(assertion, error="timeout").counted)
 
+    def codex_verdict(self, assertion, *steps):
+        case = h.BehaviorCase("behavior/c", "go", (), 60, False, (assertion,), None)
+        parser = run_evals.CodexHarness().parser(case)
+        for i, step in enumerate(steps):
+            if step.endswith(".py"):
+                item = {"type": "file_change", "changes": [{"path": step, "kind": "update"}]}
+            else:
+                item = {"type": "command_execution", "command": step, "exit_code": 0}
+            item.update(id=str(i), status="completed")
+            for phase in ("started", "completed"):
+                parser.feed(json.dumps({"type": f"item.{phase}", "item": item}))
+        parser.feed('{"type":"turn.completed"}')
+        return run_evals.judge(case, parser.finish(0, False), ROOT, {})
+
+    def test_codex_positive_read_survives_opaque_commands_but_absence_is_unknown(self):
+        steps = ("git status", "cat skills/why/SKILL.md", "git diff")
+        self.assertTrue(self.codex_verdict({"action_called": "skill_load:why"}, *steps).passed)
+        forbidden = self.codex_verdict({"action_not_called": ["skill_load:why"]}, *steps)
+        self.assertTrue(forbidden.counted)
+        self.assertFalse(forbidden.passed)
+        self.assertTrue(self.codex_verdict({"action_not_called": ["file_edit"]}, *steps).unsupported)
+
+    def test_codex_order_depends_only_on_visibility_through_first_edit(self):
+        order = {"order": {"first": "file_edit:^test_", "before": "file_edit:^cache"}}
+        edits = ("test_cache.py", "cache.py")
+        self.assertTrue(self.codex_verdict(order, *edits, "git diff").passed)
+        self.assertTrue(self.codex_verdict(order, edits[0], "git diff").passed)
+        self.assertTrue(self.codex_verdict(order, "git diff", *edits).unsupported)
+        reversed_order = self.codex_verdict(order, *reversed(edits), "git diff")
+        self.assertTrue(reversed_order.counted)
+        self.assertFalse(reversed_order.passed)
+
     def test_final_text_checks_require_response_visibility(self):
         for assertion in ({"final_text": {"not_match": ["warning"]}},
                           {"prose": {"source": "final_text"}}):

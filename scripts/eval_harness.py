@@ -34,8 +34,13 @@ class Capabilities:
     native_tools: bool = False
     permissions: frozenset[Permission] = frozenset()
 
-    def require(self, *kinds: ActionKind) -> None:
+    # First sequence where the adapter could have missed an action of this kind.
+    gaps: Mapping[ActionKind, int] = field(default_factory=dict)
+
+    def require(self, *kinds: ActionKind, through: int | None = None) -> None:
         missing = set(kinds) - self.actions
+        if through is not None:
+            missing = {k for k in missing if self.gaps.get(k, 0) <= through}
         if missing:
             raise UnsupportedAssertion("Cannot observe " + ", ".join(sorted(missing)))
 
