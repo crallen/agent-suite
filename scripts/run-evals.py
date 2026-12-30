@@ -66,30 +66,11 @@ import yaml
 
 import prose_score  # scripts/, beside this file, which Python puts on sys.path
 
-AUTH_VARS = ("CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY")
-
-# Builtin plugins the CLI enables by default. cc-plugin-plugin-authoring adds a
-# model-invocable skill that would compete in routing; all of them are disabled
-# so the model sees the suite under test and nothing else. They ship inside the
-# CLI, so an upgrade can add one: the report's isolation warning names it.
-BUILTIN_PLUGINS = (
-    "cc-plugin-plugin-authoring@builtin",
-    "cc-plugin-agents-md@builtin",
-    "cc-plugin-telemetry@builtin",
-    "cc-plugin-privacy@builtin",
-    "cc-plugin-verbs@builtin",
-    "cc-plugin-flag@builtin",
-    "cc-plugin-flag-gate@builtin",
+from eval_claude import (
+    AGENT_TOOLS, ROUTE_WINDOW, ClaudeHarness, ClaudeParser, assertion_env, build_config, child_env,
+    classify, claude_command, load_env, read_stream, resolve_auth,
 )
-
-# The tool that spawns a subagent: `Task` in the init event's tool list,
-# `Agent` in tool_use blocks.
-AGENT_TOOLS = {"Agent", "Task"}
-
-# Marks a slash command the CLI could not expand, such as a `!` shell line
-# whose command the allowed tools do not cover. The run then ends without a
-# model call and with a clean, empty result.
-LOCAL_COMMAND_ERROR = "<local-command-stderr>"
+from eval_harness import Options, RunResult, ToolCall
 
 # Grace period between SIGTERM and SIGKILL for a claude process group.
 KILL_GRACE_SECONDS = 5
@@ -100,41 +81,6 @@ class SetupError(Exception):
 
 
 # --- Preflight --------------------------------------------------------------
-
-
-def load_env(path: Path) -> dict[str, str]:
-    """Read KEY=VALUE lines from a dotenv file; a missing file yields {}.
-
-    Blank lines and `#` comments are skipped, whitespace around keys and
-    values is dropped, and a value wrapped in matching single or double quotes
-    is unquoted. No interpolation, no `export` prefix.
-    """
-    if not path.is_file():
-        return {}
-    pairs = {}
-    for line in path.read_text().splitlines():
-        line = line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        key, value = line.split("=", 1)
-        value = value.strip()
-        if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
-            value = value[1:-1]
-        pairs[key.strip()] = value
-    return pairs
-
-
-def resolve_auth(environ: Mapping[str, str], env_file: Path) -> dict[str, str] | None:
-    """Pick the auth variable for the claude subprocesses, or None.
-
-    A non-empty variable already in the environment wins; the dotenv file is
-    read only when the environment has none.
-    """
-    for source in (environ, load_env(env_file)):
-        for name in AUTH_VARS:
-            if source.get(name):
-                return {name: source[name]}
-    return None
 
 
 def git(root: Path, *args: str) -> str:
@@ -157,20 +103,11 @@ def preflight(
     `env_file` defaults to `<head>/.env`. Also prunes worktree records left by
     a run that was killed before cleanup.
     """
-    if shutil.which("claude") is None:
-        raise SetupError(
-            "claude is not on PATH. Install Claude Code "
-            "(https://docs.claude.com/en/docs/claude-code) and re-run."
-        )
-    env_file = env_file or head / ".env"
-    auth = resolve_auth(environ, env_file)
-    if auth is None:
-        raise SetupError(
-            "no auth for claude. Run `claude setup-token`, then copy "
-            f"{head / '.env.example'} to {env_file} and fill in "
-            "CLAUDE_CODE_OAUTH_TOKEN, or export CLAUDE_CODE_OAUTH_TOKEN or "
-            "ANTHROPIC_API_KEY."
-        )
+    auth = resolve_auth(environ, env_file or head / ".env") or {}
+    try:
+        ClaudeHarness().preflight(Options(auth=auth))
+    except ValueError as err:
+        raise SetupError(str(err)) from err
     try:
         base_sha = git(head, "rev-parse", "--verify", "--end-of-options", f"{base_ref}^{{commit}}")
     except subprocess.CalledProcessError:
@@ -183,45 +120,6 @@ def preflight(
 
 
 # --- Config directories and the base worktree -------------------------------
-
-
-def suite_skills(root: Path) -> list[str]:
-    """Names of the skills whose SKILL.md git at `root` tracks or would add.
-
-    Untracked skills count, since head is the working tree with its
-    uncommitted edits; gitignored ones, skills/synced/ among them, are left
-    out so both sides of a comparison see the same kind of suite.
-    """
-    paths = git(root, "ls-files", "--cached", "--others", "--exclude-standard",
-                "--", "skills/*/SKILL.md").splitlines()
-    return sorted({Path(p).parent.name for p in paths})
-
-
-def build_config(root: Path) -> Path:
-    """Build a CLAUDE_CONFIG_DIR exposing the Claude Code suite at `root`.
-
-    The directory is private (mode 0700) and holds links to the agents and
-    index under platforms/claude/, to its commands when a base from before
-    commands became skills still has them, one link per suite_skills() name,
-    and settings.json from the example with the builtin plugins disabled.
-    The caller removes it with remove_tree().
-    """
-    root = root.resolve()
-    platform = root / "platforms" / "claude"
-    config = Path(tempfile.mkdtemp(prefix="evals-cfg-"))
-    config.chmod(0o700)
-    for name in ("agents", "CLAUDE.md"):
-        (config / name).symlink_to(platform / name)
-    if (platform / "commands").is_dir():
-        (config / "commands").symlink_to(platform / "commands")
-    skills = config / "skills"
-    skills.mkdir()
-    for name in suite_skills(root):
-        (skills / name).symlink_to(root / "skills" / name)
-    settings = json.loads((platform / "settings.json.example").read_text())
-    settings["enabledPlugins"] = {plugin: False for plugin in BUILTIN_PLUGINS}
-    (config / "settings.json").write_text(json.dumps(settings, indent=2) + "\n")
-    return config
 
 
 def remove_tree(path: Path) -> None:
@@ -261,14 +159,8 @@ class Side:
 
 @contextmanager
 def side_dirs(name: str, root: Path) -> Iterator[Side]:
-    config = build_config(root)
-    home = Path(tempfile.mkdtemp(prefix="evals-home-"))
-    try:
-        (home / ".claude").symlink_to(config)
-        yield Side(name=name, config=config, home=home)
-    finally:
-        remove_tree(home)
-        remove_tree(config)
+    with ClaudeHarness().prepare(root) as config:
+        yield Side(name=name, config=config.config, home=config.home)
 
 
 @dataclass(frozen=True)
@@ -286,237 +178,6 @@ def eval_sides(head: Path, base_sha: str) -> Iterator[Sides]:
 
 
 # --- Running claude ---------------------------------------------------------
-
-
-def claude_command(
-    prompt: str,
-    *,
-    allowed_tools: Sequence[str] = (),
-    model: str | None = None,
-) -> list[str]:
-    """The argv for one eval run, ready for run_claude().
-
-    prompt         the user message, a `/command args` line included
-    allowed_tools  pre-approved tools (`--allowedTools`); anything else is
-                   denied, since the run has no one to ask
-    model          `--model`; None for the config's default
-
-    The prompt sits right after `-p` and `--allowedTools` comes last, because
-    that flag is variadic and would swallow a prompt placed after it.
-    """
-    cmd = [
-        "claude", "-p", prompt,
-        "--output-format", "stream-json", "--verbose", "--include-partial-messages",
-        "--strict-mcp-config", "--permission-mode", "acceptEdits",
-    ]
-    if model:
-        cmd += ["--model", model]
-    if allowed_tools:
-        cmd += ["--allowedTools", *allowed_tools]
-    return cmd
-
-
-def child_env(
-    config: Path, home: Path, auth: Mapping[str, str], parent: Mapping[str, str] = os.environ
-) -> dict[str, str]:
-    """The environment for a claude subprocess using `config` and `home`.
-
-    Every inherited CLAUDE* variable goes (a parent Claude Code session exports
-    CLAUDECODE, session ids, and effort), so a run from inside an agent matches
-    a run from a plain terminal. Every GIT_* variable goes too, so a runner
-    started from a hook or `git rebase -x` cannot point the run's git at the
-    outer repository. Then the config dir, HOME, and auth are set.
-    """
-    env = {k: v for k, v in parent.items() if not k.startswith(("CLAUDE", "GIT_"))}
-    env["CLAUDE_CONFIG_DIR"] = str(config)
-    env["HOME"] = str(home)
-    env.update(auth)
-    return env
-
-
-def assertion_env(
-    config: Path, home: Path, parent: Mapping[str, str] = os.environ
-) -> dict[str, str]:
-    """child_env for a `shell` assertion: the run's config and HOME, with
-    every auth variable dropped, inherited ANTHROPIC_API_KEY included."""
-    env = child_env(config, home, {}, parent)
-    for name in AUTH_VARS:
-        env.pop(name, None)
-    return env
-
-
-@dataclass(frozen=True)
-class ToolCall:
-    name: str
-    input: dict
-    # None on the main thread. Inside a subagent, the id of the Agent call
-    # that spawned it; inside a `context: fork` command, the synthetic id
-    # `forked-command-<name>`.
-    parent_tool_use_id: str | None
-
-
-@dataclass(frozen=True)
-class RunResult:
-    """What one claude run did.
-
-    tool_calls   every tool call in stream order, subagent calls included
-    routes       skills and agents the main thread loaded within the window
-    final_text   the last result's text, or the last main-thread text if killed
-    stop         route (killed at an Agent call) or window (killed once the
-                 window closed), result (the stream ended after a result
-                 event), or eof (it ended without one)
-    exit_status  the process exit status; None when parsed from a recording
-    error_class  none, timeout, or error; `error` runs are left out of a rate
-    plugins      plugins the init event reports; any at all breaks isolation
-    model        the model the first init event reports; "" without one
-    """
-
-    tool_calls: tuple[ToolCall, ...]
-    routes: tuple[str, ...]
-    final_text: str
-    stop: str
-    exit_status: int | None
-    error_class: str
-    plugins: tuple[str, ...]
-    model: str
-
-
-def route_of(call: ToolCall) -> str | None:
-    """The skill or agent a tool call loads, or None if it loads neither."""
-    if call.name == "Skill":
-        return call.input.get("skill")
-    if call.name in AGENT_TOOLS:
-        # Claude Code runs an Agent call without a type as general-purpose.
-        return call.input.get("subagent_type") or "general-purpose"
-    if call.name == "Read":
-        path = Path(str(call.input.get("file_path", "")))
-        if path.name == "SKILL.md":
-            return path.parent.name
-    return None
-
-
-def classify(stop: str, is_error: bool, exit_status: int | None, timed_out: bool) -> str:
-    """The error class of a run. `subtype` is never consulted: an API error
-    still reports `subtype: success`, with `is_error: true`."""
-    if timed_out:
-        return "timeout"
-    if stop in ("route", "window"):
-        return "none"  # killed on purpose; the exit status is the signal's
-    if stop != "result" or is_error or exit_status not in (0, None):
-        return "error"
-    return "none"
-
-
-@dataclass(frozen=True)
-class _Stream:
-    """What the stream alone says, before the process exit is known."""
-
-    tool_calls: tuple[ToolCall, ...]
-    routes: tuple[str, ...]
-    final_text: str
-    stop: str
-    is_error: bool
-    plugins: tuple[str, ...]
-    model: str
-
-    def finish(self, exit_status: int | None, timed_out: bool) -> RunResult:
-        return RunResult(
-            tool_calls=self.tool_calls,
-            routes=self.routes,
-            final_text=self.final_text,
-            stop=self.stop,
-            exit_status=exit_status,
-            error_class=classify(self.stop, self.is_error, exit_status, timed_out),
-            plugins=self.plugins,
-            model=self.model,
-        )
-
-
-def read_stream(lines: Iterable[str], route_window: int | None) -> RunResult:
-    """Parse stream-json lines from a live process or a recording.
-
-    With a route window, reading stops at the `assistant` event carrying an
-    Agent call (the subagent starts there) or once the main thread has made
-    `route_window` calls. Skill loads and SKILL.md reads in the window are
-    routes too, but reading goes on past them: a skill load has no side
-    effects, and the expected skill may load after another one. With None it
-    reads to the end, past any number of `result` events; the final text is
-    the last one's.
-    """
-    return _parse(lines, route_window).finish(exit_status=None, timed_out=False)
-
-
-def _is_local_command_error(event: dict) -> bool:
-    """A main-thread user message whose string content is the CLI's report of
-    a slash command it could not expand. A tool result quoting the marker (a
-    file being read, a subagent's output) is a list of blocks, not this."""
-    content = event.get("message", {}).get("content")
-    return (event.get("parent_tool_use_id") is None and isinstance(content, str)
-            and LOCAL_COMMAND_ERROR in content)
-
-
-def _parse(lines: Iterable[str], route_window: int | None) -> _Stream:
-    calls: list[ToolCall] = []
-    routes: list[str] = []
-    agent_routed = False
-    plugins: tuple[str, ...] = ()
-    model = ""
-    last_text = ""
-    result_text: str | None = None
-    is_error = False
-    main_calls = 0
-    stop = "eof"
-
-    for line in lines:
-        try:
-            event = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        kind = event.get("type")
-        if kind == "system" and event.get("subtype") == "init":
-            plugins = tuple(p.get("name", "") for p in event.get("plugins") or ())
-            model = model or event.get("model") or ""
-        elif kind == "result":
-            # Not the end: a main thread that launched a background agent
-            # reports a result at once, then takes another turn when the
-            # agent finishes. The process exits after the last one.
-            result_text = event.get("result") or ""
-            is_error = is_error or bool(event.get("is_error"))
-            stop = "result"
-        elif kind == "user" and _is_local_command_error(event):
-            is_error = True
-        elif kind == "assistant":
-            parent = event.get("parent_tool_use_id")
-            for block in event.get("message", {}).get("content", ()):
-                if block.get("type") == "text" and parent is None:
-                    last_text = block.get("text", "")
-                if block.get("type") != "tool_use":
-                    continue
-                call = ToolCall(block.get("name", ""), block.get("input") or {}, parent)
-                calls.append(call)
-                if parent is not None:
-                    continue
-                main_calls += 1
-                route = route_of(call)
-                if route and (route_window is None or main_calls <= route_window):
-                    routes.append(route)
-                    agent_routed = agent_routed or call.name in AGENT_TOOLS
-            if route_window is not None and agent_routed:
-                stop = "route"
-                break
-            if route_window is not None and main_calls >= route_window:
-                stop = "window"
-                break
-
-    return _Stream(
-        tool_calls=tuple(calls),
-        routes=tuple(routes),
-        final_text=result_text if result_text is not None else last_text,
-        stop=stop,
-        is_error=is_error,
-        plugins=plugins,
-        model=model,
-    )
 
 
 # Live claude process groups, so a stop signal can reach them: each run starts
@@ -587,7 +248,10 @@ def run_claude(
     timer.daemon = True
     timer.start()
     try:
-        stream = _parse(proc.stdout, route_window)
+        stream = ClaudeParser(route_window)
+        for line in proc.stdout:
+            if stream.feed(line):
+                break
     finally:
         timer.cancel()
         if proc.poll() is None:
@@ -601,8 +265,6 @@ def run_claude(
 
 # --- Cases ------------------------------------------------------------------
 
-# A routing run's route is what the main thread loads in its first 3 calls.
-ROUTE_WINDOW = 3
 # Seconds. A negative case answers without tools, so it runs to the result.
 ROUTING_TIMEOUT = 180
 DEFAULT_BEHAVIOR_TIMEOUT = 300
@@ -1203,7 +865,7 @@ def render_report(
     if plugins:
         lines += ["", f"> Isolation warning: init listed plugins ({', '.join(plugins)}); "
                       "they may have competed with the suite. Add a builtin one to "
-                      "BUILTIN_PLUGINS in scripts/run-evals.py."]
+                      "BUILTIN_PLUGINS in scripts/eval_claude.py."]
     for prefix, title in TIERS:
         tier = [r for r in rows if r.case_id.startswith(prefix)]
         if not tier:
