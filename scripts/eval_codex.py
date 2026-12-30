@@ -45,6 +45,7 @@ class CodexParser:
         self.warnings = set()
         self.fixture = fixture or Path("$FIXTURE")
         self.visible = set(CAPABILITIES.actions) - {"final_response"}
+        self.gaps = {}
         self.actions = []
         self.calls = []
         self.routes = []
@@ -116,9 +117,11 @@ class CodexParser:
             add("shell", item["command"])
             paths = _reads(item["command"])
             if not paths:
-                # A shell script can read or mutate arbitrary files. The shared
-                # assertion API uses the same visibility for presence and absence.
-                self.visible.difference_update({"skill_load", "file_read", "file_edit"})
+                # Confirmed actions remain useful. Absence is provable only
+                # before the first command that could hide a read or write.
+                for kind in ("skill_load", "file_read", "file_edit"):
+                    self.gaps.setdefault(kind, self.sequence)
+                    self.visible.discard(kind)
             elif item.get("status") == "completed" and item.get("exit_code") == 0:
                 for path in paths:
                     add("file_read", self._path(path))
@@ -146,7 +149,7 @@ class CodexParser:
         system = ()
         if self.installed is not None:
             system = tuple(sorted(p.parent.name for p in self.skills.glob(".system/*/SKILL.md")))
-        capabilities = replace(CAPABILITIES, actions=frozenset(self.visible))
+        capabilities = replace(CAPABILITIES, actions=frozenset(self.visible), gaps=dict(self.gaps))
         return RunResult(
             tool_calls=tuple(self.calls), routes=tuple(self.routes),
             final_text=self.failure or self.final, stop=self.stop, exit_status=exit_status,
