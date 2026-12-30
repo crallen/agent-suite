@@ -76,6 +76,7 @@ from eval_claude import (
 )
 from eval_harness import EventParser, Harness, Invocation, Options, RunResult, ToolCall
 from eval_codex import CodexHarness
+from eval_sandbox import check_sandbox, shell_assertion
 from eval_selection import affected_harnesses
 
 # Grace period between SIGTERM and SIGKILL for a harness process group.
@@ -127,13 +128,7 @@ def resolve_base(head: Path, base_ref: str) -> str:
 def check_harness(harness: Harness, options: Options) -> str:
     """Check prerequisites and record the CLI version without user configuration."""
     harness.preflight(options)
-    if isinstance(harness, CodexHarness):
-        return harness.version
-    with tempfile.TemporaryDirectory() as home:
-        return subprocess.check_output(
-            ["claude", "--version"], cwd=home, text=True, timeout=10,
-            env={"HOME": home, "PATH": os.environ.get("PATH", os.defpath)},
-            stderr=subprocess.DEVNULL).strip()
+    return harness.version
 
 
 def preflight(head: Path, args: argparse.Namespace, environ: Mapping[str, str]) -> Setup:
@@ -184,6 +179,11 @@ def preflight(head: Path, args: argparse.Namespace, environ: Mapping[str, str]) 
         version = ""
         if runnable:
             try:
+                if name == "codex" and any(
+                    "shell" in a or isinstance(a.get("prose", {}).get("source"), dict)
+                    for case in runnable if isinstance(case, BehaviorCase) for a in case.asserts
+                ):
+                    check_sandbox()
                 version = check_harness(harness, options)
             except (ValueError, OSError, subprocess.SubprocessError) as err:
                 problems.append(f"{name}: {err}")
@@ -594,8 +594,7 @@ FIXTURE_IDENTITY = (("user.name", "evals"), ("user.email", "evals@localhost"))
 def _fixture_git_env() -> dict[str, str]:
     """No GIT_* variables from a calling hook, and no global or system
     config, so signing, hooks, or templates on this machine stay out."""
-    excluded = ("GIT_", "CLAUDE", "CODEX", "ANTHROPIC_", "OPENAI_")
-    env = {k: v for k, v in os.environ.items() if not k.startswith(excluded)}
+    env = {"PATH": os.defpath}
     env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
     return env
 
@@ -861,7 +860,7 @@ def _check_final_text(spec: dict, result: RunResult, scratch: Path,
 
 def _run_shell(command: str, scratch: Path, env: Mapping[str, str]) -> tuple[str, str | None]:
     """The command's stdout, and why it failed or None: a timeout or a nonzero exit."""
-    invocation = Invocation(("/bin/sh", "-c", command), env)
+    invocation = shell_assertion(command)
     with live_process(invocation, scratch, SHELL_ASSERT_TIMEOUT,
                       stderr=subprocess.PIPE) as (proc, timed_out):
         stdout, stderr = proc.communicate()
@@ -914,7 +913,7 @@ def check_assertion(assertion: dict, result: RunResult, scratch: Path,
     """Why the run fails a well-formed assertion, or None when it holds.
 
     Tool calls are judged in stream order, subagent and fork calls included.
-    `shell` and a `prose` shell source run in `scratch` with `env`; `no_paths`
+    `shell` and a `prose` shell source run with read-only `scratch`; `no_paths`
     globs relative to it. Missing evidence raises UnsupportedAssertion for judge().
     """
     [(kind, spec)] = assertion.items()
@@ -1364,8 +1363,7 @@ def run_one(case: Case, side: Side, plan: Plan, n: int) -> Outcome:
                                  parser, secrets)
             if isinstance(harness, CodexHarness) and harness.login_home is not None:
                 (config.config / "auth.json").unlink(missing_ok=True)
-            env = {k: v for k, v in invocation.env.items() if k not in plan.options.auth}
-            verdict = judge(case, result, scratch, env)
+            verdict = judge(case, result, scratch, {})
             verdict = replace(verdict, detail=redact(verdict.detail, secrets))
             evidence = RunEvidence.of(result, subagents=behavior) if verdict.counted else None
             return Outcome(case.id, side.name, verdict, result.plugins, result.model, n,

@@ -89,7 +89,8 @@ class SelectionTests(unittest.TestCase):
         paths = ["evals/behavior/example/case.yaml", "evals/coverage.yaml",
                  "evals/fixtures/before/README.md", "evals/routing.yaml",
                  "scripts/check-eval-report.py", "scripts/eval_coverage.py", "scripts/eval_harness.py",
-                 "scripts/eval_selection.py", "scripts/prose_score.py", "scripts/run-evals.py"]
+                 "scripts/eval_sandbox.py", "scripts/eval_selection.py", "scripts/prose_score.py",
+                 "scripts/run-evals.py"]
         for path in paths:
             self.write(path)
         self.assertEqual(affected_harnesses(self.root, self.base), {"claude": paths, "codex": paths})

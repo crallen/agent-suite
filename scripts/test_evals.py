@@ -325,10 +325,10 @@ class RunClaudeTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             results = []
             worker = threading.Thread(target=lambda: results.append(
-                run_evals._run_shell("touch started; sleep 3", Path(tmp), {"PATH": os.defpath})))
+                run_evals._run_shell("sleep 3", Path(tmp), {"PATH": os.defpath})))
             worker.start()
             deadline = time.monotonic() + 2
-            while not (Path(tmp) / "started").exists() and time.monotonic() < deadline:
+            while not run_evals._live and time.monotonic() < deadline:
                 time.sleep(0.01)
             run_evals.kill_live_runs()
             worker.join(1)
@@ -546,6 +546,59 @@ echo '{{"type":"turn.completed"}}'
         self.assertEqual(code, 2, output)
         self.assertIn("bad link", output)
 
+    def test_claude_fixture_python_is_confined_by_profile(self):
+        canary = self.directory / "outside"
+        canary.write_text("untouched")
+        os.environ["UNRELATED_TOKEN"] = "placeholder"
+        self.stub("claude", f"""
+test -r "$HOME/.claude/skills/why/SKILL.md"
+git status --porcelain
+python3 - <<'PYTHON'
+import os, json
+from pathlib import Path
+def writable(path):
+    try:
+        Path(path).write_text("changed")
+        return True
+    except OSError:
+        return False
+print(json.dumps(dict(type="result", result=str([
+    Path("{canary}").exists(), writable("{canary}"), "UNRELATED_TOKEN" in os.environ,
+    writable("file"), writable(".git/probe")]))))
+PYTHON
+""")
+        for profile, writes in [("read-only", "False, False"), ("workspace-write", "True, False"),
+                                ("git-write", "True, True")]:
+            with self.subTest(profile=profile):
+                case = h.BehaviorCase("behavior/check", "test", (), 5, False, (), None, profile)
+                plan = claude_plan([case])
+                outcome = run_evals.run_one(case, run_evals.Side("head", ROOT), plan, 1)
+                self.assertTrue(outcome.verdict.passed, outcome.verdict.detail)
+                self.assertEqual(outcome.result.final_text, f"[False, False, False, {writes}]")
+        self.assertEqual(canary.read_text(), "untouched")
+
+    def test_claude_can_commit_and_assertions_can_test_the_committed_fixture(self):
+        self.stub("claude", """
+cat > test_example.py <<'PYTHON'
+import unittest
+from pathlib import Path
+class Example(unittest.TestCase):
+    def test_fixture(self):
+        self.assertTrue(Path(".git").is_dir())
+PYTHON
+git add test_example.py
+git commit -qm "test fixture"
+echo '{"type":"result","result":"ok"}'
+""")
+        case = h.BehaviorCase("behavior/check", "test", (), 5, False, (
+            {"shell": {"run": "git log -1 --format=%s", "match": ["^test fixture$"]}},
+            {"shell": {"run": "python3 -m unittest 2>&1", "match": ["(?m)^OK$"]}},
+            {"shell": {"run": "if touch changed 2>/dev/null; then exit 1; fi; echo clean",
+                       "match": ["^clean$"]}},
+        ), None, "git-write")
+        outcome = run_evals.run_one(case, run_evals.Side("head", ROOT), claude_plan([case]), 1)
+        self.assertTrue(outcome.verdict.passed, outcome.verdict.detail)
+
     def test_codex_shell_assertions_and_retained_evidence_are_credential_free(self):
         self.stub("codex", """
 cat <<EOF
@@ -566,22 +619,17 @@ EOF
         self.assertNotIn("codex-placeholder", repr(outcome))
 
     def test_both_clis_get_private_homes_only_their_key_and_live_parser_paths(self):
-        log = self.directory / "runs"
+        paths = []
         for name in ("claude", "codex"):
-            body = f"""
-mkdir '{self.directory}/active'
-trap "rmdir '{self.directory}/active'" EXIT
-echo "{name} $HOME $PWD" >> '{log}'
-"""
             if name == "claude":
-                body += """
+                body = """
 test "$ANTHROPIC_API_KEY" = claude-placeholder
 test -z "${CODEX_API_KEY-}"
 echo '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Skill","input":{"skill":"why"}}]}}'
 echo '{"type":"result","result":"ok"}'
 """
             else:
-                body += """
+                body = """
 test "$CODEX_API_KEY" = codex-placeholder
 test -z "${ANTHROPIC_API_KEY-}"
 cat <<EOF
@@ -592,11 +640,20 @@ EOF
 """
             self.stub(name, body)
         before = git_out(ROOT, "worktree", "list", "--porcelain").count("/evals-base-")
-        code, output = self.invoke("--harness", "all", "--only", "routing/why",
-                                   "--jobs", "1", "--runs", "2", "--codex-auth", "api-key")
+        popen = subprocess.Popen
+
+        def record(argv, *args, **kwargs):
+            if kwargs.get("start_new_session"):
+                self.assertFalse(run_evals._live)
+                paths.extend([Path(kwargs["env"]["HOME"]), kwargs["cwd"]])
+            return popen(argv, *args, **kwargs)
+
+        with patch("subprocess.Popen", side_effect=record):
+            code, output = self.invoke("--harness", "all", "--only", "routing/why",
+                                       "--jobs", "1", "--runs", "2", "--codex-auth", "api-key")
         self.assertEqual(code, 0, output)
         self.assertEqual(output.count("pass (route: why)"), 8, output)
-        paths = [Path(path) for line in log.read_text().splitlines() for path in line.split()[1:]]
+        self.assertEqual(len(paths), 16)
         self.assertEqual(len(set(paths)), 16)
         self.assertFalse(any(path.exists() for path in paths))
         self.assertEqual(before, git_out(ROOT, "worktree", "list", "--porcelain").count("/evals-base-"))
@@ -712,12 +769,8 @@ EOF
 
     def blocking_stubs(self):
         # A surviving child would hold the stream open past communicate's deadline.
-        for name in ("claude", "codex"):
-            self.stub(name, f"""
-sleep 30 &
-echo $$ >> '{self.directory}/{name}.pids'
-wait
-""")
+        self.stub("claude", "touch started; sleep 30 & wait")
+        self.stub("codex", f"sleep 30 & echo $$ >> '{self.directory}/codex.pids'; wait")
 
     def assert_stopped(self, name, count):
         pids = (self.directory / f"{name}.pids").read_text().splitlines()
@@ -739,21 +792,30 @@ wait
 
     def test_interrupt_reaps_both_harnesses_and_removes_the_base_worktree(self):
         self.blocking_stubs()
+        self.case.write_text(self.case.read_text() + "permissions: workspace-write\n")
         with subprocess.Popen([*self.command, "--runs", "1"], stdout=subprocess.PIPE,
                               stderr=subprocess.PIPE, text=True) as runner:
             try:
                 deadline = time.monotonic() + 10
                 while runner.poll() is None and time.monotonic() < deadline:
-                    if sum(len(p.read_text().splitlines()) for p in self.directory.glob("*.pids")) == 4:
+                    if (len(list(self.tmp.glob("evals-run-*/started"))) == 2 and
+                            (self.directory / "codex.pids").exists() and
+                            len((self.directory / "codex.pids").read_text().splitlines()) == 2):
                         break
                     time.sleep(0.02)
+                # PIDs inside the Claude namespace have no meaning on the host.
+                wrappers = subprocess.check_output(
+                    ["pgrep", "-P", str(runner.pid), "-x", "bwrap"], text=True).splitlines()
                 runner.send_signal(signal.SIGINT)
                 _, error = runner.communicate(timeout=15)
             finally:
                 if runner.poll() is None:
                     runner.kill()
         self.assertEqual(runner.returncode, 130, error)
-        self.assert_stopped("claude", 2)
+        self.assertEqual(len(wrappers), 2)
+        for pid in wrappers:
+            with self.assertRaises(ProcessLookupError):
+                os.kill(int(pid), 0)
         self.assert_stopped("codex", 2)
         self.assert_clean()
 
@@ -1555,6 +1617,19 @@ class AssertionTest(unittest.TestCase):
         self.assertIsNotNone(self.check({"final_text": {"match": [r"^A\)"]}}, result))
 
     # shell
+
+    def test_assertion_python_cannot_access_host_or_inherited_credentials(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            canary = Path(tmp) / "outside"
+            canary.touch()
+            (self.scratch / "probe.py").write_text(f"""
+from pathlib import Path
+import os
+print(Path("{canary}").exists(), "UNRELATED_TOKEN" in os.environ)
+""")
+            result = run_evals._run_shell("python3 probe.py", self.scratch,
+                                          {"UNRELATED_TOKEN": "placeholder"})
+            self.assertEqual(result, ("False False\n", None))
 
     def test_shell_matches_the_commands_stdout_in_scratch(self):
         (self.scratch / "marker.txt").write_text("fix(greet): add --shout\n")

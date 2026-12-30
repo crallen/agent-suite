@@ -162,6 +162,7 @@ class EventParser(Protocol):
 
 
 class Harness(Protocol):
+    version: str
     name: str
     capabilities: Capabilities
 

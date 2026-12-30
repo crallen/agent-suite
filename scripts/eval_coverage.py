@@ -23,10 +23,12 @@ class _InventoryLoader(yaml.SafeLoader):
 
 
 def _check_support(root: Path, adapter: Harness, case: Case) -> None:
-    # Build argv only. This exercises the adapter's actual permission and
-    # fixture checks without preparing a session, probing a CLI or reading auth.
-    adapter.command(case, Configuration(root, root, root),
-                    Options(auth={"CODEX_API_KEY": "offline"} if adapter.name == "codex" else {}))
+    # Check permissions offline, without resolving installed executables or credentials.
+    if isinstance(adapter, ClaudeHarness):
+        adapter.check_permissions(case)
+    else:
+        adapter.command(case, Configuration(root, root, root),
+                        Options(auth={"CODEX_API_KEY": "offline"}))
     caps = adapter.capabilities
     if isinstance(case, RoutingCase):
         if not case.targets:

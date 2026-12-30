@@ -6,6 +6,7 @@
 """Offline Claude adapter tests."""
 
 import json
+import os
 import sys
 import subprocess
 import tempfile
@@ -97,23 +98,32 @@ class ClaudeTest(unittest.TestCase):
                     pass
     def test_preflight_checks_auth_and_rejects_codex_effort(self):
         adapter = claude.ClaudeHarness()
-        with patch("shutil.which", return_value="/bin/claude"):
+        with patch("shutil.which", return_value="/bin/true"):
             with self.assertRaisesRegex(ValueError, "setup-token"):
                 adapter.preflight(h.Options(auth={"CODEX_API_KEY": "other"}))
             auth = {"ANTHROPIC_API_KEY": "fixture"}
             with self.assertRaisesRegex(ValueError, "effort"):
                 adapter.preflight(h.Options(auth=auth, effort="high"))
             adapter.preflight(h.Options(auth=auth))
+    def test_preflight_rejects_unavailable_isolation_before_launching_claude(self):
+        adapter = claude.ClaudeHarness()
+        with patch("shutil.which", return_value="/bin/true"), \
+                patch("subprocess.run", side_effect=PermissionError) as run:
+            with self.assertRaisesRegex(ValueError, "bwrap"):
+                adapter.preflight(h.Options(auth={"ANTHROPIC_API_KEY": "fixture"}))
+            run.assert_called_once()
+            self.assertEqual(run.call_args.args[0][0], "/usr/bin/bwrap")
+
     def test_routing_invocation_is_read_only_and_uses_only_selected_credentials(self):
         config = h.Configuration(ROOT, Path("/cfg"), Path("/home-tmp"))
         options = h.Options("fixture-model", auth={"ANTHROPIC_API_KEY": "selected",
                                                   "CODEX_API_KEY": "other"})
         parent = {"OPENAI_API_KEY": "other", "CODEX_HOME": "/outer",
                   "ANTHROPIC_AUTH_TOKEN": "other", "GIT_DIR": "/outer/.git"}
-        with patch.dict("os.environ", parent, clear=True):
+        with patch.dict("os.environ", parent, clear=True), patch("shutil.which", return_value="/bin/claude"):
             invocation = claude.ClaudeHarness().command(ROUTING, config, options)
             assertions = claude.assertion_env(config.config, config.home)
-        self.assertEqual(invocation.env, {"HOME": "/home-tmp", "CLAUDE_CONFIG_DIR": "/cfg",
+        self.assertEqual(invocation.env, {"PATH": os.defpath, "HOME": "/home-tmp", "CLAUDE_CONFIG_DIR": "/cfg",
                                           "ANTHROPIC_API_KEY": "selected"})
         self.assertEqual(assertions, {"HOME": "/home-tmp", "CLAUDE_CONFIG_DIR": "/cfg"})
         argv = invocation.argv
@@ -132,7 +142,8 @@ class ClaudeTest(unittest.TestCase):
             ("git-write", ("Read", "Bash(git *)")),
         ]:
             case = h.BehaviorCase("behavior/test", "test", tools, 30, False, (), None, profile)
-            argv = adapter.command(case, config, h.Options()).argv
+            with patch("shutil.which", return_value="/bin/claude"):
+                argv = adapter.command(case, config, h.Options()).argv
             self.assertEqual(argv[argv.index("--allowedTools") + 1:], tools)
             denied = argv[argv.index("--disallowedTools") + 1:argv.index("--allowedTools")]
             self.assertNotIn("Bash", denied)

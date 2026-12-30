@@ -148,6 +148,16 @@ Use `--harness claude`, `codex`, or `all` to override selection. Set
 across both. Each invocation uses an isolated configuration for its revision.
 The working tree supplies the cases for both sides.
 
+Claude runs and shell assertions on either harness require Linux with working
+user namespaces and Bubblewrap at `/usr/bin/bwrap`. Preflight checks isolation
+and stops if it fails. Use the standalone Claude executable on PATH. Its sandbox
+mounts system tools and the selected suite inputs read-only. Only the fixture
+persists writes, with `.git` protected unless the profile is `git-write`.
+Claude and its subprocesses share host networking for API access and may see
+the selected Claude credential. Use trusted cases, fixtures and revisions.
+Shell assertions run separately with a read-only fixture, a fresh home, no
+host network and no inherited credentials.
+
 Claude Code requires `CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`) or
 `ANTHROPIC_API_KEY`. Codex uses your ChatGPT subscription by default.
 Run `codex login` and select ChatGPT. The runner links only the file-backed
