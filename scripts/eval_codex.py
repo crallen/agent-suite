@@ -15,6 +15,7 @@ from eval_harness import (
     Action, BehaviorCase, Capabilities, Case, Configuration, Invocation, Options,
     RoutingCase, RunResult, ToolCall, UnsupportedAssertion,
 )
+from eval_mutations import FixtureMutations
 
 CAPABILITIES = Capabilities(
     actions=frozenset({"shell", "file_read", "file_edit", "skill_load", "final_response"}),
@@ -55,6 +56,9 @@ class CodexParser:
         self.final = ""
         self.stop = "eof"
         self.failure = ""
+        self.mutations = None
+        if fixture and isinstance(case, BehaviorCase) and case.permissions == "workspace-write":
+            self.mutations = FixtureMutations(fixture)
 
     def _path(self, path: Path) -> str:
         if path.is_relative_to(self.skills):
@@ -104,6 +108,7 @@ class CodexParser:
         def add(kind, subject):
             self.actions.append(Action(kind, subject, self.sequence, native, arguments))
 
+        patch = set()
         if native == "agent_message" and item.get("phase") == "final_answer":
             self.visible.add("final_response")
             self.final = item["text"]
@@ -111,7 +116,9 @@ class CodexParser:
         elif native == "file_change" and item.get("status") == "completed":
             self.calls.append(ToolCall(native, arguments, None))
             for change in item["changes"]:
-                add("file_edit", self._path(Path(change["path"])))
+                path = self._path(Path(change["path"]))
+                patch.add(path)
+                add("file_edit", path)
         elif native == "command_execution":
             self.calls.append(ToolCall(native, arguments, None))
             add("shell", item["command"])
@@ -120,6 +127,8 @@ class CodexParser:
                 # Confirmed actions remain useful. Absence is provable only
                 # before the first command that could hide a read or write.
                 for kind in ("skill_load", "file_read", "file_edit"):
+                    if kind == "file_edit" and self.mutations:
+                        continue
                     self.gaps.setdefault(kind, self.sequence)
                     self.visible.discard(kind)
             elif item.get("status") == "completed" and item.get("exit_code") == 0:
@@ -129,6 +138,8 @@ class CodexParser:
                         add("skill_load", name)
                         if self.tools < 3:
                             self.routes.append(name)
+        if native in {"command_execution", "file_change"}:
+            self._collect_edits(patch)
         # Direct shell tools have no enclosing exec item on some models.
         if native == "tool_call" or (native in {"command_execution", "file_change"}
                                      and "tool_call" not in self.pending.values()):
@@ -138,7 +149,28 @@ class CodexParser:
                 return True
         return False
 
+    def _collect_edits(self, patch: set[str]):
+        if not self.mutations:
+            return
+        paths = self.mutations.drain()
+        # CLI output can lag behind the filesystem. A patch missing from
+        # this batch may have been partially attributed to an earlier item.
+        if paths is None or not patch.issubset(paths):
+            self.visible.discard("file_edit")
+            self.gaps["file_edit"] = 0
+            self.mutations.close()
+            self.mutations = None
+            return
+        # A drain gives an upper bound on when writes occurred. Never infer
+        # ordering among paths from the kernel's delivery order.
+        for path in sorted(paths - patch):
+            self.actions.append(Action("file_edit", path, self.sequence, "inotify"))
+
     def finish(self, exit_status: int | None, timed_out: bool) -> RunResult:
+        self.sequence += 1
+        self._collect_edits(set())
+        if self.mutations:
+            self.mutations.close()
         error = "none"
         if timed_out:
             error = "timeout"
@@ -231,7 +263,7 @@ shell_snapshot = false
 
 [shell_environment_policy]
 inherit = "none"
-set = {{ PATH = {json.dumps(os.defpath)}, HOME = {json.dumps(str(home))} }}
+set = {{ PATH = {json.dumps(os.defpath)}, HOME = {json.dumps(str(home))}, PYTHONDONTWRITEBYTECODE = "1" }}
 
 [sandbox_workspace_write]
 exclude_slash_tmp = true
