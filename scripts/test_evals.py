@@ -2110,41 +2110,84 @@ class RunOutputsTest(unittest.TestCase):
 
 
 class CheckEvalReportTest(unittest.TestCase):
-    MARKER = "<!-- evals: base=0123456 head=89abcde model=claude-sonnet-5-5 runs=3 -->"
+    def test_full_combined_runner_report_passes(self):
+        body = run_evals.render_report(CombinedTest().sample())
+        self.assertTrue(check_eval_report.has_report(body, {"claude", "codex"}))
 
-    def test_marker_passes(self):
-        self.assertTrue(check_eval_report.has_report(f"Summary.\n\n{self.MARKER}\n"))
-
-    def test_dirty_head_marker_passes(self):
-        self.assertTrue(check_eval_report.has_report(self.MARKER.replace("89abcde", "89abcde-dirty")))
+    def test_one_report_must_cover_every_required_harness_in_full(self):
+        single = ReportTest().render([])
+        partial = run_evals.render_report(CombinedTest().sample(False))
+        self.assertTrue(check_eval_report.has_report(single, {"claude"}))
+        self.assertFalse(check_eval_report.has_report(single, {"claude", "codex"}))
+        self.assertFalse(check_eval_report.has_report(single + partial, {"codex"}))
 
     def test_opt_out_with_a_reason_passes(self):
         for dash in ("—", "–", "-", "--"):
             with self.subTest(dash=dash):
-                self.assertTrue(check_eval_report.has_report(f"Fix.\n\nevals: n/a {dash} typo only\n"))
+                self.assertTrue(check_eval_report.has_report(f"Fix.\n\nevals: n/a {dash} typo only\n", {"claude"}))
 
     def test_opt_out_without_a_reason_fails(self):
-        self.assertFalse(check_eval_report.has_report("evals: n/a —\n"))
-        self.assertFalse(check_eval_report.has_report("evals: n/a\n"))
+        self.assertFalse(check_eval_report.has_report("evals: n/a --\r\n", {"claude"}))
+        self.assertFalse(check_eval_report.has_report("evals: n/a —\n", {"claude"}))
+        self.assertFalse(check_eval_report.has_report("evals: n/a\n", {"claude"}))
         # The reason must sit on the opt-out's own line.
-        self.assertFalse(check_eval_report.has_report("evals: n/a —\n\n## Summary"))
-        self.assertFalse(check_eval_report.has_report("evals: n/a\n- tightened wording"))
+        self.assertFalse(check_eval_report.has_report("evals: n/a —\n\n## Summary", {"claude"}))
+        self.assertFalse(check_eval_report.has_report("evals: n/a\n- tightened wording", {"claude"}))
 
     def test_absent_report_fails(self):
-        self.assertFalse(check_eval_report.has_report(""))
-        self.assertFalse(check_eval_report.has_report("Tightened the why description."))
+        self.assertFalse(check_eval_report.has_report("", {"claude"}))
+        self.assertFalse(check_eval_report.has_report("Tightened the why description.", {"claude"}))
 
     def test_malformed_marker_fails(self):
-        self.assertFalse(check_eval_report.has_report("<!-- evals: base=main head=HEAD -->"))
+        self.assertFalse(check_eval_report.has_report("<!-- evals: base=main head=HEAD -->", {"claude"}))
 
-    def test_main_reads_the_body_from_the_environment(self):
-        script = SCRIPTS / "check-eval-report.py"
-        def run(body):
-            env = {**os.environ, "PR_BODY": body}
-            return subprocess.run([sys.executable, str(script)], env=env,
-                                  capture_output=True, text=True).returncode
-        self.assertEqual(run(self.MARKER), 0)
-        self.assertEqual(run("no report"), 1)
+    def test_incomplete_or_invalid_marker_fails(self):
+        marker = CombinedTest().sample().marker()
+        invalid = [None, [], *({k: v for k, v in marker.items() if k != key} for key in marker)]
+        for key, value in (("version", 1), ("base", "main"), ("head", "HEAD"), ("dirty", 0),
+                           ("runs", True), ("runs", 0), ("full", 1), ("harnesses", ["claude"]),
+                           ("harnesses", {"claude": "  "}), ("harnesses", {"claude": 1})):
+            invalid.append({**marker, key: value})
+        for data in invalid:
+            with self.subTest(data=data):
+                body = f"<!-- evals: {json.dumps(data)} -->"
+                self.assertFalse(check_eval_report.has_report(body, {"claude"}))
+
+    def test_check_uses_only_pr_changes_even_when_base_and_checkout_differ(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            run_evals.prepare_fixture(None, root, stage=False)
+
+            def commit(*paths):
+                for path in paths:
+                    (root / path).parent.mkdir(parents=True, exist_ok=True)
+                    (root / path).touch()
+                git_out(root, "add", ".")
+                git_out(root, "-c", "commit.gpgsign=false", "commit", "-qm", "fixture")
+                return git_out(root, "rev-parse", "HEAD").strip()
+
+            def check(head, body=""):
+                env = {**os.environ, "PR_BASE": base, "PR_HEAD": head, "PR_BODY": body}
+                result = subprocess.run([sys.executable, str(SCRIPTS / "check-eval-report.py")],
+                                        cwd=root, env=env, capture_output=True, text=True)
+                return result.returncode
+
+            common = commit("README.md")
+            exempt = commit("skills/synced/a", "platforms/claude/settings.json.example",
+                            "platforms/antigravity/a")
+            claude = commit("scripts/eval_claude.py")
+            shared = commit("evals/fixtures/a/before/file")
+            git_out(root, "checkout", "-q", common)
+            base = commit("scripts/eval_codex.py")
+
+            self.assertEqual(check(exempt), 0)
+            self.assertEqual(check(claude), 1)
+            self.assertEqual(check(claude, ReportTest().render([])), 0)
+            self.assertEqual(check(shared, ReportTest().render([])), 1)
+            self.assertEqual(check(shared, run_evals.render_report(CombinedTest().sample())), 0)
+            self.assertEqual(check(shared, "evals: n/a — typo only"), 0)
+            self.assertNotEqual(check("--help"), 0)
+
 
 if __name__ == "__main__":
     unittest.main()
