@@ -28,7 +28,6 @@ import threading
 import time
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import patch
 
 SCRIPTS = Path(__file__).resolve().parent
@@ -423,9 +422,6 @@ class RunnerPlanTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.directory = Path(tmp.name)
-        self.coverage = {"claude": {}, "codex": {}}
-        self.enterContext(patch.dict(sys.modules, eval_coverage=SimpleNamespace(
-            validate_coverage=lambda root, cases: self.coverage)))
         self.enterContext(patch.dict(os.environ, {
             "PATH": f"{tmp.name}:{os.defpath}", "ANTHROPIC_API_KEY": "claude-placeholder",
             "CODEX_API_KEY": "codex-placeholder"}, clear=True))
@@ -447,14 +443,20 @@ class RunnerPlanTest(unittest.TestCase):
         return code, out.getvalue() + err.getvalue()
 
     def test_dry_run_counts_only_runnable_pairs(self):
-        self.coverage["codex"]["routing/why"] = "unobservable"
-        code, output = self.invoke("--harness", "all", "--only", "routing/why", "--dry-run",
+        code, output = self.invoke("--harness", "all", "--only", "routing/none-1", "--dry-run",
                                    "--runs", "2", "--claude-model", "sonnet")
         self.assertEqual(code, 0, output)
-        for part in ("claude", "sonnet", "codex", "UNSUPPORTED", "unobservable",
+        for part in ("claude", "sonnet", "codex", "UNSUPPORTED", "invisible skill reads",
                      "4 initial", "20 potential confirmation"):
             self.assertIn(part, output)
         self.assertNotIn("placeholder", output)
+
+    def test_excluded_case_needs_no_authentication_or_calls(self):
+        del os.environ["CODEX_API_KEY"]
+        code, output = self.invoke("--harness", "codex", "--only", "routing/fork", "--dry-run")
+        self.assertEqual(code, 0, output)
+        self.assertIn("routing/fork N/A", output)
+        self.assertIn("0 initial", output)
 
     def test_auto_no_changes_skips_auth_but_only_selects_applicable_harnesses(self):
         with patch.object(run_evals, "affected_harnesses", return_value={}):
@@ -494,7 +496,7 @@ class RunnerPlanTest(unittest.TestCase):
             self.assertEqual(set(cases), {"claude", "codex"})
             raise ValueError("inventory mismatch")
 
-        with patch.dict(sys.modules, eval_coverage=SimpleNamespace(validate_coverage=invalid)):
+        with patch("eval_coverage.validate_coverage", side_effect=invalid):
             code, output = self.invoke("--harness", "claude")
         self.assertEqual(code, 2)
         self.assertIn("inventory mismatch", output)
@@ -589,8 +591,8 @@ class PreflightTest(unittest.TestCase):
         self.auth = {"ANTHROPIC_API_KEY": "placeholder"}
         (self.head / "evals").mkdir()
         (self.head / "evals/routing.yaml").write_text("- prompt: hi\n  expect: none\n")
-        self.enterContext(patch.dict(sys.modules, eval_coverage=SimpleNamespace(
-            validate_coverage=lambda root, cases: {"claude": {}, "codex": {}})))
+        (self.head / "evals/coverage.yaml").write_text(
+            "routing/none: {claude: portable, codex: {unsupported: incomplete visibility}}\n")
 
     def check_setup(self, auth, base="HEAD"):
         args = run_evals.parse_args(["--base", base, "--harness", "claude",
