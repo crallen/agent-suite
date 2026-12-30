@@ -1145,8 +1145,9 @@ def render_report(report: Report) -> str:
         errors = [o for o in outcomes if not o.verdict.counted and not o.verdict.unsupported]
         if errors:
             noun = "error" if len(errors) == 1 else "errors"
+            category = " (rate limit)" if "rate limit" in errors[0].verdict.detail.lower() else ""
             lines.append(f"- {len(errors)} infrastructure {noun}. First example "
-                         f"`{errors[0].case_id}` {errors[0].side} {errors[0].verdict.detail[:200]}")
+                         f"`{errors[0].case_id}` {errors[0].side}{category}")
         if meta["plugins"]:
             lines.append(f"> Isolation warning: init listed plugins ({', '.join(meta['plugins'])})")
         for warning in meta["warnings"][:5]:
