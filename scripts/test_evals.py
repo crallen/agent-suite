@@ -455,6 +455,26 @@ class RunnerPlanTest(StubCLIs):
                 "--base", "HEAD", "--env-file", str(self.directory / "missing"), *args]))
         return code, out.getvalue() + err.getvalue()
 
+    def test_subscription_ignores_exported_key_and_isolates_login(self):
+        os.environ["CODEX_HOME"] = str(self.directory / "personal")
+        self.stub("codex", f"""
+test -z "${{CODEX_API_KEY-}}"
+test "$(readlink "$CODEX_HOME/auth.json")" = "{self.directory}/personal/auth.json"
+test ! -e "$CODEX_HOME/personal"
+if [ "$1" = login ]; then echo 'Logged in using ChatGPT' >&2; exit 0; fi
+test -f "$CODEX_HOME/skills/why/SKILL.md"
+echo '{{"type":"turn.completed"}}'
+""")
+        code, output = self.invoke("--harness", "codex", "--only", "routing/why", "--runs", "1")
+        self.assertEqual(code, 0, output)
+        self.assertEqual(output.count("fail (route: none)"), 2, output)
+
+    def test_subscription_rejects_cached_api_login(self):
+        self.stub("codex", "echo 'Logged in using an API key' >&2")
+        code, output = self.invoke("--harness", "codex", "--dry-run")
+        self.assertEqual(code, 2)
+        self.assertIn("codex login", output)
+
     def test_dry_run_counts_only_runnable_pairs(self):
         code, output = self.invoke("--harness", "all", "--only", "routing/none-1", "--dry-run",
                                    "--runs", "2", "--claude-model", "sonnet")
@@ -476,7 +496,7 @@ class RunnerPlanTest(StubCLIs):
             code, output = self.invoke("--dry-run")
             self.assertEqual(code, 0)
             self.assertIn("No affected", output)
-            code, output = self.invoke("--dry-run", "--only", "routing/why")
+            code, output = self.invoke("--dry-run", "--only", "routing/why", "--codex-auth", "api-key")
             self.assertEqual(code, 0, output)
             self.assertIn("12 initial", output)
             self.assertIn("40 potential confirmation", output)
@@ -489,14 +509,14 @@ class RunnerPlanTest(StubCLIs):
 
     def test_codex_only_uses_env_file_fallback_and_no_claude_auth(self):
         del os.environ["CODEX_API_KEY"]
-        code, output = self.invoke("--dry-run", "--harness", "codex", "--only", "routing/why")
+        code, output = self.invoke("--dry-run", "--harness", "codex", "--only", "routing/why", "--codex-auth", "api-key")
         self.assertEqual(code, 2)
         self.assertIn("CODEX_API_KEY", output)
         path = self.directory / "placeholders"
         path.write_text("CODEX_API_KEY=file-placeholder\nANTHROPIC_API_KEY=unused\n")
         args = run_evals.parse_args(["--base", "HEAD", "--harness", "codex", "--env-file",
                                      str(path), "--only", "routing/why", "--model", "gpt",
-                                     "--codex-effort", "low"])
+                                     "--codex-effort", "low", "--codex-auth", "api-key"])
         setup = run_evals.preflight(ROOT, args, os.environ)
         self.assertEqual(setup.plans["codex"].options,
                          h.Options("gpt", "low", {"CODEX_API_KEY": "file-placeholder"}))
@@ -516,7 +536,7 @@ class RunnerPlanTest(StubCLIs):
 
     def test_invalid_revision_configuration_is_a_setup_error(self):
         with patch.object(run_evals.CodexHarness, "prepare", side_effect=ValueError("bad link")):
-            code, output = self.invoke("--harness", "codex", "--only", "routing/why", "--runs", "1")
+            code, output = self.invoke("--harness", "codex", "--only", "routing/why", "--runs", "1", "--codex-auth", "api-key")
         self.assertEqual(code, 2, output)
         self.assertIn("bad link", output)
 
@@ -567,7 +587,7 @@ EOF
             self.stub(name, body)
         before = git_out(ROOT, "worktree", "list", "--porcelain").count("/evals-base-")
         code, output = self.invoke("--harness", "all", "--only", "routing/why",
-                                   "--jobs", "1", "--runs", "2")
+                                   "--jobs", "1", "--runs", "2", "--codex-auth", "api-key")
         self.assertEqual(code, 0, output)
         self.assertEqual(output.count("pass (route: why)"), 8, output)
         paths = [Path(path) for line in log.read_text().splitlines() for path in line.split()[1:]]
@@ -622,7 +642,7 @@ assert:
         self.skill.write_text("head")
         self.findings = self.directory / "findings.json"
         self.command = [sys.executable, "-B", str(scripts / "run-evals.py"), "--base", "HEAD",
-                        "--env-file", str(self.directory / "missing"), "--findings", str(self.findings)]
+                        "--env-file", str(self.directory / "missing"), "--findings", str(self.findings), "--codex-auth", "api-key"]
 
     def assert_clean(self):
         self.assertEqual(list(self.tmp.iterdir()), [])

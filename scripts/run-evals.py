@@ -35,7 +35,7 @@ the combined rates and ends with the marker that scripts/check-eval-report.py
 looks for. Exit status: 2 on a setup problem or unexpected coverage loss, 1
 when any case is a REGRESSION after confirmation, 0 otherwise.
 
-Claude uses CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY. Codex uses CODEX_API_KEY.
+Claude uses CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY. Codex uses ChatGPT sign-in by default or CODEX_API_KEY with --codex-auth api-key.
 Environment values take precedence over --env-file (default: <suite root>/.env).
 """
 
@@ -173,8 +173,10 @@ def preflight(head: Path, args: argparse.Namespace, environ: Mapping[str, str]) 
                 auth = resolve_auth(environ, env_file) or {}
             options = Options(args.model or args.claude_model, auth=auth)
         else:
-            harness = CodexHarness()
-            if runnable:
+            subscription = args.codex_auth == "subscription"
+            home = Path(environ.get("CODEX_HOME") or Path.home() / ".codex").absolute()
+            harness = CodexHarness(home if subscription else None)
+            if runnable and not subscription:
                 key = environ.get("CODEX_API_KEY") or load_env(env_file).get("CODEX_API_KEY")
                 if key:
                     auth = {"CODEX_API_KEY": key}
@@ -1343,6 +1345,8 @@ def run_one(case: Case, side: Side, plan: Plan, n: int) -> Outcome:
                       if isinstance(harness, CodexHarness) else harness.parser(case))
             result = run_process(invocation, scratch, case.timeout if behavior else ROUTING_TIMEOUT,
                                  parser, secrets)
+            if isinstance(harness, CodexHarness) and harness.login_home is not None:
+                (config.config / "auth.json").unlink(missing_ok=True)
             env = {k: v for k, v in invocation.env.items() if k not in plan.options.auth}
             verdict = judge(case, result, scratch, env)
             verdict = replace(verdict, detail=redact(verdict.detail, secrets))
@@ -1521,6 +1525,8 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
                         help="dotenv file holding the auth variable (default: <suite root>/.env)")
     parser.add_argument("--harness", choices=("auto", "all", *HARNESSES), default="auto")
     parser.add_argument("--claude-model")
+    parser.add_argument("--codex-auth", choices=("subscription", "api-key"), default="subscription",
+                        help="use ChatGPT sign-in (default) or explicitly bill CODEX_API_KEY")
     parser.add_argument("--codex-model")
     parser.add_argument("--codex-effort", choices=("none", "minimal", "low", "medium", "high", "xhigh"))
     parser.add_argument("--dry-run", action="store_true", help="show the plan without model calls")

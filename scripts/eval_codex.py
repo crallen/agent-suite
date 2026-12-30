@@ -161,8 +161,11 @@ class CodexHarness:
     _flags = ("--json", "--ephemeral", "--strict-config", "--ignore-rules",
               "--no-subagents", "--no-read-memories", "--skip-git-repo-check")
 
+    def __init__(self, login_home: Path | None = None):
+        self.login_home = login_home
+
     def preflight(self, options: Options) -> None:
-        if not options.auth.get("CODEX_API_KEY", "").strip():
+        if self.login_home is None and not options.auth.get("CODEX_API_KEY", "").strip():
             raise ValueError("Codex requires CODEX_API_KEY")
         if options.effort not in (None, "none", "minimal", "low", "medium", "high", "xhigh"):
             raise ValueError(f"Unsupported Codex effort: {options.effort}")
@@ -174,6 +177,14 @@ class CodexHarness:
                                                text=True, timeout=10, stderr=subprocess.PIPE)
 
             try:
+                if self.login_home is not None:
+                    (Path(home) / "auth.json").symlink_to(self.login_home / "auth.json")
+                    status = subprocess.run(["codex", "login", "status"], cwd=home, env=env,
+                                            text=True, timeout=10, stdout=subprocess.PIPE,
+                                            stderr=subprocess.STDOUT)
+                    if status.returncode or "Logged in using ChatGPT" not in status.stdout.splitlines():
+                        raise ValueError("Run codex login with ChatGPT using file storage, "
+                                         "or select --codex-auth api-key")
                 self.version = probe("--version").strip()
                 help_text = probe("exec", "--help")
             except (OSError, subprocess.SubprocessError) as exc:
@@ -204,7 +215,8 @@ class CodexHarness:
                     if child.is_symlink() or child.name == ".env":
                         raise ValueError(f"Unsafe Codex skill content: {child}")
                 shutil.copytree(source, config / "skills" / link.name)
-            (config / "config.toml").write_text(f"""
+            login_policy = 'forced_login_method = "chatgpt"' if self.login_home is not None else ""
+            (config / "config.toml").write_text(f"""{login_policy}
 approval_policy = "never"
 allow_login_shell = false
 
@@ -220,6 +232,9 @@ exclude_slash_tmp = true
 exclude_tmpdir_env_var = true
 network_access = false
 """)
+            if self.login_home is not None:
+                # Only the CLI opens its credential store. Keep personal settings out.
+                (config / "auth.json").symlink_to(self.login_home / "auth.json")
             yield Configuration(root, config, home)
 
     def command(self, case: Case, config: Configuration, options: Options) -> Invocation:
@@ -239,7 +254,9 @@ network_access = false
             argv.extend(["--effort", options.effort])
         argv.extend(["--", case.prompt])
         env = {"TMPDIR": str(config.home / "tmp"), "HOME": str(config.home), "CODEX_HOME": str(config.config),
-               "PATH": os.environ["PATH"], "CODEX_API_KEY": options.auth["CODEX_API_KEY"]}
+               "PATH": os.environ["PATH"]}
+        if self.login_home is None:
+            env["CODEX_API_KEY"] = options.auth["CODEX_API_KEY"]
         return Invocation(tuple(argv), env)
 
     def parser(self, case: Case, *, config: Configuration | None = None,

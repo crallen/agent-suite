@@ -149,7 +149,13 @@ across both. Each invocation uses an isolated configuration for its revision.
 The working tree supplies the cases for both sides.
 
 Claude Code requires `CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`) or
-`ANTHROPIC_API_KEY`. Codex requires `CODEX_API_KEY`. Export the variables or
+`ANTHROPIC_API_KEY`. Codex uses your ChatGPT subscription by default.
+Run `codex login` and select ChatGPT. The runner links only the file-backed
+login from `CODEX_HOME` (default `~/.codex`) into each temporary Codex home.
+A keyring-only login cannot be used. Run trusted cases only.
+API billing requires both `--codex-auth api-key` and `CODEX_API_KEY`.
+A missing subscription login never triggers an API fallback.
+For key or token authentication, export the variables or
 fill in a local copy of `.env.example` named `.env`. The runner reads the file
 itself. Environment values win. From a worktree, pass `--env-file` with the
 main checkout's path. Keep credentials out of reports and recordings.

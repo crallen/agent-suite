@@ -40,7 +40,9 @@ scripts/validate-config.py -q     # only failures and the summary, for a git hoo
 
 Use [the eval runner](scripts/run-evals.py) to compare the base revision with your
 working tree. Install the affected CLIs and set `CLAUDE_CODE_OAUTH_TOKEN` or
-`ANTHROPIC_API_KEY` for Claude Code and `CODEX_API_KEY` for Codex.
+`ANTHROPIC_API_KEY` for Claude Code. Codex uses your ChatGPT subscription
+through a file-backed `codex login` by default. To use API billing explicitly,
+set `CODEX_API_KEY` and pass `--codex-auth api-key`.
 The runner can also load these from the file named by `--env-file`.
 
 ```sh

@@ -535,6 +535,7 @@ Add the following arguments.
 |---|---|---|
 | `--harness` | `auto` | `auto`, `claude`, `codex`, or `all` |
 | `--claude-model` | Harness default | Claude model |
+| `--codex-auth` | `subscription` | ChatGPT sign-in or explicit `api-key` billing |
 | `--codex-model` | Harness default | GPT model |
 | `--codex-effort` | Harness default | Supported reasoning effort |
 | `--dry-run` | Off | Show execution plan without model calls |
@@ -565,7 +566,7 @@ Preserve the existing credential-resolution pattern.
 | Harness | Supported credentials |
 |---|---|
 | Claude Code | `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY` |
-| Codex | `CODEX_API_KEY` |
+| Codex | Existing ChatGPT CLI sign-in by default, or `CODEX_API_KEY` with `--codex-auth api-key` |
 
 Resolve authentication only for selected harnesses.
 
@@ -573,7 +574,7 @@ Environment variables take precedence over values in the configured environment 
 
 Update the repository's `.env.example` with the Codex placeholder.
 
-Codex initially supports API-key authentication only. Do not copy personal login state into temporary configurations.
+Use the existing file-backed ChatGPT login by default. Link only the CLI credential store into each isolated Codex home. Let Codex handle authentication and remove the link before fixture assertions. Keep personal settings, skills and history out of the run. If the login is missing or uses an API key, fail preflight. Never fall back to API billing. Explicit API-key mode omits the login link.
 
 ## Execution cost and concurrency
 
@@ -664,7 +665,6 @@ Existing behavioral failures are acceptable baseline findings. Unexplained infra
 - Antigravity eval support.
 - Additional model providers.
 - Direct model API execution.
-- ChatGPT subscription authentication.
 - Monetary cost estimation.
 - Model calls in CI.
 - Automated skill rewriting.
