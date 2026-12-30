@@ -1637,12 +1637,153 @@ class StatusTest(unittest.TestCase):
 check_eval_report = load_script("check-eval-report.py")
 
 
+class CombinedTest(unittest.TestCase):
+    def test_runtime_evidence_loss_overrides_rates_and_regressions(self):
+        case = FindingsTest.PASSING
+        outcomes = [FindingsTest().outcome(case, side, n, side == "base")
+                    for side in ("base", "head") for n in (1, 2)]
+        outcomes.append(run_evals.Outcome(case.id, "head",
+                        h.UnsupportedAssertion("cannot observe").verdict(), (), "", 3))
+        [row] = run_evals.rows_of([case], outcomes)
+        self.assertEqual(row.status, "UNSUPPORTED")
+        self.assertEqual(row.head.errors, 0)
+        self.assertEqual(run_evals.exit_code(["REGRESSION", row.status]), 2)
+
+    def test_compare_heads_only_after_coverage_and_uncertainty(self):
+        rate = run_evals.Rate
+        good, bad, few = rate(3, 3, 0), rate(0, 3, 0), rate(1, 1, 0)
+        rows = [run_evals.Row(str(i), rate, rate)
+                for i, rate in enumerate([good, bad, good, bad, few, few])]
+        other = [run_evals.Row(str(i), rate, rate)
+                 for i, rate in enumerate([good, bad, bad, good, good])]
+        other.append(run_evals.Row("6", bad, good, initial="FIXED"))
+        rows.append(run_evals.Row("6", good, good))
+        results = {"codex": (other, []), "claude": (rows, [])}
+        self.assertEqual(run_evals.comparisons(results, {}), {
+            "0": "ALIGNED", "1": "SHARED GAP", "2": "CODEX GAP", "3": "CLAUDE GAP",
+            "4": "UNCERTAIN", "5": "NOT COMPARABLE", "6": "UNCERTAIN"})
+        self.assertEqual(run_evals.comparisons({"codex": (other, [])}, {}), {})
+
+    def sample(self, full=True):
+        case = FindingsTest.PASSING
+        plans = {"claude": claude_plan([case]),
+                 "codex": run_evals.Plan(run_evals.CodexHarness(),
+                     h.Options("gpt-example", "high", {"CODEX_API_KEY": "codex-placeholder"}),
+                     [case], [], {"routing/none": "partial visibility"},
+                     {"behavior/agent": "Claude only"}, "1.2.3")}
+        results = {}
+        for name, plan in plans.items():
+            result = h.RunResult((), (), "reply", "done", 0, "none", (), "",
+                actions=(h.Action("shell", "echo codex-placeholder", 1, "command"),),
+                isolation_warnings=("warning codex-placeholder",))
+            outcomes = [run_evals.Outcome(case.id, side, h.Verdict(name == "claude", True, "route"),
+                        (), "", n, result=result)
+                        for side in ("base", "head") for n in (1, 2)]
+            results[name] = run_evals.rows_of(plan.cases, outcomes), outcomes
+        return run_evals.Report(run_evals.Setup("0" * 40, plans, []), results, "main",
+                                "1" * 40, True, 2, full)
+
+    def test_combined_report_has_one_marker_and_explains_missing_coverage(self):
+        report = run_evals.render_report(self.sample(False))
+        self.assertEqual(report.count("<!-- evals:"), 1)
+        marker = json.loads(report.split("<!-- evals: ")[1].removesuffix(" -->\n"))
+        self.assertEqual(marker, {"version": 2, "base": "0" * 40, "head": "1" * 40,
+            "dirty": True, "runs": 2, "full": False,
+            "harnesses": {"claude": "default", "codex": "gpt-example"}})
+        for text in ("1.2.3", "high", "1 UNSUPPORTED", "1 N/A", "partial visibility",
+                     "Claude only", "warning <REDACTED>", "NOT COMPARABLE"):
+            self.assertIn(text, report)
+        self.assertLess(report.index("CODEX GAP"), report.index("<details>"))
+        self.assertNotIn("codex-placeholder", report)
+
+    def test_findings_include_normalized_evidence_and_omit_secrets(self):
+        data = self.sample()
+        found = run_evals.findings_of(data)
+        self.assertEqual(found["version"], 2)
+        self.assertEqual(found["cases"], [])
+        self.assertEqual(found["comparisons"]["routing/why"], "CODEX GAP")
+        codex = found["harnesses"]["codex"]
+        self.assertEqual(codex["excluded"], {"behavior/agent": "Claude only"})
+        self.assertEqual(codex["unsupported"], {"routing/none": "partial visibility"})
+        [case] = codex["cases"]
+        self.assertEqual(case["permissions"], "read-only")
+        self.assertEqual(case["runs"][0]["actions"][0]["subject"], "echo <REDACTED>")
+        self.assertNotIn("codex-placeholder", json.dumps(found))
+        del data.results["claude"]
+        del data.setup.plans["claude"]
+        single = run_evals.findings_of(data)
+        self.assertEqual(list(single["harnesses"]), ["codex"])
+        self.assertNotIn("cases", single)
+        self.assertNotIn("comparisons", single)
+
+    def test_missing_route_with_opaque_reads_is_not_a_failure(self):
+        case = FindingsTest.PASSING
+        result = h.RunResult((), (), "", "result", 0, "none", (), "",
+                             capabilities=h.Capabilities(actions=frozenset({"shell"})))
+        self.assertTrue(run_evals.judge(case, result, ROOT, {}).unsupported)
+
+    def test_full_inventory_with_confirmation_fits_a_pr_body(self):
+        from eval_coverage import validate_coverage
+
+        cases = {name: run_evals.load_cases(ROOT, name) for name in run_evals.HARNESSES}
+        limits = validate_coverage(ROOT, cases)
+        plans, results = {}, {}
+        for name, adapter in (("claude", run_evals.ClaudeHarness()), ("codex", run_evals.CodexHarness())):
+            applicable = {c.id for c in cases[name]}
+            runnable = [c for c in cases[name] if c.id not in limits[name]]
+            plans[name] = run_evals.Plan(adapter, h.Options(), runnable, [],
+                {k: v for k, v in limits[name].items() if k in applicable},
+                {k: v for k, v in limits[name].items() if k not in applicable})
+            results[name] = ([run_evals.Row(c.id, run_evals.Rate(8, 13, 0),
+                              run_evals.Rate(12, 13, 0), "FIXED") for c in runnable], [])
+        data = run_evals.Report(run_evals.Setup("0" * 40, plans, []), results, "main",
+                                "1" * 40, False, 3, True)
+        report = run_evals.render_report(data)
+        self.assertLess(len(report.encode()), 60000)
+        self.assertEqual(report.count("<details>"), 4)
+        self.assertIn('"full":true', report)
+
+    def test_runtime_loss_marks_selection_partial_and_distinct_from_errors(self):
+        data = self.sample()
+        rows, outcomes = data.results["codex"]
+        outcomes.extend([
+            run_evals.Outcome("routing/why", "head", h.UnsupportedAssertion("opaque").verdict(),
+                              (), "", 3),
+            run_evals.Outcome("routing/why", "base", h.Verdict(False, False, "rate limit"),
+                              (), "", 3),
+        ])
+        rows[:] = run_evals.rows_of(data.setup.plans["codex"].cases, outcomes)
+        report = run_evals.render_report(data)
+        self.assertIn("1 infrastructure error", report)
+        self.assertIn("rate limit", report)
+        self.assertIn('"full":false', report)
+        self.assertIn("opaque", report)
+        self.assertNotIn("CODEX GAP", report)
+        self.assertNotIn("0/2 | UNSUPPORTED", report)
+        found = run_evals.findings_of(data)
+        self.assertEqual(found["comparisons"]["routing/why"], "NOT COMPARABLE")
+        self.assertFalse(found["full"])
+
+    def test_confirmed_fix_retains_combined_rates_and_p_value_outside_triage(self):
+        data = self.sample()
+        rows, _ = data.results["claude"]
+        rows[0] = run_evals.Row("routing/why", run_evals.Rate(2, 13, 0),
+                                run_evals.Rate(13, 13, 0), "FIXED")
+        found = run_evals.findings_of(data)
+        self.assertEqual(found["cases"], [])
+        [case] = found["harnesses"]["claude"]["cases"]
+        self.assertEqual((case["base"], case["head"], case["status"]), ("2/13", "13/13", "FIXED"))
+        self.assertAlmostEqual(case["confirmation"]["p_value"], 0.000020, places=6)
+        self.assertEqual(found["comparisons"]["routing/why"], "CODEX GAP")
+
+
 class ReportTest(unittest.TestCase):
     def render(self, rows, plugins=()):
-        return run_evals.render_report(
-            rows, base_sha="0123456789abcdef0123456789abcdef01234567", base_ref="main",
-            head_sha="fedcba9876543210fedcba9876543210fedcba98", dirty=True,
-            model="claude-sonnet-5-5", runs=3, plugins=plugins)
+        setup = run_evals.Setup(FindingsTest.BASE_SHA, {"claude": claude_plan([])}, [])
+        outcomes = [run_evals.Outcome("routing/why", "head", h.Verdict(True, True, "ok"),
+                                     plugins, "claude-sonnet-5-5")]
+        return run_evals.render_report(run_evals.Report(
+            setup, {"claude": (rows, outcomes)}, "main", FindingsTest.HEAD_SHA, True, 3, True))
 
     def rows(self):
         r = run_evals.Rate
@@ -1652,12 +1793,12 @@ class ReportTest(unittest.TestCase):
             run_evals.Row("behavior/spec-asks-first", r(1, 1, 2), r(3, 3, 0)),
         ]
 
-    def test_marker_is_accepted_by_the_report_check(self):
+    def test_single_harness_marker_names_only_that_harness(self):
         report = self.render(self.rows())
-        self.assertTrue(check_eval_report.has_report(report))
-        self.assertTrue(report.rstrip().endswith(
-            "<!-- evals: base=0123456789ab head=fedcba987654-dirty "
-            "model=claude-sonnet-5-5 runs=3 -->"))
+        self.assertNotIn("Head comparison", report)
+        marker = json.loads(report.split("<!-- evals: ")[1].removesuffix(" -->\n"))
+        self.assertEqual(marker["harnesses"], {"claude": "claude-sonnet-5-5"})
+        self.assertTrue(marker["full"])
 
     def test_report_lists_notable_cases_and_one_table_per_tier(self):
         report = self.render(self.rows())
@@ -1666,7 +1807,7 @@ class ReportTest(unittest.TestCase):
         self.assertIn("- INCONCLUSIVE `behavior/spec-asks-first`", report)
         self.assertIn("| `routing/why` | 3/3 | 0/3 | REGRESSION |", report)
         self.assertIn("| `behavior/spec-asks-first` | 1/1, 2 err | 3/3 | INCONCLUSIVE |", report)
-        self.assertLess(report.index("### Routing"), report.index("### Behavior"))
+        self.assertLess(report.index("claude Routing"), report.index("claude Behavior"))
 
     def test_isolation_warning_names_the_plugins(self):
         report = self.render(self.rows(), plugins=("cc-plugin-telemetry",))
@@ -1804,10 +1945,7 @@ class ConfirmationTest(unittest.TestCase):
             run_evals.Row("routing/unstable", r(8, 13, 0), r(12, 13, 0), initial="FIXED"),
             run_evals.Row("routing/none-1", r(3, 3, 0), r(3, 3, 0)),
         ]
-        report = run_evals.render_report(
-            rows, base_sha="0123456789abcdef0123456789abcdef01234567", base_ref="main",
-            head_sha="fedcba9876543210fedcba9876543210fedcba98", dirty=False,
-            model="claude-sonnet-5-5", runs=3)
+        report = ReportTest().render(rows)
         self.assertIn("3 flagged cases re-run 10 more times per side", report)
         self.assertIn("- REGRESSION `routing/why`: base 13/13; head 2/13 "
                       "(p=2e-05; confirmed by 10 more runs per side)", report)
@@ -1820,7 +1958,6 @@ class ConfirmationTest(unittest.TestCase):
         self.assertIn("| `routing/why` | 13/13 | 2/13 | REGRESSION |", report)
         self.assertIn("| `routing/noisy` | 8/13 | 4/13 | FAIL |", report)
         self.assertNotIn("routing/none-1`:", report)
-        self.assertTrue(report.rstrip().endswith("runs=3 -->"))
 
 
 class FindingsTest(unittest.TestCase):
@@ -1844,15 +1981,18 @@ class FindingsTest(unittest.TestCase):
         return run_evals.Outcome(case.id, side, verdict, plugins, "claude-sonnet-5-5", n, evidence)
 
     def findings(self, cases, outcomes):
-        return run_evals.findings_of(
-            cases, run_evals.rows_of(cases, outcomes), outcomes,
-            base_sha=self.BASE_SHA, base_ref="main", head_sha=self.HEAD_SHA, dirty=True,
-            model="claude-sonnet-5-5", runs=3, plugins=["cc-plugin-telemetry"])
+        plan = claude_plan(cases)
+        setup = run_evals.Setup(self.BASE_SHA, {"claude": plan}, [])
+        results = {"claude": (run_evals.rows_of(cases, outcomes), outcomes)}
+        return run_evals.findings_of(run_evals.Report(
+            setup, results, "main", self.HEAD_SHA, True, 3, True))
 
     def test_header_names_both_sides_the_model_and_the_plugins(self):
-        found = self.findings([self.PASSING], [self.outcome(self.PASSING, s, n, True)
-                                               for s in ("base", "head") for n in (1, 2, 3)])
-        self.assertEqual(found, {
+        found = self.findings([self.PASSING], [
+            self.outcome(self.PASSING, s, n, True, plugins=("cc-plugin-telemetry",))
+            for s in ("base", "head") for n in (1, 2, 3)])
+        legacy = {k: found[k] for k in ("base", "head", "model", "runs", "plugins", "cases")}
+        self.assertEqual(legacy, {
             "base": {"ref": "main", "sha": self.BASE_SHA},
             "head": {"sha": self.HEAD_SHA, "dirty": True},
             "model": "claude-sonnet-5-5", "runs": 3, "plugins": ["cc-plugin-telemetry"],

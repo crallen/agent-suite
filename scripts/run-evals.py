@@ -32,7 +32,7 @@ side, then rescored on all of them. It keeps that status only when the gap is
 too wide for noise (Fisher's exact test); otherwise it is UNSTABLE, or PASS or
 FAIL when the sides now agree. The report (markdown, stdout unless --out) shows
 the combined rates and ends with the marker that scripts/check-eval-report.py
-looks for. Exit status: 2 on a setup problem, 1
+looks for. Exit status: 2 on a setup problem or unexpected coverage loss, 1
 when any case is a REGRESSION after confirmation, 0 otherwise.
 
 Claude uses CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY. Codex uses CODEX_API_KEY.
@@ -55,7 +55,7 @@ import threading
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import contextmanager
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from itertools import islice
 from math import comb, isfinite
 from pathlib import Path
@@ -929,6 +929,8 @@ def judge(case: Case, result: RunResult, scratch: Path, env: Mapping[str, str]) 
                 _capabilities(result).require_negative_routing()
             routes = set(result.routes)
             passed = bool(case.targets & routes) if case.targets else not routes
+            if case.targets and not passed and not _capabilities(result).complete_routing:
+                _capabilities(result).require("skill_load")
             return Verdict(passed, True, "route: " + (", ".join(result.routes) or "none"))
         failures = [f for a in case.asserts if (f := check_assertion(a, result, scratch, env))]
     except UnsupportedAssertion as err:
@@ -944,7 +946,7 @@ class Rate:
 
     @classmethod
     def of(cls, verdicts: Iterable[Verdict]) -> Rate:
-        verdicts = list(verdicts)
+        verdicts = [v for v in verdicts if not v.unsupported]
         counted = [v for v in verdicts if v.counted]
         return cls(passes=sum(v.passed for v in counted), counted=len(counted),
                    errors=len(verdicts) - len(counted))
@@ -991,6 +993,10 @@ def confirmed_status(base: Rate, head: Rate) -> str:
 
 
 def exit_code(statuses: Iterable[str]) -> int:
+    # Only executed rows reach here. Inventory exclusions are expected.
+    statuses = set(statuses)
+    if "UNSUPPORTED" in statuses:
+        return 2
     return 1 if "REGRESSION" in statuses else 0
 
 
@@ -1003,9 +1009,12 @@ class Row:
     base: Rate
     head: Rate
     initial: str | None = None
+    unsupported: str | None = None
 
     @property
     def status(self) -> str:
+        if self.unsupported is not None:
+            return "UNSUPPORTED"
         return (confirmed_status if self.rechecked else status)(self.base, self.head)
 
     @property
@@ -1026,63 +1035,175 @@ CONFIRM_ALPHA = 0.01
 
 # --- Report -----------------------------------------------------------------
 
+REPORT_VERSION = 2
 NOTABLE = ("REGRESSION", "FIXED", "UNSTABLE", "INCONCLUSIVE")
 STATUSES = (*NOTABLE, "PASS", "FAIL")
 TIERS = (("routing/", "Routing"), ("behavior/", "Behavior"))
 
 
-def render_report(
-    rows: Sequence[Row], *, base_sha: str, base_ref: str, head_sha: str, dirty: bool,
-    model: str, runs: int, plugins: Sequence[str] = (),
-) -> str:
-    """The markdown report: summary, notable cases, a table per tier, marker.
-
-    Notable cases are the REGRESSION, FIXED, UNSTABLE, and INCONCLUSIVE ones,
-    then any confirmed case whose extra runs scored it something else.
-    """
-    head = head_sha[:12] + ("-dirty" if dirty else "")
-    counts = {s: sum(r.status == s for r in rows) for s in STATUSES}
-    confirmed = sum(r.rechecked for r in rows)
-    reruns = (f" ({confirmed} flagged {'case' if confirmed == 1 else 'cases'} re-run "
-              f"{CONFIRM_RUNS} more times per side)") if confirmed else ""
-    lines = [
-        "## Eval report",
-        "",
-        f"{len(rows)} cases, {runs} runs per case per side{reruns}, base `{base_ref}` "
-        f"(`{base_sha[:12]}`) vs head `{head}`: "
-        + " · ".join(f"{counts[s]} {s}" for s in STATUSES),
-        "",
-    ]
-    notable = [r for s in NOTABLE for r in rows if r.status == s]
-    notable += [r for r in rows if r.rechecked and r.status not in NOTABLE]
-    lines += [f"- {r.status} `{r.case_id}`: base {r.base}; head {r.head}{_confirmation(r)}"
-              for r in notable] or ["No regressions, fixes, unstable, or inconclusive cases."]
-    if plugins:
-        lines += ["", f"> Isolation warning: init listed plugins ({', '.join(plugins)}); "
-                      "they may have competed with the suite. Add a builtin one to "
-                      "BUILTIN_PLUGINS in scripts/eval_claude.py."]
-    for prefix, title in TIERS:
-        tier = [r for r in rows if r.case_id.startswith(prefix)]
-        if not tier:
-            continue
-        lines += ["", f"### {title}", "", "| Case | Base | Head | Status |", "|---|---|---|---|"]
-        lines += [f"| `{r.case_id}` | {r.base} | {r.head} | {r.status} |" for r in tier]
-    lines += ["", f"<!-- evals: base={base_sha[:12]} head={head} model={model} runs={runs} -->", ""]
-    return "\n".join(lines)
+def comparisons(results: Results, plans: Mapping[str, Plan]) -> dict[str, str]:
+    """Shared IDs have equivalent intent by the validated coverage inventory."""
+    if len(results) < 2:
+        return {}
+    claude, codex = ({r.case_id: r for r in results[name][0]} for name in HARNESSES)
+    ids = set(claude) | set(codex)
+    for plan in plans.values():
+        ids.update(plan.unsupported)
+        ids.update(plan.excluded)
+    labels = {}
+    for key in sorted(ids):
+        a, b = claude.get(key), codex.get(key)
+        if not a or not b or a.unsupported is not None or b.unsupported is not None:
+            labels[key] = "NOT COMPARABLE"
+        elif {a.status, b.status} & {"UNSTABLE", "INCONCLUSIVE"}:
+            labels[key] = "UNCERTAIN"
+        elif a.head.passing == b.head.passing:
+            labels[key] = "ALIGNED" if a.head.passing else "SHARED GAP"
+        else:
+            labels[key] = "CODEX GAP" if a.head.passing else "CLAUDE GAP"
+    return labels
 
 
-def findings_of(
-    cases: Sequence[Case], rows: Sequence[Row], outcomes: Sequence[Outcome], *,
-    base_sha: str, base_ref: str, head_sha: str, dirty: bool, model: str, runs: int,
-    plugins: Sequence[str],
-) -> dict:
-    """The --findings data: each case that needs triage (neither PASS nor
-    FIXED) with every run on both sides, base first then by run number,
-    confirmation runs included."""
+@dataclass(frozen=True)
+class Report:
+    setup: Setup
+    results: Results
+    base_ref: str
+    head_sha: str
+    dirty: bool
+    runs: int
+    full: bool
+
+    def clean(self, text: str) -> str:
+        return redact(text, (secret for plan in self.setup.plans.values()
+                             for secret in plan.options.auth.values()))
+
+    def metadata(self, name: str) -> dict:
+        plan = self.setup.plans[name]
+        _, outcomes = self.results[name]
+        models = {o.model for o in outcomes if o.model}
+        if len(models) > 1:
+            raise SetupError(f"{name}: inconsistent models across runs")
+        return {
+            "model": next(iter(models), plan.options.model or "default"),
+            "effort": plan.options.effort or "default",
+            "version": plan.version or "unavailable",
+            "plugins": sorted({p for o in outcomes for p in o.plugins}),
+            "warnings": sorted({w for o in outcomes if o.result for w in o.result.isolation_warnings}),
+        }
+
+    def marker(self) -> dict:
+        return {
+            "version": REPORT_VERSION, "base": self.setup.base_sha, "head": self.head_sha,
+            "dirty": self.dirty, "runs": self.runs,
+            "full": self.full and all(r.unsupported is None
+                                      for rows, _ in self.results.values() for r in rows),
+            "harnesses": {name: self.clean(self.metadata(name)["model"]) for name in self.results},
+        }
+
+
+def render_report(report: Report) -> str:
+    head = report.head_sha[:12] + ("-dirty" if report.dirty else "")
+    marker = report.marker()
+    scope = "full" if marker["full"] else "partial"
+    lines = ["## Eval report", "",
+             f"Base `{report.base_ref}` (`{report.setup.base_sha[:12]}`) vs head `{head}`, "
+             f"{report.runs} runs per case per side, {scope} selection."]
+    tables = []
+    for name, (rows, outcomes) in report.results.items():
+        plan = report.setup.plans[name]
+        meta = report.metadata(name)
+        missing = {**plan.unsupported, **{r.case_id: r.unsupported for r in rows
+                                         if r.unsupported is not None}}
+        counts = {s: sum(r.status == s for r in rows) for s in STATUSES}
+        counts.update({"UNSUPPORTED": len(missing), "N/A": len(plan.excluded)})
+        confirmed = sum(r.rechecked for r in rows)
+        lines += ["", f"### {name}", "",
+                  f"CLI {meta['version']}, model `{meta['model']}`, effort {meta['effort']}",
+                  "", " · ".join(f"{n} {s}" for s, n in counts.items()), ""]
+        if confirmed:
+            noun = "case" if confirmed == 1 else "cases"
+            lines.append(f"{confirmed} flagged {noun} re-run {CONFIRM_RUNS} more times per side")
+        notable = [r for s in NOTABLE for r in rows if r.status == s]
+        notable += [r for r in rows if r.rechecked and r.status in ("PASS", "FAIL")]
+        lines += [f"- {r.status} `{r.case_id}`: base {r.base}; head {r.head}{_confirmation(r)}"
+                  for r in notable]
+        errors = [o for o in outcomes if not o.verdict.counted and not o.verdict.unsupported]
+        if errors:
+            noun = "error" if len(errors) == 1 else "errors"
+            lines.append(f"- {len(errors)} infrastructure {noun}. First example "
+                         f"`{errors[0].case_id}` {errors[0].side} {errors[0].verdict.detail[:200]}")
+        if meta["plugins"]:
+            lines.append(f"> Isolation warning: init listed plugins ({', '.join(meta['plugins'])})")
+        for warning in meta["warnings"][:5]:
+            lines.append(f"> Isolation warning: {warning[:200]}")
+        if len(meta["warnings"]) > 5:
+            lines.append(f"> {len(meta['warnings']) - 5} more isolation warnings omitted.")
+        gaps = (("UNSUPPORTED", missing), ("N/A", plan.excluded))
+        for label, reasons in gaps:
+            lines += [f"- {label} `{key}` {reason}" for key, reason in sorted(reasons.items())]
+        for prefix, title in TIERS:
+            tier = [f"| `{r.case_id}` | {r.base} | {r.head} | {r.status} |"
+                    for r in rows if r.case_id.startswith(prefix) and r.unsupported is None]
+            for label, reasons in gaps:
+                tier.extend(f"| `{key}` | — | — | {label} |"
+                            for key in sorted(reasons) if key.startswith(prefix))
+            if tier:
+                tables += ["", f"<details><summary>{name} {title}</summary>", "",
+                           "| Case | Base | Head | Status |", "|---|---|---|---|"]
+                tables += tier
+                tables += ["", "</details>"]
+    labels = comparisons(report.results, report.setup.plans)
+    if labels:
+        lines += ["", "### Head comparison", ""]
+        for label in ("CODEX GAP", "CLAUDE GAP", "SHARED GAP", "UNCERTAIN", "NOT COMPARABLE", "ALIGNED"):
+            keys = [f"`{k}`" for k, v in labels.items() if v == label]
+            if keys:
+                lines.append(f"- {len(keys)} {label} " + (", ".join(keys) if label != "ALIGNED" else ""))
+    body = report.clean("\n".join(lines + tables)).replace("<!--", "&lt;!--")
+    payload = json.dumps(marker, separators=(",", ":")).replace("<", "\\u003c").replace(">", "\\u003e")
+    return f"{body}\n\n<!-- evals: {payload} -->\n"
+
+
+def findings_of(report: Report) -> dict:
+    """Keep the Claude triage view separate from the complete, versioned evidence."""
+    data = {
+        "version": REPORT_VERSION, "base": {"ref": report.base_ref, "sha": report.setup.base_sha},
+        "head": {"sha": report.head_sha, "dirty": report.dirty},
+        "runs": report.runs, "full": report.marker()["full"], "harnesses": {},
+    }
+    if len(report.results) > 1:
+        data["comparisons"] = comparisons(report.results, report.setup.plans)
+    for name, (rows, outcomes) in report.results.items():
+        plan = report.setup.plans[name]
+        meta = report.metadata(name)
+        data["harnesses"][name] = {
+            **meta, "excluded": plan.excluded, "unsupported": plan.unsupported,
+            "cases": _case_findings(plan.cases, rows, outcomes),
+        }
+        if name == "claude":
+            data.update(model=meta["model"], plugins=meta["plugins"],
+                        cases=_case_findings(plan.cases, rows, outcomes, legacy=True))
+
+    # Redact before JSON escaping, including strings decoded from native events.
+    def clean(value):
+        if isinstance(value, str):
+            return report.clean(value)
+        if isinstance(value, dict):
+            return {clean(k): clean(v) for k, v in value.items()}
+        if isinstance(value, (list, tuple)):
+            return [clean(v) for v in value]
+        return value
+
+    return clean(data)
+
+
+def _case_findings(cases: Sequence[Case], rows: Sequence[Row], outcomes: Sequence[Outcome],
+                   *, legacy: bool = False) -> list[dict]:
     by_id = {c.id: c for c in cases}
     found = []
     for row in rows:
-        if row.status in ("PASS", "FIXED"):
+        if legacy and row.status in ("PASS", "FIXED", "UNSUPPORTED"):
             continue
         case = by_id[row.case_id]
         routing = isinstance(case, RoutingCase)
@@ -1092,26 +1213,32 @@ def findings_of(
             "id": case.id,
             "tier": case.id.split("/", 1)[0],
             "status": row.status,
-            "base": str(row.base),
-            "head": str(row.head),
+            "base": str(row.base) if row.unsupported is None else None,
+            "head": str(row.head) if row.unsupported is None else None,
             "prompt": case.prompt,
             "targets": sorted(case.targets) if routing else None,
             "asserts": None if routing else list(case.asserts),
             "case_file": "evals/routing.yaml" if routing
                          else f"evals/behavior/{case.id.removeprefix('behavior/')}/case.yaml",
-            "runs": [_run_finding(o) for o in case_runs],
+            "runs": [_run_finding(o, legacy) for o in case_runs],
         })
-    return {
-        "base": {"ref": base_ref, "sha": base_sha},
-        "head": {"sha": head_sha, "dirty": dirty},
-        "model": model, "runs": runs, "plugins": list(plugins),
-        "cases": found,
-    }
+        if not legacy:
+            found[-1].update(
+                permissions=case.permissions,
+                fixture=os.path.relpath(case.fixture, suite_root()) if case.fixture else None,
+                timeout=ROUTING_TIMEOUT if routing else case.timeout,
+                stage=False if routing else case.stage,
+                allowed_tools=[] if routing else list(case.allowed_tools),
+                unsupported=row.unsupported,
+                confirmation={"initial": row.initial, "status": row.status,
+                              "p_value": gap_p_value(row.base, row.head)} if row.rechecked else None,
+            )
+    return found
 
 
-def _run_finding(outcome: Outcome) -> dict:
+def _run_finding(outcome: Outcome, legacy: bool) -> dict:
     evidence = outcome.evidence
-    return {
+    run = {
         "side": outcome.side, "n": outcome.n, "passed": outcome.verdict.passed,
         "counted": outcome.verdict.counted, "detail": outcome.verdict.detail,
         "plugins": list(outcome.plugins),
@@ -1120,6 +1247,21 @@ def _run_finding(outcome: Outcome) -> dict:
             "final_text": evidence.final_text,
         },
     }
+    if not legacy:
+        result = outcome.result
+        run["unsupported"] = outcome.verdict.unsupported
+        if result:
+            run.update(
+                actions=[asdict(action) for action in result.actions],
+                routes=result.routes, final_text=result.final_text,
+                error_class=result.error_class, stop=result.stop, exit_status=result.exit_status,
+                system_skills=result.system_skills, isolation_warnings=result.isolation_warnings,
+                capabilities={"actions": sorted(result.capabilities.actions),
+                              "complete_routing": result.capabilities.complete_routing,
+                              "native_tools": result.capabilities.native_tools,
+                              "permissions": sorted(result.capabilities.permissions)},
+            )
+    return run
 
 
 def _confirmation(row: Row) -> str:
@@ -1232,6 +1374,8 @@ def run_all(plans: Mapping[str, Plan], sides: Sides, runs: int, jobs: int,
             outcomes[name].append(outcome)
             verdict = outcome.verdict
             mark = "pass" if verdict.passed else "fail" if verdict.counted else "error"
+            if verdict.unsupported:
+                mark = "unsupported"
             print(f"[{done}/{len(futures)}] {name} {outcome.side} {outcome.case_id} "
                   f"#{outcome.n}: {mark} ({verdict.detail})", file=sys.stderr)
     finally:
@@ -1242,11 +1386,16 @@ def run_all(plans: Mapping[str, Plan], sides: Sides, runs: int, jobs: int,
 def rows_of(cases: Sequence[Case], outcomes: Sequence[Outcome]) -> list[Row]:
     def rate(case_id: str, side: str) -> Rate:
         return Rate.of(o.verdict for o in outcomes if o.case_id == case_id and o.side == side)
-    return [Row(c.id, rate(c.id, "base"), rate(c.id, "head")) for c in cases]
+    missing = {o.case_id: o.verdict.detail for o in outcomes if o.verdict.unsupported}
+    return [Row(c.id, rate(c.id, "base"), rate(c.id, "head"), unsupported=missing.get(c.id))
+            for c in cases]
+
+
+Results = dict[str, tuple[list[Row], list[Outcome]]]
 
 
 def evaluate(plans: Mapping[str, Plan], sides: Sides, runs: int,
-             jobs: int) -> dict[str, tuple[list[Row], list[Outcome]]]:
+             jobs: int) -> Results:
     outcomes = run_all(plans, sides, runs, jobs)
     initial = {}
     flagged = {}
@@ -1331,31 +1480,17 @@ def execute(head: Path, args: argparse.Namespace, setup: Setup) -> int:
           f"base {args.base} ({setup.base_sha[:12]})", file=sys.stderr)
     with eval_sides(head, setup) as sides:
         results = evaluate(setup.plans, sides, args.runs, args.jobs)
-    reports = []
-    findings = {}
-    for name, (rows, outcomes) in results.items():
-        plan = setup.plans[name]
-        header = dict(
-            base_sha=setup.base_sha, base_ref=args.base, head_sha=head_sha, dirty=dirty,
-            model=next((o.model for o in outcomes if o.model), plan.options.model or "unknown"),
-            runs=args.runs, plugins=sorted({p for o in outcomes for p in o.plugins}),
-        )
-        reports.append(f"## {name}\n\n" + render_report(rows, **header))
-        if args.findings:
-            findings[name] = findings_of(plan.cases, rows, outcomes, **header)
-    report = "\n".join(reports)
+    data = Report(setup, results, args.base, head_sha, dirty, args.runs, args.only is None)
+    report = render_report(data)
     if args.out:
         write_output(Path(args.out), report)
         print(f"run-evals: report written to {args.out}", file=sys.stderr)
     else:
         sys.stdout.write(report)
     if args.findings:
-        if "claude" in findings:
-            findings.update(findings["claude"])
+        findings = findings_of(data)
         write_output(Path(args.findings), json.dumps(findings, indent=2))
         print(f"run-evals: findings written to {args.findings}", file=sys.stderr)
-    if any(o.verdict.unsupported for _, outcomes in results.values() for o in outcomes):
-        return 2
     return exit_code(r.status for rows, _ in results.values() for r in rows)
 
 
