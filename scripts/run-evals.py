@@ -5,11 +5,11 @@
 # ///
 """Run the routing and behavior evals against a base ref and the working tree.
 
-Each side gets its own Claude Code config directory built from that side's
+Each invocation gets an isolated harness configuration built from its side's
 suite, so the same prompts run once against `--base` (a detached worktree) and
 once against this working tree, uncommitted edits included.
 
-    scripts/run-evals.py                          every case against main, 3 runs each
+    scripts/run-evals.py                          affected harnesses against main, 3 runs each
     scripts/run-evals.py --base REF               compare against another ref
     scripts/run-evals.py --only 'behavior/*'      only the cases whose id matches
     scripts/run-evals.py --runs 5 --out r.md      more runs; report to a file
@@ -35,10 +35,8 @@ the combined rates and ends with the marker that scripts/check-eval-report.py
 looks for. Exit status: 2 on a setup problem, 1
 when any case is a REGRESSION after confirmation, 0 otherwise.
 
-Auth comes from CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY in the
-environment, or else from `.env` at the suite root (see `.env.example`;
---env-file names another file). The value is placed only in the environment
-of the `claude` subprocesses; it is never printed or written anywhere else.
+Claude uses CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY. Codex uses CODEX_API_KEY.
+Environment values take precedence over --env-file (default: <suite root>/.env).
 """
 
 from __future__ import annotations
@@ -76,9 +74,11 @@ from eval_claude import (
     AGENT_TOOLS, ROUTE_WINDOW, ClaudeHarness, ClaudeParser, assertion_env, build_config, child_env,
     classify, claude_command, load_env, read_stream, resolve_auth,
 )
-from eval_harness import Options, RunResult, ToolCall
+from eval_harness import EventParser, Harness, Invocation, Options, RunResult, ToolCall
+from eval_codex import CodexHarness
+from eval_selection import affected_harnesses
 
-# Grace period between SIGTERM and SIGKILL for a claude process group.
+# Grace period between SIGTERM and SIGKILL for a harness process group.
 KILL_GRACE_SECONDS = 5
 
 
@@ -96,24 +96,24 @@ def git(root: Path, *args: str) -> str:
 
 
 @dataclass(frozen=True)
+class Plan:
+    harness: Harness
+    options: Options
+    cases: list[Case]  # runnable cases only
+    reasons: list[str]
+    unsupported: dict[str, str]
+    excluded: dict[str, str]
+    version: str = ""
+
+
+@dataclass(frozen=True)
 class Setup:
-    auth: dict[str, str]
     base_sha: str
+    plans: dict[str, Plan]
+    problems: list[str]
 
 
-def preflight(
-    head: Path, base_ref: str, environ: Mapping[str, str], env_file: Path | None = None
-) -> Setup:
-    """Check the prerequisites for a run, or raise SetupError with the fix.
-
-    `env_file` defaults to `<head>/.env`. Also prunes worktree records left by
-    a run that was killed before cleanup.
-    """
-    auth = resolve_auth(environ, env_file or head / ".env") or {}
-    try:
-        ClaudeHarness().preflight(Options(auth=auth))
-    except ValueError as err:
-        raise SetupError(str(err)) from err
+def resolve_base(head: Path, base_ref: str) -> str:
     try:
         base_sha = git(head, "rev-parse", "--verify", "--end-of-options", f"{base_ref}^{{commit}}")
     except subprocess.CalledProcessError:
@@ -121,8 +121,86 @@ def preflight(
             f"--base {base_ref} does not resolve to a commit. Fetch it "
             f"(`git fetch origin {base_ref}`) or pass an existing ref."
         ) from None
-    git(head, "worktree", "prune")
-    return Setup(auth=auth, base_sha=base_sha)
+    return base_sha
+
+
+def check_harness(harness: Harness, options: Options) -> str:
+    """Check prerequisites and record the CLI version without user configuration."""
+    harness.preflight(options)
+    if isinstance(harness, CodexHarness):
+        return harness.version
+    with tempfile.TemporaryDirectory() as home:
+        return subprocess.check_output(
+            ["claude", "--version"], cwd=home, text=True, timeout=10,
+            env={"HOME": home, "PATH": os.environ.get("PATH", os.defpath)},
+            stderr=subprocess.DEVNULL).strip()
+
+
+def preflight(head: Path, args: argparse.Namespace, environ: Mapping[str, str]) -> Setup:
+    base = resolve_base(head, args.base)
+    if args.harness == "auto":
+        reasons = affected_harnesses(head, base)
+        if not reasons and args.only is None:
+            return Setup(base, {}, [])
+    else:
+        reasons = {name: [f"--harness {args.harness}"] for name in HARNESSES
+                   if args.harness in ("all", name)}
+
+    from eval_coverage import validate_coverage
+
+    cases = {name: load_cases(head, name) for name in HARNESSES}
+    limits = validate_coverage(head, cases)
+    all_cases = [case for group in cases.values() for case in group]
+    selected = {case.id for case in select(all_cases, args.only)}
+    if not reasons:
+        reasons = {name: [f"--only {args.only}"] for name, group in cases.items()
+                   if any(c.id in selected for c in group)}
+    if args.model and (len(reasons) != 1 or args.claude_model or args.codex_model):
+        raise SetupError("--model requires one harness and no harness-specific model option")
+
+    plans = {}
+    problems = []
+    env_file = args.env_file or head / ".env"
+    for name, paths in reasons.items():
+        applicable = {c.id: c for c in cases[name] if c.id in selected}
+        runnable = [c for c in applicable.values() if c.id not in limits[name]]
+        unsupported = {i: limits[name][i] for i in applicable if i in limits[name]}
+        excluded = {i: limits[name][i] for i in sorted(selected - applicable.keys())}
+        auth = {}
+        if name == "claude":
+            harness = ClaudeHarness()
+            if runnable:
+                auth = resolve_auth(environ, env_file) or {}
+            options = Options(args.model or args.claude_model, auth=auth)
+        else:
+            harness = CodexHarness()
+            if runnable:
+                key = environ.get("CODEX_API_KEY") or load_env(env_file).get("CODEX_API_KEY")
+                if key:
+                    auth = {"CODEX_API_KEY": key}
+            options = Options(args.model or args.codex_model, args.codex_effort, auth)
+        version = ""
+        if runnable:
+            try:
+                version = check_harness(harness, options)
+            except (ValueError, OSError, subprocess.SubprocessError) as err:
+                problems.append(f"{name}: {err}")
+        plans[name] = Plan(harness, options, runnable, paths, unsupported, excluded, version)
+    return Setup(base, plans, problems)
+
+
+def show_plan(setup: Setup, runs: int) -> None:
+    for name, plan in setup.plans.items():
+        print(f"{name} ({', '.join(plan.reasons)}): model={plan.options.model or 'default'}, "
+              f"effort={plan.options.effort or 'default'}")
+        for case in plan.cases:
+            print(f"  {case.id}")
+        for status, group in (("UNSUPPORTED", plan.unsupported), ("N/A", plan.excluded)):
+            for case_id, reason in group.items():
+                print(f"  {case_id} {status}: {reason}")
+    pairs = sum(len(p.cases) for p in setup.plans.values())
+    print(f"{pairs * runs * 2} initial calls, up to "
+          f"{pairs * CONFIRM_RUNS * 2} potential confirmation calls")
 
 
 # --- Config directories and the base worktree -------------------------------
@@ -151,22 +229,8 @@ def base_worktree(head: Path, sha: str) -> Iterator[Path]:
 
 @dataclass(frozen=True)
 class Side:
-    """One side of the comparison: its config dir and the HOME its runs use.
-
-    home/.claude links to config, because a skill or an older base's command
-    may name `~/.claude/...` literally and would otherwise run the live suite's
-    files.
-    """
-
     name: str
-    config: Path
-    home: Path
-
-
-@contextmanager
-def side_dirs(name: str, root: Path) -> Iterator[Side]:
-    with ClaudeHarness().prepare(root) as config:
-        yield Side(name=name, config=config.config, home=config.home)
+    root: Path
 
 
 @dataclass(frozen=True)
@@ -176,18 +240,20 @@ class Sides:
 
 
 @contextmanager
-def eval_sides(head: Path, base_sha: str) -> Iterator[Sides]:
+def eval_sides(head: Path, setup: Setup) -> Iterator[Sides]:
     """Yield both sides; remove their directories and the base worktree on exit."""
-    with base_worktree(head, base_sha) as base_root:
-        with side_dirs("base", base_root) as base, side_dirs("head", head) as head_side:
-            yield Sides(base=base, head=head_side)
+    git(head, "worktree", "prune")
+    with base_worktree(head, setup.base_sha) as base_root:
+        # Reject an invalid revision before spending any calls on the other side.
+        for plan in setup.plans.values():
+            if plan.cases:
+                for root in (base_root, head):
+                    with plan.harness.prepare(root):
+                        pass
+        yield Sides(Side("base", base_root), Side("head", head))
 
 
-# --- Running claude ---------------------------------------------------------
-
-
-# Live claude process groups, so a stop signal can reach them: each run starts
-# a new session, which keeps the terminal's Ctrl-C from arriving on its own.
+# Each invocation starts a new session. Forward stop signals to its process group.
 _live: set[subprocess.Popen] = set()
 _live_lock = threading.Lock()
 # Set by the stop-signal handler; no run starts after it.
@@ -206,10 +272,12 @@ def _kill_group(proc: subprocess.Popen) -> None:
     try:
         proc.wait(KILL_GRACE_SECONDS)
     except subprocess.TimeoutExpired:
-        try:
-            os.killpg(proc.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
+        pass
+    # A child can outlive its group leader and keep a pipe open.
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
 
 
 def kill_live_runs() -> None:
@@ -219,28 +287,17 @@ def kill_live_runs() -> None:
         _kill_group(proc)
 
 
-def run_claude(
-    cmd: Sequence[str],
-    env: Mapping[str, str],
-    scratch: Path,
-    timeout: float,
-    route_window: int | None,
-) -> RunResult:
-    """Run claude in `scratch` and parse its stream until it is done.
-
-    The process is killed at an Agent call or when the route window closes
-    (see read_stream), or after `timeout` seconds. stdin is /dev/null, so the
-    CLI does not wait for piped input, and stderr is discarded. Raises
-    Interrupted instead of starting once a stop signal has arrived.
-    """
+@contextmanager
+def live_process(invocation: Invocation, scratch: Path, timeout: float, *,
+                 stderr: int = subprocess.DEVNULL) -> Iterator[tuple[subprocess.Popen, threading.Event]]:
     # Started under the lock, so a stop signal either sees this process in _live
     # or is seen here before it starts.
     with _live_lock:
         if _stopping.is_set():
             raise Interrupted
         proc = subprocess.Popen(
-            list(cmd), cwd=scratch, env=dict(env), stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+            invocation.argv, cwd=scratch, env=invocation.env, stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE, stderr=stderr, text=True,
             start_new_session=True,
         )
         _live.add(proc)
@@ -254,19 +311,26 @@ def run_claude(
     timer.daemon = True
     timer.start()
     try:
-        stream = ClaudeParser(route_window)
-        for line in proc.stdout:
-            if stream.feed(line):
-                break
+        yield proc, timed_out
     finally:
         timer.cancel()
-        if proc.poll() is None:
-            _kill_group(proc)
-        exit_status = proc.wait()
+        _kill_group(proc)
+        proc.wait()
         proc.stdout.close()
+        if proc.stderr:
+            proc.stderr.close()
         with _live_lock:
             _live.discard(proc)
-    return stream.finish(exit_status, timed_out.is_set())
+
+
+def run_process(invocation: Invocation, scratch: Path, timeout: float,
+                stream: EventParser, secrets: Iterable[str] = ()) -> RunResult:
+    """Stop at the adapter's routing boundary or the invocation timeout."""
+    with live_process(invocation, scratch, timeout) as (proc, timed_out):
+        for line in proc.stdout:
+            if stream.feed(redact(line, secrets)):
+                break
+    return stream.finish(proc.returncode, timed_out.is_set())
 
 
 # --- Cases ------------------------------------------------------------------
@@ -526,7 +590,8 @@ FIXTURE_IDENTITY = (("user.name", "evals"), ("user.email", "evals@localhost"))
 def _fixture_git_env() -> dict[str, str]:
     """No GIT_* variables from a calling hook, and no global or system
     config, so signing, hooks, or templates on this machine stay out."""
-    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    excluded = ("GIT_", "CLAUDE", "CODEX", "ANTHROPIC_", "OPENAI_")
+    env = {k: v for k, v in os.environ.items() if not k.startswith(excluded)}
     env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
     return env
 
@@ -781,15 +846,15 @@ def _check_final_text(spec: dict, result: RunResult, scratch: Path,
 
 def _run_shell(command: str, scratch: Path, env: Mapping[str, str]) -> tuple[str, str | None]:
     """The command's stdout, and why it failed or None: a timeout or a nonzero exit."""
-    try:
-        proc = subprocess.run(command, shell=True, cwd=scratch, env=dict(env),
-                              stdin=subprocess.DEVNULL, capture_output=True, text=True,
-                              timeout=SHELL_ASSERT_TIMEOUT)
-    except subprocess.TimeoutExpired:
+    invocation = Invocation(("/bin/sh", "-c", command), env)
+    with live_process(invocation, scratch, SHELL_ASSERT_TIMEOUT,
+                      stderr=subprocess.PIPE) as (proc, timed_out):
+        stdout, stderr = proc.communicate()
+    if timed_out.is_set():
         return "", f"shell `{command}` timed out"
     if proc.returncode != 0:
-        return proc.stdout, f"shell `{command}` exited {proc.returncode}: {proc.stderr.strip()[:200]!r}"
-    return proc.stdout, None
+        return stdout, f"shell `{command}` exited {proc.returncode}: {stderr.strip()[:200]!r}"
+    return stdout, None
 
 
 def _check_shell(spec: dict, result: RunResult, scratch: Path, env: Mapping[str, str]) -> str | None:
@@ -1098,8 +1163,8 @@ class RunEvidence:
 
 @dataclass(frozen=True)
 class Outcome:
-    """One run's verdict. `n` numbers the run within its case and side;
-    `evidence` is None for an error run."""
+    """One numbered run. Legacy evidence is capped and omitted for errors.
+    The parser result retains normalized actions and runtime capabilities."""
 
     case_id: str
     side: str
@@ -1108,63 +1173,67 @@ class Outcome:
     model: str
     n: int = 0
     evidence: RunEvidence | None = None
+    result: RunResult | None = None
 
 
-def run_one(case: Case, side: Side, auth: Mapping[str, str], model: str | None,
-            n: int) -> Outcome:
-    """One run of `case` against `side` in a fresh scratch dir, judged and
-    cleaned up. A routing run starts in its fixture's repo when it has one,
-    else in an empty directory.
+def redact(text: str, secrets: Iterable[str]) -> str:
+    for value in secrets:
+        if value:
+            text = text.replace(value, "<REDACTED>")
+    return text
 
-    An exception from the run (fixture setup, parsing, an assertion) comes
-    back as an uncounted error outcome naming it, so one bad run cannot abort
-    the others or the report. Interrupted still propagates.
-    """
-    scratch = Path(tempfile.mkdtemp(prefix="evals-run-"))
+
+def run_one(case: Case, side: Side, plan: Plan, n: int) -> Outcome:
+    """One invocation owns all mutable state, including the adapter's home."""
+    if _stopping.is_set():
+        raise Interrupted
+    harness = plan.harness
+    secrets = plan.options.auth.values()
     try:
-        env = child_env(side.config, side.home, auth)
-        if isinstance(case, BehaviorCase):
-            prepare_fixture(case.fixture, scratch, case.stage)
-            cmd = claude_command(case.prompt, allowed_tools=case.allowed_tools, model=model)
-            result = run_claude(cmd, env, scratch, case.timeout, route_window=None)
-        else:
-            if case.fixture is not None:
-                prepare_fixture(case.fixture, scratch, stage=False)
-            cmd = claude_command(case.prompt, model=model)
-            result = run_claude(cmd, env, scratch, ROUTING_TIMEOUT, route_window=ROUTE_WINDOW)
-        verdict = judge(case, result, scratch, assertion_env(side.config, side.home))
-        evidence = (RunEvidence.of(result, subagents=isinstance(case, BehaviorCase))
-                    if verdict.counted else None)
-        return Outcome(case.id, side.name, verdict, result.plugins, result.model, n, evidence)
+        with tempfile.TemporaryDirectory(prefix="evals-run-") as tmp, \
+                harness.prepare(side.root) as config:
+            scratch = Path(tmp)
+            behavior = isinstance(case, BehaviorCase)
+            if behavior or case.fixture is not None:
+                prepare_fixture(case.fixture, scratch, case.stage if behavior else False)
+            invocation = harness.command(case, config, plan.options)
+            parser = (harness.parser(case, config=config, fixture=scratch)
+                      if isinstance(harness, CodexHarness) else harness.parser(case))
+            result = run_process(invocation, scratch, case.timeout if behavior else ROUTING_TIMEOUT,
+                                 parser, secrets)
+            env = {k: v for k, v in invocation.env.items() if k not in plan.options.auth}
+            verdict = judge(case, result, scratch, env)
+            verdict = replace(verdict, detail=redact(verdict.detail, secrets))
+            evidence = RunEvidence.of(result, subagents=behavior) if verdict.counted else None
+            return Outcome(case.id, side.name, verdict, result.plugins, result.model, n,
+                           evidence, result)
     except Interrupted:
         raise
+    except UnsupportedAssertion as err:
+        verdict = err.verdict()
     except Exception as err:
-        verdict = Verdict(False, False, f"error: {type(err).__name__}: {str(err)[:200]}")
-        return Outcome(case.id, side.name, verdict, (), "", n)
-    finally:
-        remove_tree(scratch)
+        detail = redact(str(err), secrets)
+        verdict = Verdict(False, False, f"error: {type(err).__name__}: {detail[:200]}")
+    return Outcome(case.id, side.name, verdict, (), "", n)
 
 
-def run_all(cases: Sequence[Case], sides: Sides, auth: Mapping[str, str], model: str | None,
-            runs: int, jobs: int, first_run: int = 1) -> list[Outcome]:
-    """Every (case, side, run) through a pool of `jobs` workers, base and head
-    interleaved so both meet the same rate limits. Progress goes to stderr,
-    numbering each case's runs from `first_run`."""
-    work = [(case, side, n) for case in cases for n in range(first_run, first_run + runs)
-            for side in (sides.base, sides.head)]
-    outcomes = []
+def run_all(plans: Mapping[str, Plan], sides: Sides, runs: int, jobs: int,
+            first_run: int = 1) -> dict[str, list[Outcome]]:
+    """One global pool for all harnesses, interleaving base and head."""
+    outcomes = {name: [] for name in plans}
     pool = ThreadPoolExecutor(max_workers=jobs)
     try:
-        futures = {pool.submit(run_one, case, side, auth, model, n): (case, side, n)
-                   for case, side, n in work}
+        futures = {pool.submit(run_one, case, side, plan, n): name
+                   for name, plan in plans.items() for case in plan.cases
+                   for n in range(first_run, first_run + runs) for side in (sides.base, sides.head)}
         for done, future in enumerate(as_completed(futures), 1):
-            case, side, n = futures[future]
+            name = futures[future]
             outcome = future.result()
-            outcomes.append(outcome)
+            outcomes[name].append(outcome)
             verdict = outcome.verdict
             mark = "pass" if verdict.passed else "fail" if verdict.counted else "error"
-            print(f"[{done}/{len(work)}] {side.name} {case.id} #{n}: {mark} ({verdict.detail})",
-                  file=sys.stderr)
+            print(f"[{done}/{len(futures)}] {name} {outcome.side} {outcome.case_id} "
+                  f"#{outcome.n}: {mark} ({verdict.detail})", file=sys.stderr)
     finally:
         pool.shutdown(wait=True, cancel_futures=True)
     return outcomes
@@ -1176,23 +1245,28 @@ def rows_of(cases: Sequence[Case], outcomes: Sequence[Outcome]) -> list[Row]:
     return [Row(c.id, rate(c.id, "base"), rate(c.id, "head")) for c in cases]
 
 
-def evaluate(cases: Sequence[Case], sides: Sides, auth: Mapping[str, str], model: str | None,
-             runs: int, jobs: int) -> tuple[list[Row], list[Outcome]]:
-    """Run every case `runs` times per side, then confirm: each case scored
-    REGRESSION or FIXED runs CONFIRM_RUNS more times per side through the
-    same pool and is rescored on all its runs. Returns the rows and every
-    outcome."""
-    outcomes = run_all(cases, sides, auth, model, runs, jobs)
-    initial = {row.case_id: row.status for row in rows_of(cases, outcomes)}
-    flagged = [c for c in cases if initial[c.id] in CONFIRM_STATUSES]
+def evaluate(plans: Mapping[str, Plan], sides: Sides, runs: int,
+             jobs: int) -> dict[str, tuple[list[Row], list[Outcome]]]:
+    outcomes = run_all(plans, sides, runs, jobs)
+    initial = {}
+    flagged = {}
+    for name, plan in plans.items():
+        rows = rows_of(plan.cases, outcomes[name])
+        initial[name] = {r.case_id: r.status for r in rows if r.status in CONFIRM_STATUSES}
+        if initial[name]:
+            flagged[name] = replace(plan, cases=[c for c in plan.cases if c.id in initial[name]])
+            print(f"run-evals: confirming {len(initial[name])} REGRESSION/FIXED cases for "
+                  f"{name} with {CONFIRM_RUNS} more runs per side", file=sys.stderr)
     if flagged:
-        print(f"run-evals: confirming {len(flagged)} REGRESSION/FIXED cases with "
-              f"{CONFIRM_RUNS} more runs per side", file=sys.stderr)
-        outcomes += run_all(flagged, sides, auth, model, CONFIRM_RUNS, jobs, first_run=runs + 1)
-    confirmed = {c.id for c in flagged}
-    rows = [replace(row, initial=initial[row.case_id]) if row.case_id in confirmed else row
-            for row in rows_of(cases, outcomes)]
-    return rows, outcomes
+        extra = run_all(flagged, sides, CONFIRM_RUNS, jobs, first_run=runs + 1)
+        for name, more in extra.items():
+            outcomes[name].extend(more)
+    results = {}
+    for name, plan in plans.items():
+        rows = [replace(row, initial=initial[name].get(row.case_id))
+                for row in rows_of(plan.cases, outcomes[name])]
+        results[name] = rows, outcomes[name]
+    return results
 
 
 # --- Entry point ------------------------------------------------------------
@@ -1209,12 +1283,12 @@ def head_revision(head: Path) -> tuple[str, bool]:
 
 
 # Each one stops the runner. Runs start their own session, so a signal sent
-# to the runner reaches its claude children only through this handler.
+# to the runner reaches its harness children only through this handler.
 STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 
 
 def raise_interrupt(signum: int, frame: object) -> None:
-    """Stop the claude process groups, then unwind through cleanup."""
+    """Stop the harness process groups, then unwind through cleanup."""
     _stopping.set()
     kill_live_runs()
     raise KeyboardInterrupt
@@ -1233,34 +1307,56 @@ def write_output(path: Path, text: str) -> None:
 
 
 def run(args: argparse.Namespace) -> int:
-    head = suite_root()
     try:
-        cases = select(load_cases(head), args.only)
-        setup = preflight(head, args.base, os.environ, args.env_file)
-    except SetupError as err:
+        head = suite_root()
+        setup = preflight(head, args, os.environ)
+        if not setup.plans:
+            print("No affected harnesses and no --only selection.")
+            return 0
+        if args.dry_run:
+            show_plan(setup, args.runs)
+        if setup.problems:
+            raise SetupError("\n".join(setup.problems))
+        if args.dry_run:
+            return 0
+        return execute(head, args, setup)
+    except (SetupError, ValueError, OSError, subprocess.SubprocessError, ImportError) as err:
         print(f"run-evals: {err}", file=sys.stderr)
         return 2
+
+
+def execute(head: Path, args: argparse.Namespace, setup: Setup) -> int:
     head_sha, dirty = head_revision(head)
-    print(f"run-evals: {len(cases)} cases x {args.runs} runs x 2 sides, {args.jobs} jobs; "
+    print(f"run-evals: {', '.join(setup.plans)}, {args.runs} runs x 2 sides, {args.jobs} jobs; "
           f"base {args.base} ({setup.base_sha[:12]})", file=sys.stderr)
-    with eval_sides(head, setup.base_sha) as sides:
-        rows, outcomes = evaluate(cases, sides, setup.auth, args.model, args.runs, args.jobs)
-    header = dict(
-        base_sha=setup.base_sha, base_ref=args.base, head_sha=head_sha, dirty=dirty,
-        model=next((o.model for o in outcomes if o.model), args.model or "unknown"),
-        runs=args.runs, plugins=sorted({p for o in outcomes for p in o.plugins}),
-    )
-    report = render_report(rows, **header)
+    with eval_sides(head, setup) as sides:
+        results = evaluate(setup.plans, sides, args.runs, args.jobs)
+    reports = []
+    findings = {}
+    for name, (rows, outcomes) in results.items():
+        plan = setup.plans[name]
+        header = dict(
+            base_sha=setup.base_sha, base_ref=args.base, head_sha=head_sha, dirty=dirty,
+            model=next((o.model for o in outcomes if o.model), plan.options.model or "unknown"),
+            runs=args.runs, plugins=sorted({p for o in outcomes for p in o.plugins}),
+        )
+        reports.append(f"## {name}\n\n" + render_report(rows, **header))
+        if args.findings:
+            findings[name] = findings_of(plan.cases, rows, outcomes, **header)
+    report = "\n".join(reports)
     if args.out:
         write_output(Path(args.out), report)
         print(f"run-evals: report written to {args.out}", file=sys.stderr)
     else:
         sys.stdout.write(report)
     if args.findings:
-        findings = findings_of(cases, rows, outcomes, **header)
+        if "claude" in findings:
+            findings.update(findings["claude"])
         write_output(Path(args.findings), json.dumps(findings, indent=2))
         print(f"run-evals: findings written to {args.findings}", file=sys.stderr)
-    return exit_code(r.status for r in rows)
+    if any(o.verdict.unsupported for _, outcomes in results.values() for o in outcomes):
+        return 2
+    return exit_code(r.status for rows, _ in results.values() for r in rows)
 
 
 def positive_int(text: str) -> int:
@@ -1270,7 +1366,7 @@ def positive_int(text: str) -> int:
     return value
 
 
-def main() -> int:
+def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=__doc__.splitlines()[0],
         epilog="Case ids: routing/<target> (repeats numbered, e.g. routing/none-1) "
@@ -1280,7 +1376,7 @@ def main() -> int:
     parser.add_argument("--runs", type=positive_int, default=3,
                         help="runs per case per side (default: 3)")
     parser.add_argument("--jobs", type=positive_int, default=4,
-                        help="claude processes at once (default: 4)")
+                        help="harness processes at once (default: 4)")
     parser.add_argument("--model", help="model for every run (default: the config's)")
     parser.add_argument("--only", metavar="GLOB", help="run only the case ids matching GLOB")
     parser.add_argument("--out", metavar="FILE", help="write the report here, not to stdout")
@@ -1288,7 +1384,16 @@ def main() -> int:
                         help="also write the runs and evidence of each case that is neither PASS nor FIXED here, as JSON (directory created if needed)")
     parser.add_argument("--env-file", type=Path, metavar="FILE",
                         help="dotenv file holding the auth variable (default: <suite root>/.env)")
-    args = parser.parse_args()
+    parser.add_argument("--harness", choices=("auto", "all", *HARNESSES), default="auto")
+    parser.add_argument("--claude-model")
+    parser.add_argument("--codex-model")
+    parser.add_argument("--codex-effort", choices=("none", "minimal", "low", "medium", "high", "xhigh"))
+    parser.add_argument("--dry-run", action="store_true", help="show the plan without model calls")
+    return parser.parse_args(argv)
+
+
+def main() -> int:
+    args = parse_args()
     install_stop_handlers()
     try:
         return run(args)

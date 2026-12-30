@@ -28,6 +28,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 SCRIPTS = Path(__file__).resolve().parent
@@ -283,8 +284,8 @@ class RunClaudeTest(unittest.TestCase):
         stream = recording if isinstance(recording, Path) else RECORDINGS / f"{recording}.jsonl"
         cmd = [sys.executable, "-c", FAKE_CLAUDE, str(stream), str(sleep), str(exit_code)]
         with tempfile.TemporaryDirectory() as scratch:
-            return run_evals.run_claude(cmd, dict(os.environ), Path(scratch), timeout,
-                                        route_window)
+            return run_evals.run_process(h.Invocation(tuple(cmd), {}), Path(scratch), timeout,
+                                         run_evals.ClaudeParser(route_window))
 
     def test_process_is_killed_at_an_agent_call(self):
         result = self.run_fake("route-agent", sleep=60, exit_code=0, timeout=30)
@@ -313,6 +314,21 @@ class RunClaudeTest(unittest.TestCase):
         result = self.run_fake("no-route", sleep=0, exit_code=1, timeout=30)
         self.assertEqual(result.exit_status, 1)
         self.assertEqual(result.error_class, "error")
+
+    def test_shell_assertion_can_be_interrupted_with_its_children(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            results = []
+            worker = threading.Thread(target=lambda: results.append(
+                run_evals._run_shell("touch started; sleep 3", Path(tmp), {"PATH": os.defpath})))
+            worker.start()
+            deadline = time.monotonic() + 2
+            while not (Path(tmp) / "started").exists() and time.monotonic() < deadline:
+                time.sleep(0.01)
+            run_evals.kill_live_runs()
+            worker.join(1)
+            self.assertFalse(worker.is_alive())
+            self.assertIsNotNone(results[0][1])
+            self.assertFalse(run_evals._live)
 
     def test_interrupt_stops_live_runs(self):
         # What the SIGINT handler does before cleanup unwinds.
@@ -402,6 +418,155 @@ class LoadEnvTest(unittest.TestCase):
         self.assertIsNone(run_evals.resolve_auth({"ANTHROPIC_API_KEY": ""}, self.path))
 
 
+class RunnerPlanTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.directory = Path(tmp.name)
+        self.coverage = {"claude": {}, "codex": {}}
+        self.enterContext(patch.dict(sys.modules, eval_coverage=SimpleNamespace(
+            validate_coverage=lambda root, cases: self.coverage)))
+        self.enterContext(patch.dict(os.environ, {
+            "PATH": f"{tmp.name}:{os.defpath}", "ANTHROPIC_API_KEY": "claude-placeholder",
+            "CODEX_API_KEY": "codex-placeholder"}, clear=True))
+        self.cli("claude", "echo Claude-test")
+        self.cli("codex", "echo Codex-test --json --ephemeral --strict-config --ignore-rules "
+                 "--no-subagents --no-read-memories --skip-git-repo-check --web-search "
+                 "--sandbox --model --effort")
+
+    def cli(self, name, body):
+        path = self.directory / name
+        path.write_text("#!/bin/sh\n" + body + "\n")
+        path.chmod(0o755)
+
+    def invoke(self, *args):
+        with contextlib.redirect_stdout(io.StringIO()) as out, \
+                contextlib.redirect_stderr(io.StringIO()) as err:
+            code = run_evals.run(run_evals.parse_args([
+                "--base", "HEAD", "--env-file", str(self.directory / "missing"), *args]))
+        return code, out.getvalue() + err.getvalue()
+
+    def test_dry_run_counts_only_runnable_pairs(self):
+        self.coverage["codex"]["routing/why"] = "unobservable"
+        code, output = self.invoke("--harness", "all", "--only", "routing/why", "--dry-run",
+                                   "--runs", "2", "--claude-model", "sonnet")
+        self.assertEqual(code, 0, output)
+        for part in ("claude", "sonnet", "codex", "UNSUPPORTED", "unobservable",
+                     "4 initial", "20 potential confirmation"):
+            self.assertIn(part, output)
+        self.assertNotIn("placeholder", output)
+
+    def test_auto_no_changes_skips_auth_but_only_selects_applicable_harnesses(self):
+        with patch.object(run_evals, "affected_harnesses", return_value={}):
+            code, output = self.invoke("--dry-run")
+            self.assertEqual(code, 0)
+            self.assertIn("No affected", output)
+            code, output = self.invoke("--dry-run", "--only", "routing/why")
+            self.assertEqual(code, 0, output)
+            self.assertIn("12 initial", output)
+            self.assertIn("40 potential confirmation", output)
+
+    def test_ambiguous_model_is_rejected_before_execution(self):
+        for options in [("--harness", "all"), ("--harness", "codex", "--codex-model", "other")]:
+            code, output = self.invoke(*options, "--model", "ambiguous", "--dry-run")
+            self.assertEqual(code, 2)
+            self.assertIn("--model", output)
+
+    def test_codex_only_uses_env_file_fallback_and_no_claude_auth(self):
+        del os.environ["CODEX_API_KEY"]
+        code, output = self.invoke("--dry-run", "--harness", "codex", "--only", "routing/why")
+        self.assertEqual(code, 2)
+        self.assertIn("CODEX_API_KEY", output)
+        path = self.directory / "placeholders"
+        path.write_text("CODEX_API_KEY=file-placeholder\nANTHROPIC_API_KEY=unused\n")
+        args = run_evals.parse_args(["--base", "HEAD", "--harness", "codex", "--env-file",
+                                     str(path), "--only", "routing/why", "--model", "gpt",
+                                     "--codex-effort", "low"])
+        setup = run_evals.preflight(ROOT, args, os.environ)
+        self.assertEqual(setup.plans["codex"].options,
+                         h.Options("gpt", "low", {"CODEX_API_KEY": "file-placeholder"}))
+        os.environ["CODEX_API_KEY"] = "env-placeholder"
+        setup = run_evals.preflight(ROOT, args, os.environ)
+        self.assertEqual(setup.plans["codex"].options.auth, {"CODEX_API_KEY": "env-placeholder"})
+
+    def test_invalid_coverage_stops_before_execution(self):
+        def invalid(root, cases):
+            self.assertEqual(set(cases), {"claude", "codex"})
+            raise ValueError("inventory mismatch")
+
+        with patch.dict(sys.modules, eval_coverage=SimpleNamespace(validate_coverage=invalid)):
+            code, output = self.invoke("--harness", "claude")
+        self.assertEqual(code, 2)
+        self.assertIn("inventory mismatch", output)
+
+    def test_invalid_revision_configuration_is_a_setup_error(self):
+        with patch.object(run_evals.CodexHarness, "prepare", side_effect=ValueError("bad link")):
+            code, output = self.invoke("--harness", "codex", "--only", "routing/why", "--runs", "1")
+        self.assertEqual(code, 2, output)
+        self.assertIn("bad link", output)
+
+    def test_codex_shell_assertions_and_retained_evidence_are_credential_free(self):
+        self.cli("codex", """
+cat <<EOF
+{"type":"item.completed","item":{"id":"a","type":"agent_message","phase":"final_answer","text":"$CODEX_API_KEY"}}
+{"type":"turn.completed"}
+EOF
+""")
+        case = h.BehaviorCase("behavior/check", "prompt", (), 5, False, (
+            {"shell": {"run": 'test -z "$ANTHROPIC_API_KEY$CODEX_API_KEY$CLAUDE_CODE_OAUTH_TOKEN" && echo clean',
+                       "match": ["^clean$"]}},
+        ), None)
+        plan = run_evals.Plan(run_evals.CodexHarness(),
+                              h.Options(auth={"CODEX_API_KEY": "codex-placeholder"}),
+                              [case], [], {}, {})
+        outcome = run_evals.run_one(case, run_evals.Side("head", ROOT), plan, 1)
+        self.assertTrue(outcome.verdict.passed, outcome.verdict.detail)
+        self.assertEqual(outcome.result.actions[0].subject, "<REDACTED>")
+        self.assertNotIn("codex-placeholder", repr(outcome))
+
+    def test_both_clis_get_private_homes_only_their_key_and_live_parser_paths(self):
+        log = self.directory / "runs"
+        for name in ("claude", "codex"):
+            probe = (self.directory / name).read_text()
+            body = f"""
+if [ "$1" = --version ] || [ "$2" = --help ]; then
+{probe}
+exit 0
+fi
+set -eu
+mkdir '{self.directory}/active'
+trap "rmdir '{self.directory}/active'" EXIT
+echo "{name} $HOME $PWD" >> '{log}'
+"""
+            if name == "claude":
+                body += """
+test "$ANTHROPIC_API_KEY" = claude-placeholder
+test -z "${CODEX_API_KEY-}"
+echo '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Skill","input":{"skill":"why"}}]}}'
+echo '{"type":"result","result":"ok"}'
+"""
+            else:
+                body += """
+test "$CODEX_API_KEY" = codex-placeholder
+test -z "${ANTHROPIC_API_KEY-}"
+cat <<EOF
+{"type":"item.started","item":{"id":"a","type":"command_execution"}}
+{"type":"item.completed","item":{"id":"a","type":"command_execution","command":"cat $CODEX_HOME/skills/why/SKILL.md","status":"completed","exit_code":0}}
+{"type":"turn.completed"}
+EOF
+"""
+            self.cli(name, body)
+        before = git_out(ROOT, "worktree", "list", "--porcelain").count("/evals-base-")
+        code, output = self.invoke("--harness", "all", "--only", "routing/why",
+                                   "--jobs", "1", "--runs", "2")
+        self.assertEqual(code, 0, output)
+        self.assertEqual(output.count("pass (route: why)"), 8, output)
+        paths = [Path(path) for line in log.read_text().splitlines() for path in line.split()[1:]]
+        self.assertEqual(len(set(paths)), 16)
+        self.assertFalse(any(path.exists() for path in paths))
+        self.assertEqual(before, git_out(ROOT, "worktree", "list", "--porcelain").count("/evals-base-"))
+
+
 class PreflightTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -422,24 +587,31 @@ class PreflightTest(unittest.TestCase):
         self.addCleanup(path.stop)
         self.no_env_file = Path(tmp.name) / "missing.env"
         self.auth = {"ANTHROPIC_API_KEY": "placeholder"}
+        (self.head / "evals").mkdir()
+        (self.head / "evals/routing.yaml").write_text("- prompt: hi\n  expect: none\n")
+        self.enterContext(patch.dict(sys.modules, eval_coverage=SimpleNamespace(
+            validate_coverage=lambda root, cases: {"claude": {}, "codex": {}})))
+
+    def check_setup(self, auth, base="HEAD"):
+        args = run_evals.parse_args(["--base", base, "--harness", "claude",
+                                     "--env-file", str(self.no_env_file)])
+        return run_evals.preflight(self.head, args, auth)
 
     def test_missing_claude_is_a_setup_error(self):
         with patch.object(run_evals.shutil, "which", return_value=None):
-            with self.assertRaisesRegex(run_evals.SetupError, "claude is not on PATH"):
-                run_evals.preflight(self.head, "HEAD", self.auth, self.no_env_file)
+            self.assertIn("claude is not on PATH", self.check_setup(self.auth).problems[0])
 
     def test_missing_auth_is_a_setup_error_naming_setup_token(self):
-        with self.assertRaisesRegex(run_evals.SetupError, "claude setup-token"):
-            run_evals.preflight(self.head, "HEAD", {}, self.no_env_file)
+        self.assertIn("claude setup-token", self.check_setup({}).problems[0])
 
     def test_unresolvable_base_is_a_setup_error(self):
         with self.assertRaisesRegex(run_evals.SetupError, "--base no-such-ref"):
-            run_evals.preflight(self.head, "no-such-ref", self.auth, self.no_env_file)
+            self.check_setup(self.auth, "no-such-ref")
 
     def test_resolvable_base_yields_its_sha_and_the_auth(self):
-        setup = run_evals.preflight(self.head, "HEAD", self.auth, self.no_env_file)
+        setup = self.check_setup(self.auth)
         self.assertEqual(setup.base_sha, git_out(self.head, "rev-parse", "HEAD").strip())
-        self.assertEqual(setup.auth, self.auth)
+        self.assertEqual(setup.plans["claude"].options.auth, self.auth)
 
     def test_run_exits_2_on_a_setup_error(self):
         args = argparse.Namespace(only=None, base="no-such-ref", env_file=self.no_env_file,
@@ -555,7 +727,7 @@ class BuildConfigTest(unittest.TestCase):
         self.assertEqual(names, ["tracked", "untracked"])
 
     def test_side_home_links_dot_claude_to_its_config_and_both_are_removed(self):
-        with run_evals.side_dirs("head", ROOT) as side:
+        with run_evals.ClaudeHarness().prepare(ROOT) as side:
             self.assertTrue((side.home / ".claude").is_symlink())
             self.assertEqual((side.home / ".claude").resolve(), side.config.resolve())
             self.assertTrue((side.home / ".claude" / "skills" / "why" / "SKILL.md").is_file())
@@ -1287,6 +1459,10 @@ class JudgeTest(unittest.TestCase):
         self.assertIn("Write", verdict.detail)
 
 
+def claude_plan(cases):
+    return run_evals.Plan(run_evals.ClaudeHarness(), h.Options(), cases, [], {}, {})
+
+
 class RunOneTest(unittest.TestCase):
     def test_a_run_that_raises_is_an_error_outcome_not_an_abort(self):
         # An empty before/ makes the fixture's `git commit` fail before claude
@@ -1297,8 +1473,8 @@ class RunOneTest(unittest.TestCase):
             case = run_evals.BehaviorCase(
                 id="behavior/x", prompt="p", allowed_tools=(), timeout=60, stage=False,
                 asserts=({"tool_not_called": ["Write"]},), fixture=fixture)
-            side = run_evals.Side(name="head", config=Path(tmp) / "cfg", home=Path(tmp) / "home")
-            outcome = run_evals.run_one(case, side, {}, model=None, n=1)
+            side = run_evals.Side("head", ROOT)
+            outcome = run_evals.run_one(case, side, claude_plan([case]), n=1)
         self.assertEqual((outcome.case_id, outcome.side), ("behavior/x", "head"))
         self.assertFalse(outcome.verdict.counted)
         self.assertIn("CalledProcessError", outcome.verdict.detail)
@@ -1308,9 +1484,9 @@ class RunOneTest(unittest.TestCase):
 
     def run_routing(self, result) -> object:
         case = run_evals.RoutingCase(id="routing/why", prompt="p", targets=frozenset({"why"}))
-        side = run_evals.Side(name="base", config=Path("/cfg"), home=Path("/home-tmp"))
-        with patch.object(run_evals, "run_claude", return_value=result):
-            return run_evals.run_one(case, side, {}, model=None, n=4)
+        side = run_evals.Side("base", ROOT)
+        with patch.object(run_evals, "run_process", return_value=result):
+            return run_evals.run_one(case, side, claude_plan([case]), n=4)
 
     def test_outcome_carries_its_run_number_and_the_runs_evidence(self):
         outcome = self.run_routing(run_result(
@@ -1347,13 +1523,13 @@ class RunOneTest(unittest.TestCase):
         case = run_evals.BehaviorCase(
             id="behavior/x", prompt="/code-review", allowed_tools=(), timeout=60,
             stage=False, asserts=({"tool_not_called": ["Write"]},), fixture=None)
-        side = run_evals.Side(name="head", config=Path("/cfg"), home=Path("/home-tmp"))
+        side = run_evals.Side("head", ROOT)
         result = run_result(call("Agent", subagent_type="code-reviewer"),
                             call("Bash", parent="toolu_1", command="git diff"),
                             final_text="review")
         with patch.object(run_evals, "prepare_fixture"), \
-                patch.object(run_evals, "run_claude", return_value=result):
-            outcome = run_evals.run_one(case, side, {}, model=None, n=2)
+                patch.object(run_evals, "run_process", return_value=result):
+            outcome = run_evals.run_one(case, side, claude_plan([case]), n=2)
         self.assertEqual(outcome.evidence.calls,
                          ('Agent: {"subagent_type": "code-reviewer"}', "[sub] Bash: git diff"))
 
@@ -1366,8 +1542,8 @@ class RunOneTest(unittest.TestCase):
         """What a routing run's scratch dir holds when claude starts in it."""
         seen = {}
 
-        def fake_run_claude(cmd, env, scratch, timeout, route_window):
-            seen["window"] = route_window
+        def fake_run_claude(invocation, scratch, timeout, parser, secrets):
+            seen["window"] = parser.route_window
             seen["files"] = sorted(p.name for p in scratch.iterdir())
             if (scratch / ".git").is_dir():
                 seen["status"] = sorted(git_out(scratch, "status", "--porcelain").splitlines())
@@ -1376,9 +1552,9 @@ class RunOneTest(unittest.TestCase):
 
         case = run_evals.RoutingCase(id="routing/code-reviewer", prompt="review my changes",
                                      targets=frozenset({"code-reviewer"}), fixture=fixture)
-        side = run_evals.Side(name="head", config=Path("/cfg"), home=Path("/home-tmp"))
-        with patch.object(run_evals, "run_claude", side_effect=fake_run_claude):
-            outcome = run_evals.run_one(case, side, {}, model=None, n=1)
+        side = run_evals.Side("head", ROOT)
+        with patch.object(run_evals, "run_process", side_effect=fake_run_claude):
+            outcome = run_evals.run_one(case, side, claude_plan([case]), n=1)
         self.assertTrue(outcome.verdict.passed, outcome.verdict.detail)
         return seen
 
@@ -1502,8 +1678,8 @@ class ConfirmationTest(unittest.TestCase):
     case. run_one is stubbed: each (case, side) replays a script of passes."""
 
     SIDES = run_evals.Sides(
-        base=run_evals.Side(name="base", config=Path("/cfg-base"), home=Path("/home-base")),
-        head=run_evals.Side(name="head", config=Path("/cfg-head"), home=Path("/home-head")),
+        base=run_evals.Side("base", ROOT),
+        head=run_evals.Side("head", ROOT),
     )
 
     def evaluate(self, scripts: dict[str, tuple[str, str]], on_run=None) -> dict:
@@ -1513,7 +1689,7 @@ class ConfirmationTest(unittest.TestCase):
         self.calls: dict[tuple[str, str], int] = {}
         lock = threading.Lock()
 
-        def fake_run_one(case, side, auth, model, n):
+        def fake_run_one(case, side, plan, n):
             with lock:
                 self.calls[(case.id, side.name)] = self.calls.get((case.id, side.name), 0) + 1
             if on_run:
@@ -1524,8 +1700,26 @@ class ConfirmationTest(unittest.TestCase):
 
         with patch.object(run_evals, "run_one", side_effect=fake_run_one), \
                 contextlib.redirect_stderr(io.StringIO()) as self.progress:
-            rows, self.outcomes = run_evals.evaluate(cases, self.SIDES, {}, None, runs=3, jobs=1)
+            rows, self.outcomes = run_evals.evaluate(
+                {"claude": claude_plan(cases)}, self.SIDES, runs=3, jobs=1)["claude"]
         return {r.case_id: r for r in rows}
+
+    def test_only_the_harness_with_a_regression_gets_confirmation_runs(self):
+        cases = [h.RoutingCase("routing/why", "p", frozenset({"why"}))]
+        plans = {"claude": claude_plan(cases),
+                 "codex": run_evals.Plan(run_evals.CodexHarness(), h.Options(), cases, [], {}, {})}
+
+        def fake_run_one(case, side, plan, n):
+            passed = plan.harness.name == "claude" or side.name == "base"
+            return run_evals.Outcome(case.id, side.name, h.Verdict(passed, True, "stub"), (), "", n)
+
+        with patch.object(run_evals, "run_one", side_effect=fake_run_one), \
+                contextlib.redirect_stderr(io.StringIO()):
+            results = run_evals.evaluate(plans, self.SIDES, runs=3, jobs=2)
+        self.assertEqual(len(results["claude"][1]), 6)
+        self.assertEqual(len(results["codex"][1]), 26)
+        self.assertEqual(results["codex"][0][0].status, "REGRESSION")
+        self.assertEqual(results["claude"][0][0].status, "PASS")
 
     def test_each_outcome_carries_its_run_number_confirmation_runs_numbered_on(self):
         self.evaluate({"routing/pass": ("ppp", "ppp"),
@@ -1725,18 +1919,19 @@ class RunOutputsTest(unittest.TestCase):
     """run() over the real cases, with preflight, the sides, and the model runs stubbed."""
 
     def run_evals(self, tmp: Path, passed: bool, findings: Path | None) -> str:
-        def fake_evaluate(cases, sides, auth, model, runs, jobs):
+        def fake_evaluate(plans, sides, runs, jobs):
+            cases = plans["claude"].cases
             verdict = run_evals.Verdict(passed, True, "stub")
             outcomes = [run_evals.Outcome(c.id, s, verdict, (), "claude-sonnet-5-5", n,
                                           run_evals.RunEvidence((), (), "reply"))
                         for c in cases for s in ("base", "head") for n in range(1, runs + 1)]
-            return run_evals.rows_of(cases, outcomes), outcomes
+            return {"claude": (run_evals.rows_of(cases, outcomes), outcomes)}
 
         out = tmp / f"report-{findings is not None}.md"
-        args = argparse.Namespace(only=None, base="main", env_file=None, runs=2, jobs=1,
+        args = argparse.Namespace(dry_run=False, only=None, base="main", env_file=None, runs=2, jobs=1,
                                   model=None, out=str(out),
                                   findings=str(findings) if findings else None)
-        setup = run_evals.Setup(auth={}, base_sha="0123456789abcdef0123456789abcdef01234567")
+        setup = run_evals.Setup("0" * 40, {"claude": claude_plan(run_evals.load_cases(ROOT))}, [])
         with patch.object(run_evals, "preflight", return_value=setup), \
                 patch.object(run_evals, "eval_sides", return_value=contextlib.nullcontext()), \
                 patch.object(run_evals, "evaluate", side_effect=fake_evaluate), \
