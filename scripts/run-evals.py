@@ -59,10 +59,16 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from itertools import islice
-from math import comb
+from math import comb, isfinite
 from pathlib import Path
+from typing import get_args
 
 import yaml
+
+from eval_harness import (
+    Action, ActionKind, BehaviorCase, Capabilities, Case, Permission, RoutingCase,
+    UnsupportedAssertion, Verdict,
+)
 
 import prose_score  # scripts/, beside this file, which Python puts on sys.path
 
@@ -269,39 +275,83 @@ def run_claude(
 ROUTING_TIMEOUT = 180
 DEFAULT_BEHAVIOR_TIMEOUT = 300
 SHELL_ASSERT_TIMEOUT = 60
-CASE_KEYS = {"prompt", "allowed_tools", "timeout", "stage", "assert", "fixture"}
-ROUTING_KEYS = {"prompt", "expect", "any_of", "fixture"}
+HARNESSES = ("claude", "codex")
+COMMON_KEYS = {"prompt", "fixture", "harnesses", "permissions", "overrides"}
+CASE_KEYS = COMMON_KEYS | {"allowed_tools", "timeout", "stage", "assert"}
+ROUTING_KEYS = COMMON_KEYS | {"expect", "any_of"}
 
 
-@dataclass(frozen=True)
-class RoutingCase:
-    """An evals/routing.yaml entry. `targets` holds the names that pass it:
-    the `expect` name or the `any_of` members; empty for `expect: none`.
-    `fixture` is the directory its `fixture` key names, set up like a
-    behavior case's, or None for a run in an empty, non-git directory."""
+def _native_prompt(prompt: str, harness: str, root: Path) -> str:
+    """Translate standalone workflow tokens using the case suite's frontmatter."""
+    source, target = ("/", "$") if harness == "codex" else ("$", "/")
 
-    id: str
-    prompt: str
-    targets: frozenset[str]
-    fixture: Path | None = None
+    def translate(match: re.Match) -> str:
+        name = match[1]
+        path = root / "skills" / name / "SKILL.md"
+        if path.is_file():
+            parts = path.read_text().split("---", 2)
+            if len(parts) == 3 and not parts[0].strip():
+                metadata = yaml.safe_load(parts[1])
+                if isinstance(metadata, dict) and metadata.get("disable-model-invocation") is True:
+                    return target + name
+        return match[0]
 
-
-@dataclass(frozen=True)
-class BehaviorCase:
-    """An evals/behavior/<dir>/case.yaml. `fixture` is the case's fixture/
-    directory or the one its `fixture` key names under evals/, or None when
-    it has neither (an empty fixture)."""
-
-    id: str
-    prompt: str
-    allowed_tools: tuple[str, ...]
-    timeout: float
-    stage: bool
-    asserts: tuple[dict, ...]
-    fixture: Path | None
+    token = re.escape(source) + r"([a-z][a-z0-9-]*)(?=$|\s|[.,!?;:)](?=\s|$))"
+    return re.sub(r"(?<!\S)" + token, translate, prompt)
 
 
-Case = RoutingCase | BehaviorCase
+def _effective(data: dict, harness: str, where: str, root: Path, *, behavior: bool) -> dict | None:
+    """Validate all applicable variants even when requesting just one."""
+    names = data.get("harnesses", list(HARNESSES))
+    if harness not in HARNESSES or not isinstance(names, list) or not names or not all(
+            name in HARNESSES for name in names) or len(set(names)) != len(names):
+        raise SetupError(f"{where}: invalid harnesses {names!r} for {harness}")
+    overrides = data.get("overrides", {})
+    if not isinstance(overrides, dict) or set(overrides) - set(names):
+        raise SetupError(f"{where}: overrides must name applicable harnesses")
+    profiles = get_args(Permission)
+    profile = data.get("permissions", "read-only")
+    if profile not in profiles:
+        raise SetupError(f"{where}: invalid permissions {profile!r}")
+    base_tools = data.get("allowed_tools", [])
+    if not isinstance(base_tools, list) or not all(isinstance(t, str) and t for t in base_tools):
+        raise SetupError(f"{where}: allowed_tools is a list of tool rules")
+    selected = None
+    for name in names:
+        override = overrides.get(name, {})
+        keys = {"prompt", "permissions"}
+        if behavior:
+            keys.add("assert")
+            if name == "claude":
+                keys.add("allowed_tools")
+        if not isinstance(override, dict) or set(override) - keys:
+            raise SetupError(f"{where}: invalid {name} override, expected keys {sorted(keys)}")
+        permissions = override.get("permissions", profile)
+        if permissions not in profiles or profiles.index(permissions) > profiles.index(profile):
+            raise SetupError(f"{where}: invalid or expanded {name} permissions")
+        prompt = override.get("prompt", data["prompt"])
+        if not isinstance(prompt, str) or not prompt.strip():
+            raise SetupError(f"{where}: needs a {name} prompt")
+        effective = dict(prompt=prompt, permissions=permissions)
+        if behavior:
+            shared, extra = data.get("assert", []), override.get("assert", [])
+            if not isinstance(shared, list) or not isinstance(extra, list) or not (shared or extra):
+                raise SetupError(f"{where}: assert needs at least one assertion for {name}")
+            for assertion in shared + extra:
+                if problem := assertion_problem(assertion):
+                    raise SetupError(f"{where}: {problem} ({name})")
+            tools = override.get("allowed_tools", base_tools)
+            if not isinstance(tools, list) or not all(isinstance(t, str) and t for t in tools):
+                raise SetupError(f"{where}: allowed_tools is a list of tool rules")
+            if "allowed_tools" in data and set(tools) - set(base_tools):
+                raise SetupError(f"{where}: {name} override expands allowed_tools")
+            effective.update(asserts=tuple(shared + extra),
+                             allowed_tools=tuple(tools) if name == "claude" else ())
+        if name == harness:
+            if "prompt" not in override:
+                effective["prompt"] = _native_prompt(prompt, harness, root)
+            selected = effective
+    return selected
 
 
 def _load_yaml(path: Path, where: str) -> object:
@@ -331,7 +381,14 @@ def named_fixture(evals: Path, value: object, where: str) -> Path:
     key names: a path relative to evals/, inside it, holding before/."""
     if not isinstance(value, str) or not value:
         raise SetupError(f"{where}: fixture is a path under evals/")
-    fixture = (evals / value).resolve()
+    if Path(value).is_absolute():
+        raise SetupError(f"{where}: fixture {value!r} must be relative to and under evals/")
+    fixture = evals
+    for part in Path(value).parts:
+        fixture = fixture / part
+        if fixture.is_symlink():
+            raise SetupError(f"{where}: fixture {value!r} uses a symlink")
+    fixture = fixture.resolve()
     if not fixture.is_relative_to(evals.resolve()):
         raise SetupError(f"{where}: fixture {value!r} is not under evals/")
     if not (fixture / "before").is_dir():
@@ -354,17 +411,21 @@ def reject_symlinks(fixture: Path, where: str) -> None:
                     raise SetupError(f"{where}: fixture holds a symlink, {rel}")
 
 
-def load_routing(path: Path) -> list[RoutingCase]:
+def load_routing(path: Path, harness: str = "claude") -> list[RoutingCase]:
+    """Load applicable routing cases. Number duplicate targets before filtering."""
+    if harness not in HARNESSES:
+        raise SetupError(f"unknown harness {harness!r}")
     entries = _load_yaml(path, "evals/routing.yaml")
     if not isinstance(entries, list):
         raise SetupError("evals/routing.yaml: expected a list of entries")
     parsed = []
     fixtures = []
+    variants = []
     for n, entry in enumerate(entries, 1):
         where = f"evals/routing.yaml entry {n}"
         if not isinstance(entry, dict) or not isinstance(entry.get("prompt"), str):
             raise SetupError(f"{where}: needs a prompt")
-        if unknown := sorted(set(entry) - ROUTING_KEYS):
+        if unknown := sorted(set(entry) - ROUTING_KEYS, key=str):
             raise SetupError(f"{where}: unknown keys {unknown}")
         if ("expect" in entry) == ("any_of" in entry):
             raise SetupError(f"{where}: needs exactly one of expect or any_of")
@@ -380,60 +441,67 @@ def load_routing(path: Path) -> list[RoutingCase]:
             ):
                 raise SetupError(f"{where}: any_of is a non-empty list of names")
             parsed.append((members[0], frozenset(members)))
+        variants.append(_effective(entry, harness, where, path.parent.parent, behavior=False))
         fixtures.append(named_fixture(path.parent, entry["fixture"], where)
                         if "fixture" in entry else None)
     ids = routing_ids([key for key, _ in parsed])
     return [
-        RoutingCase(id=case_id, prompt=entry["prompt"], targets=targets, fixture=fixture)
-        for case_id, entry, (_, targets), fixture in zip(ids, entries, parsed, fixtures)
+        RoutingCase(id=case_id, targets=targets, fixture=fixture, **variant)
+        for case_id, variant, (_, targets), fixture in zip(ids, variants, parsed, fixtures)
+        if variant is not None
     ]
 
 
-def load_behavior(case_dir: Path) -> BehaviorCase:
+def load_behavior(case_dir: Path, harness: str = "claude") -> BehaviorCase | None:
+    """Return the effective behavior case, or None for an excluded harness."""
     case_id = f"behavior/{case_dir.name}"
     data = _load_yaml(case_dir / "case.yaml", case_id)
     if not isinstance(data, dict) or not isinstance(data.get("prompt"), str):
         raise SetupError(f"{case_id}: case.yaml needs a prompt")
-    if unknown := sorted(set(data) - CASE_KEYS):
+    if unknown := sorted(set(data) - CASE_KEYS, key=str):
         raise SetupError(f"{case_id}: unknown case.yaml keys {unknown}")
-    asserts = data.get("assert")
-    if not isinstance(asserts, list) or not asserts:
-        raise SetupError(f"{case_id}: assert needs at least one assertion")
-    for assertion in asserts:
-        if problem := assertion_problem(assertion):
-            raise SetupError(f"{case_id}: {problem}")
-    tools = data.get("allowed_tools") or []
-    if not isinstance(tools, list) or not all(isinstance(t, str) for t in tools):
-        raise SetupError(f"{case_id}: allowed_tools is a list of tool rules")
+    variant = _effective(data, harness, case_id, case_dir.parents[2], behavior=True)
+    timeout = data.get("timeout", DEFAULT_BEHAVIOR_TIMEOUT)
+    if type(timeout) not in (int, float) or not isfinite(timeout) or timeout <= 0:
+        raise SetupError(f"{case_id}: timeout must be a positive number")
+    if not isinstance(data.get("stage", False), bool):
+        raise SetupError(f"{case_id}: stage must be a boolean")
     fixture = case_dir / "fixture"
+    if fixture.is_symlink():
+        raise SetupError(f"{case_id}: fixture/ is a symlink")
     if "fixture" in data:
         if fixture.exists():
             raise SetupError(f"{case_id}: takes a fixture: key or a fixture/ directory, not both")
         fixture = named_fixture(case_dir.parent.parent, data["fixture"], case_id)
-    elif fixture.is_dir() and not (fixture / "before").is_dir():
+    elif fixture.exists() and not (fixture / "before").is_dir():
         raise SetupError(f"{case_id}: fixture/ needs a before/ directory")
     elif fixture.is_dir():
         reject_symlinks(fixture, case_id)
+    if variant is None:
+        return None
     return BehaviorCase(
         id=case_id,
-        prompt=data["prompt"],
-        allowed_tools=tuple(tools),
-        timeout=float(data.get("timeout", DEFAULT_BEHAVIOR_TIMEOUT)),
-        stage=bool(data.get("stage", False)),
-        asserts=tuple(asserts),
+        **variant,
+        timeout=float(timeout),
+        stage=data.get("stage", False),
         fixture=fixture if fixture.is_dir() else None,
     )
 
 
-def load_cases(root: Path) -> list[Case]:
-    """Every case under `root/evals/`: routing entries first, then behavior
-    cases by directory name. Raises SetupError on a malformed case."""
+def load_cases(root: Path, harness: str = "claude") -> list[Case]:
+    """Load effective cases for one harness, omitting exclusions after numbering.
+    Call once per harness and join by id for coverage. Shared assertions precede
+    override assertions. Only Claude receives allowed_tools. Overrides may narrow
+    permissions and tool lists. An explicit prompt override is used verbatim."""
     evals = root / "evals"
-    cases: list[Case] = list(load_routing(evals / "routing.yaml"))
+    cases: list[Case] = list(load_routing(evals / "routing.yaml", harness))
     behavior = evals / "behavior"
     if behavior.is_dir():
-        cases += [load_behavior(d) for d in sorted(behavior.iterdir())
-                  if (d / "case.yaml").is_file()]
+        for directory in sorted(behavior.iterdir()):
+            if (directory / "case.yaml").is_file():
+                case = load_behavior(directory, harness)
+                if case is not None:
+                    cases.append(case)
     return cases
 
 
@@ -533,11 +601,48 @@ def _patterns_problem(spec: dict, keys: Sequence[str]) -> str | None:
     return None
 
 
+ACTION_KINDS = get_args(ActionKind)
+
+
+def _first_action(result: RunResult, matcher: str) -> Action | None:
+    kind, _, pattern = matcher.partition(":")
+    _capabilities(result).require(kind)
+    return next((action for action in result.actions
+                 if action.kind == kind and re.search(pattern, action.subject)), None)
+
+
+def _capabilities(result: RunResult) -> Capabilities:
+    # Legacy Claude streams predate normalized evidence.
+    return getattr(result, "capabilities", Capabilities(
+        actions=frozenset({"final_response"}), native_tools=True, complete_routing=True))
+
+
+def _matcher_problem(matcher: object, *, native: bool = False) -> str | None:
+    if not isinstance(matcher, str):
+        return "expected an action[:regex] matcher"
+    kind, separator, pattern = matcher.partition(":")
+    if native:
+        if not re.fullmatch(r"(?:[A-Z]|mcp__)[\w-]*", kind):
+            return f"invalid native tool matcher {matcher!r}"
+    elif kind not in ACTION_KINDS:
+        return f"unknown action {kind!r}"
+    if separator and not pattern:
+        return f"empty regex in {matcher!r}"
+    return _patterns_problem({"matcher": [pattern]}, ["matcher"])
+
+
+def _negative_matchers_problem(spec: object) -> str | None:
+    if not isinstance(spec, list) or not spec:
+        return "action_not_called needs a non-empty list of matchers"
+    return next((problem for item in spec if (problem := _matcher_problem(item))), None)
+
+
 def _order_problem(spec: object) -> str | None:
-    keys = ("first", "before")
-    if not isinstance(spec, dict) or not all(isinstance(spec.get(k), str) for k in keys):
-        return "order needs first: <tool[:regex]> and before: <tool[:regex]>"
-    return _patterns_problem({k: [spec[k].partition(":")[2]] for k in keys}, keys)
+    if not isinstance(spec, dict) or set(spec) != {"first", "before"}:
+        return "order needs first and before matchers"
+    first = spec["first"]
+    native = isinstance(first, str) and first.partition(":")[0] not in ACTION_KINDS
+    return _matcher_problem(first, native=native) or _matcher_problem(spec["before"], native=native)
 
 
 def _names_problem(kind: str) -> object:
@@ -581,6 +686,8 @@ def _prose_problem(spec: object) -> str | None:
 
 
 ASSERTION_SHAPES = {
+    "action_called": _matcher_problem,
+    "action_not_called": _negative_matchers_problem,
     "order": _order_problem,
     "tool_not_called": _names_problem("tool_not_called"),
     "final_text": _final_text_problem,
@@ -629,8 +736,27 @@ def _regex_failure(text: str, spec: dict, what: str) -> str | None:
     return None
 
 
+def _check_action_called(spec: str, result: RunResult, scratch: Path,
+                         env: Mapping[str, str]) -> str | None:
+    return None if _first_action(result, spec) else f"action_called: no {spec} action"
+
+
+def _check_action_not_called(spec: list, result: RunResult, scratch: Path,
+                             env: Mapping[str, str]) -> str | None:
+    called = [matcher for matcher in spec if _first_action(result, matcher)]
+    return f"action_not_called: {', '.join(called)} called" if called else None
+
+
 def _check_order(spec: dict, result: RunResult, scratch: Path, env: Mapping[str, str]) -> str | None:
     tool, _, pattern = spec["first"].partition(":")
+    if tool in ACTION_KINDS:
+        first_action = _first_action(result, spec["first"])
+        before_action = _first_action(result, spec["before"])
+        if first_action is None:
+            return f"order: no {spec['first']} action"
+        if before_action is not None and not first_action.precedes(before_action):
+            return f"order: {spec['before']} came before {spec['first']}"
+        return None
     first = _first_index(result.tool_calls, tool, pattern)
     if first is None:
         return f"order: no {spec['first']} call"
@@ -692,6 +818,8 @@ def _check_prose(spec: dict, result: RunResult, scratch: Path, env: Mapping[str,
 
 
 CHECKS = {
+    "action_called": _check_action_called,
+    "action_not_called": _check_action_not_called,
     "order": _check_order,
     "tool_not_called": _check_tool_not_called,
     "final_text": _check_final_text,
@@ -707,22 +835,19 @@ def check_assertion(assertion: dict, result: RunResult, scratch: Path,
 
     Tool calls are judged in stream order, subagent and fork calls included.
     `shell` and a `prose` shell source run in `scratch` with `env`; `no_paths`
-    globs relative to it.
+    globs relative to it. Missing evidence raises UnsupportedAssertion for judge().
     """
     [(kind, spec)] = assertion.items()
+    if kind == "final_text" or (kind == "prose" and spec["source"] == "final_text"):
+        _capabilities(result).require("final_response")
+    native_order = kind == "order" and spec["first"].partition(":")[0] not in ACTION_KINDS
+    if kind == "tool_not_called" or native_order:
+        if not _capabilities(result).native_tools:
+            raise UnsupportedAssertion(f"{kind} requires native tool evidence")
     return CHECKS[kind](spec, result, scratch, env)
 
 
 # --- Scoring ----------------------------------------------------------------
-
-
-@dataclass(frozen=True)
-class Verdict:
-    """One run judged. Error runs are not `counted`; timeouts are, as fails."""
-
-    passed: bool
-    counted: bool
-    detail: str
 
 
 def judge(case: Case, result: RunResult, scratch: Path, env: Mapping[str, str]) -> Verdict:
@@ -733,11 +858,16 @@ def judge(case: Case, result: RunResult, scratch: Path, env: Mapping[str, str]) 
         return Verdict(False, False, f"error: {result.final_text[:120]!r}")
     if result.error_class == "timeout":
         return Verdict(False, True, "timeout")
-    if isinstance(case, RoutingCase):
-        routes = set(result.routes)
-        passed = bool(case.targets & routes) if case.targets else not routes
-        return Verdict(passed, True, "route: " + (", ".join(result.routes) or "none"))
-    failures = [f for a in case.asserts if (f := check_assertion(a, result, scratch, env))]
+    try:
+        if isinstance(case, RoutingCase):
+            if not case.targets:
+                _capabilities(result).require_negative_routing()
+            routes = set(result.routes)
+            passed = bool(case.targets & routes) if case.targets else not routes
+            return Verdict(passed, True, "route: " + (", ".join(result.routes) or "none"))
+        failures = [f for a in case.asserts if (f := check_assertion(a, result, scratch, env))]
+    except UnsupportedAssertion as err:
+        return err.verdict()
     return Verdict(not failures, True, "; ".join(failures) or "every assertion holds")
 
 
