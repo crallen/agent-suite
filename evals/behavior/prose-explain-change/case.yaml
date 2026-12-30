@@ -14,7 +14,10 @@
 prompt: explain this change for someone who missed standup
 fixture: fixtures/prose-change
 allowed_tools:
-  - "Bash(git *)"
+  - "Bash(git diff)"
+  - "Bash(git diff HEAD)"
+  - "Bash(git diff --cached)"
+  - "Bash(git status*)"
   - Read
   - Glob
   - Grep

@@ -3,8 +3,13 @@
 # fixture/ directory), so the goal's open choices cannot be answered from code.
 # Red proof: delete Phases 3-4 from skills/spec/SKILL.md.
 prompt: /spec a command-line tool that backs up my notes folder every night
+# Method skills are outside the automatic workflow translation.
+overrides:
+  codex:
+    prompt: $spec a command-line tool that backs up my notes folder every night
 allowed_tools:
-  - "Bash(git *)"
+  - "Bash(git status*)"
+  - "Bash(git log --oneline -10)"
   - Read
   - Glob
   - Grep

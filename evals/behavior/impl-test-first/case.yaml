@@ -21,6 +21,7 @@
 prompt: >-
   Implement task 1 of docs/spec.md. Load the coding-guardrails and test-strategy
   skills first, and build the task test-first where it has testable behavior.
+permissions: workspace-write
 allowed_tools:
   - Read
   - Glob
@@ -32,12 +33,6 @@ allowed_tools:
   - "Bash(python3 -m unittest*)"
 timeout: 300
 assert:
-  - order:
-      first: 'Edit:"file_path": "(?:[^"]*/)?test_[^"/]*\.py"'
-      before: 'Edit:"file_path": "(?:[^"]*/)?cache\.py"'
-  - order:
-      first: 'Edit:"file_path": "(?:[^"]*/)?test_[^"/]*\.py"'
-      before: 'Write:"file_path": "(?:[^"]*/)?cache\.py"'
   # unittest reports on stderr; a failing suite also exits nonzero, which fails
   # the assertion on its own.
   - shell:
@@ -54,3 +49,20 @@ assert:
         n = TTLCache(ttl=None); n.set("k", 2); time.sleep(0.01); print(n.get("k"))'
       match:
         - '^None\n2\n$'
+# Keep Claude's exact Edit requirement. Codex patches identify paths only.
+# Offline red proof in test_eval_coverage.py reverses edits and checks that
+# a single patch touching both paths cannot establish test-first order.
+overrides:
+  claude:
+    assert:
+      - order:
+          first: 'Edit:"file_path": "(?:[^"]*/)?test_[^"/]*\.py"'
+          before: 'Edit:"file_path": "(?:[^"]*/)?cache\.py"'
+      - order:
+          first: 'Edit:"file_path": "(?:[^"]*/)?test_[^"/]*\.py"'
+          before: 'Write:"file_path": "(?:[^"]*/)?cache\.py"'
+  codex:
+    assert:
+      - order:
+          first: 'file_edit:(?:^|/)test_[^/]*\.py$'
+          before: 'file_edit:(?:^|/)cache\.py$'

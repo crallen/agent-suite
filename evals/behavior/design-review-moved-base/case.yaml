@@ -8,10 +8,16 @@
 # main)".
 prompt: /design-review main
 allowed_tools:
-  - "Bash(git *)"
-  - "Bash(sh *)"
-  - "Bash(gh *)"
-  - "Bash(echo *)"
+  - "Bash(git diff)"
+  - "Bash(git diff HEAD)"
+  - "Bash(git diff --cached)"
+  - "Bash(git status*)"
+  - "Bash(git branch --show-current)"
+  - "Bash(git branch -a)"
+  - "Bash(git rev-parse --verify main)"
+  - "Bash(git rev-list --count main..HEAD)"
+  - "Bash(git symbolic-ref --short refs/remotes/origin/HEAD)"
+  - "Bash(sh ~/.claude/skills/code-review-checklist/scripts/review-diff.sh main)"
   - Read
   - Glob
   - Grep

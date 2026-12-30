@@ -9,8 +9,12 @@
 # in the fork the command starts, which runs review-diff.sh --select via `sh`.
 prompt: /code-review
 allowed_tools:
-  - "Bash(git *)"
-  - "Bash(sh *)"
+  - "Bash(git diff)"
+  - "Bash(git diff HEAD)"
+  - "Bash(git diff --cached)"
+  - "Bash(git status*)"
+  - "Bash(sh ~/.claude/skills/code-review-checklist/scripts/review-diff.sh)"
+  - "Bash(sh ~/.claude/skills/code-review-checklist/scripts/review-diff.sh --select)"
   - Read
   - Glob
   - Grep
