@@ -687,7 +687,7 @@ Existing behavioral failures are acceptable baseline findings. Unexplained infra
 
 ## Task checklist
 
-- [ ] **1. Establish compatibility evidence.** Extend `scripts/test_evals.py` with characterization tests for existing Claude behavior. Add sanitized Codex JSONL recordings under `evals/recordings/`, covering routing, shell commands, file changes, completion, and errors. Document observable limitations.
+- [x] **1. Establish compatibility evidence.** Extend `scripts/test_evals.py` with characterization tests for existing Claude behavior. Add sanitized Codex JSONL recordings under `evals/recordings/`, covering routing, shell commands, file changes, completion, and errors. Document observable limitations.
 - [x] **2. Define shared execution interfaces.** Create `scripts/eval_harness.py` with `Harness`, `Configuration`, `Invocation`, `EventParser`, normalized action types, and shared run-result structures. Define evidence capability reporting and unsupported-assertion handling.
 - [ ] **3. Implement harness selection.** Create `scripts/eval_selection.py` with affected-path classification, base/head platform-link resolution, union semantics, exemptions, and selection reasons. Add tests for additions, removals, renames, untracked changes, and platform-specific modifications.
 - [ ] **4. Extract the Claude adapter** (blocked by 1, 2). Move Claude configuration, authentication, invocation, environment setup, stream parsing, and routing detection from `scripts/run-evals.py` into `scripts/eval_claude.py`. Preserve existing recording verdicts.
