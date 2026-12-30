@@ -98,6 +98,23 @@ class ConfigurationTests(unittest.TestCase):
         (self.skill / "SKILL.md").write_text("revision one")
         (self.platform / "skills/alpha").symlink_to("../../../skills/alpha")
 
+    def test_batched_reads_require_output_from_selected_revision(self):
+        skill = "---\nname: alpha\ndescription: Fixture skill\n---\n\nRead the fixture."
+        (self.skill / "SKILL.md").write_text(skill)
+        with self.harness.prepare(self.root) as config:
+            for output, expected in [(skill + "\nother output", ("alpha",)),
+                                     ("SKILL.md", ()), (skill.replace("alpha", "beta"), ())]:
+                parser = self.harness.parser(ROUTE, config=config, fixture=self.root)
+                item = {"id": "a", "type": "command_execution", "status": "completed",
+                        "command": f"d={config.config}/skills; cat $d/alpha/SKILL.md; ls",
+                        "exit_code": 0, "aggregated_output": output}
+                for phase in ("started", "completed"):
+                    parser.feed(json.dumps({"type": f"item.{phase}", "item": item}))
+                parser.feed('{"type":"turn.completed"}')
+                result = parser.finish(0, False)
+                self.assertEqual(result.routes, expected)
+                self.assertNotIn("Fixture skill", repr(result))
+
     def test_sessions_get_private_snapshots_of_the_selected_revision(self):
         with self.harness.prepare(self.root) as first:
             (self.skill / "SKILL.md").write_text("revision two")

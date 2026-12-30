@@ -43,6 +43,12 @@ class CodexParser:
         self.routing = isinstance(case, RoutingCase)
         self.skills = config.config / "skills" if config else Path("skills")
         self.installed = {p.name for p in self.skills.iterdir()} if config else None
+        self.skill_prefixes = {}
+        if self.installed:
+            for name in self.installed:
+                skill = self.skills / name / "SKILL.md"
+                if name != ".system" and skill.is_file():
+                    self.skill_prefixes[skill] = skill.read_text()[:256]
         self.warnings = set()
         self.fixture = fixture or Path("$FIXTURE")
         self.visible = set(CAPABILITIES.actions) - {"final_response"}
@@ -75,6 +81,19 @@ class CodexParser:
             return name
         self.warnings.add(f"Read outside selected Codex skills: {path}")
         return None
+
+    def _batched_reads(self, item: dict) -> list[Path]:
+        # A compound command's exit code applies to its last part. Confirm
+        # individual skill reads against the selected revision's output.
+        cmd = item["command"]
+        if str(self.skills) not in cmd or "SKILL.md" not in cmd:
+            return []
+        output = item.get("aggregated_output") or ""
+        matches = []
+        for path, prefix in self.skill_prefixes.items():
+            if path.parent.name in cmd and prefix.startswith("---\nname: ") and prefix in output:
+                matches.append((output.index(prefix), path))
+        return [path for _, path in sorted(matches)]
 
     def feed(self, line: str) -> bool:
         try:
@@ -131,13 +150,15 @@ class CodexParser:
                         continue
                     self.gaps.setdefault(kind, self.sequence)
                     self.visible.discard(kind)
-            elif item.get("status") == "completed" and item.get("exit_code") == 0:
-                for path in paths:
-                    add("file_read", self._path(path))
-                    if name := self._skill(path):
-                        add("skill_load", name)
-                        if self.tools < 3:
-                            self.routes.append(name)
+                paths = self._batched_reads(item)
+            elif item.get("status") != "completed" or item.get("exit_code") != 0:
+                paths = []
+            for path in paths:
+                add("file_read", self._path(path))
+                if name := self._skill(path):
+                    add("skill_load", name)
+                    if self.tools < 3:
+                        self.routes.append(name)
         if native in {"command_execution", "file_change"}:
             self._collect_edits(patch)
         # Direct shell tools have no enclosing exec item on some models.
@@ -176,6 +197,9 @@ class CodexParser:
             error = "timeout"
         elif self.failure or self.pending or self.stop == "eof":
             error = "error"
+            if not self.failure:
+                self.failure = ("Unfinished Codex items: " + ", ".join(sorted(set(self.pending.values())))
+                                if self.pending else "Incomplete Codex stream")
         elif self.stop == "result" and exit_status not in (0, None):
             error = "error"
         system = ()
