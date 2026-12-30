@@ -135,7 +135,7 @@ class RoutingCase:
 class BehaviorCase:
     id: str
     prompt: str
-    allowed_tools: tuple[str, ...]
+    allowed_tools: tuple[str, ...] | None  # None inherits the profile defaults
     timeout: float
     stage: bool
     asserts: tuple[dict, ...]

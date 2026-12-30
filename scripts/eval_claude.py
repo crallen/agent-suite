@@ -433,7 +433,8 @@ class ClaudeHarness:
             shutil.rmtree(config, ignore_errors=True)
 
     def command(self, case: Case, config: Configuration, options: Options) -> Invocation:
-        allowed = () if isinstance(case, RoutingCase) else case.allowed_tools
+        grants = None if isinstance(case, RoutingCase) else case.allowed_tools
+        allowed = grants or ()
         if case.permissions not in self.capabilities.permissions:
             raise UnsupportedAssertion(f"Unknown Claude permissions: {case.permissions}")
         for tool in allowed:
@@ -443,13 +444,13 @@ class ClaudeHarness:
         allowed += tuple(tool.replace("~/.claude", str(config.config))
                          for tool in allowed if REVIEW_SCRIPT in tool)
         denied = ["PowerShell"]
-        if case.permissions == "read-only":
+        if case.permissions == "read-only" or grants == ():
             denied.extend(("Edit", "Write", "MultiEdit", "NotebookEdit"))
             if not any(tool.startswith("Bash(") for tool in allowed):
                 denied.append("Bash")
         elif case.permissions == "workspace-write":
             denied.extend(("Edit(./.git/**)", "Write(./.git/**)", "NotebookEdit(./.git/**)"))
-        if not allowed and case.permissions != "read-only":
+        if grants is None and case.permissions != "read-only":
             allowed = ("Edit", "Write")
             if case.permissions == "git-write":
                 allowed += ("Bash(git *)",)

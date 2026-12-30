@@ -950,6 +950,29 @@ def git_out(repo: Path, *args: str) -> str:
 
 
 class CaseLoadingTest(unittest.TestCase):
+    def test_empty_claude_grants_never_inherit_write_defaults(self):
+        config = h.Configuration(ROOT, Path("/cfg"), Path("/home-tmp"))
+        for profile in ("workspace-write", "git-write"):
+            for rules in ("allowed_tools: []", "allowed_tools: [Read]\noverrides: {claude: {allowed_tools: []}}", ""):
+                with self.subTest(profile=profile, rules=rules):
+                    root = self.write_suite("[]", f"""
+prompt: check
+permissions: {profile}
+{rules}
+assert: [{{no_paths: [unexpected]}}]
+""")
+                    case, = run_evals.load_cases(root)
+                    argv = run_evals.ClaudeHarness().command(case, config, h.Options()).argv
+                    if rules:
+                        self.assertNotIn("--allowedTools", argv)
+                        self.assertIn("dontAsk", argv)
+                        denied = argv[argv.index("--disallowedTools") + 1:]
+                        self.assertTrue({"Edit", "Write", "Bash"} <= set(denied))
+                    else:
+                        self.assertIn("Edit", argv)
+                        self.assertIn("Write", argv)
+                        self.assertEqual("Bash(git *)" in argv, profile == "git-write")
+
     def test_effective_cases_keep_ids_and_add_harness_assertions(self):
         root = self.write_suite("""
 - {prompt: one, expect: none, harnesses: [claude]}

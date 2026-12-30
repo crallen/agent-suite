@@ -87,7 +87,7 @@ class MigrationTests(unittest.TestCase):
     def test_read_only_cases_do_not_grant_git_diff_output(self):
         for case in run_evals.load_cases(ROOT):
             if case.permissions == "read-only":
-                self.assertNotIn("Bash(git diff*)", getattr(case, "allowed_tools", ()), case.id)
+                self.assertNotIn("Bash(git diff*)", getattr(case, "allowed_tools", None) or (), case.id)
 
     def test_codex_method_invocations_use_native_syntax(self):
         for case in run_evals.load_cases(ROOT, "codex"):

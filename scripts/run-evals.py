@@ -411,8 +411,10 @@ def _effective(data: dict, harness: str, where: str, root: Path, *, behavior: bo
                 raise SetupError(f"{where}: allowed_tools is a list of tool rules")
             if "allowed_tools" in data and set(tools) - set(base_tools):
                 raise SetupError(f"{where}: {name} override expands allowed_tools")
-            effective.update(asserts=tuple(shared + extra),
-                             allowed_tools=tuple(tools) if name == "claude" else ())
+            grants = tuple(tools) if name == "claude" else ()
+            if name == "claude" and "allowed_tools" not in data and "allowed_tools" not in override:
+                grants = None
+            effective.update(asserts=tuple(shared + extra), allowed_tools=grants)
         if name == harness:
             if "prompt" not in override:
                 effective["prompt"] = _native_prompt(prompt, harness, root)
@@ -1230,7 +1232,7 @@ def _case_findings(cases: Sequence[Case], rows: Sequence[Row], outcomes: Sequenc
                 fixture=os.path.relpath(case.fixture, suite_root()) if case.fixture else None,
                 timeout=ROUTING_TIMEOUT if routing else case.timeout,
                 stage=False if routing else case.stage,
-                allowed_tools=[] if routing else list(case.allowed_tools),
+                allowed_tools=[] if routing else list(case.allowed_tools or ()),
                 unsupported=row.unsupported,
                 confirmation={"initial": row.initial, "status": row.status,
                               "p_value": gap_p_value(row.base, row.head)} if row.rechecked else None,
