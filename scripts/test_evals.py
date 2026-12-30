@@ -1408,6 +1408,38 @@ class PortableAssertionTest(unittest.TestCase):
                 self.assertFalse(self.judge(assertion, error="error").unsupported)
                 self.assertTrue(self.judge(assertion, error="timeout").counted)
 
+    def codex_verdict(self, assertion, *steps):
+        case = h.BehaviorCase("behavior/c", "go", (), 60, False, (assertion,), None)
+        parser = run_evals.CodexHarness().parser(case)
+        for i, step in enumerate(steps):
+            if step.endswith(".py"):
+                item = {"type": "file_change", "changes": [{"path": step, "kind": "update"}]}
+            else:
+                item = {"type": "command_execution", "command": step, "exit_code": 0}
+            item.update(id=str(i), status="completed")
+            for phase in ("started", "completed"):
+                parser.feed(json.dumps({"type": f"item.{phase}", "item": item}))
+        parser.feed('{"type":"turn.completed"}')
+        return run_evals.judge(case, parser.finish(0, False), ROOT, {})
+
+    def test_codex_positive_read_survives_opaque_commands_but_absence_is_unknown(self):
+        steps = ("git status", "cat skills/why/SKILL.md", "git diff")
+        self.assertTrue(self.codex_verdict({"action_called": "skill_load:why"}, *steps).passed)
+        forbidden = self.codex_verdict({"action_not_called": ["skill_load:why"]}, *steps)
+        self.assertTrue(forbidden.counted)
+        self.assertFalse(forbidden.passed)
+        self.assertTrue(self.codex_verdict({"action_not_called": ["file_edit"]}, *steps).unsupported)
+
+    def test_codex_order_depends_only_on_visibility_through_first_edit(self):
+        order = {"order": {"first": "file_edit:^test_", "before": "file_edit:^cache"}}
+        edits = ("test_cache.py", "cache.py")
+        self.assertTrue(self.codex_verdict(order, *edits, "git diff").passed)
+        self.assertTrue(self.codex_verdict(order, edits[0], "git diff").passed)
+        self.assertTrue(self.codex_verdict(order, "git diff", *edits).unsupported)
+        reversed_order = self.codex_verdict(order, *reversed(edits), "git diff")
+        self.assertTrue(reversed_order.counted)
+        self.assertFalse(reversed_order.passed)
+
     def test_final_text_checks_require_response_visibility(self):
         for assertion in ({"final_text": {"not_match": ["warning"]}},
                           {"prose": {"source": "final_text"}}):
@@ -1980,6 +2012,19 @@ class CombinedTest(unittest.TestCase):
         self.assertEqual(list(single["harnesses"]), ["codex"])
         self.assertNotIn("cases", single)
         self.assertNotIn("comparisons", single)
+
+    def test_native_output_never_enters_findings_or_legacy_calls(self):
+        report = self.sample()
+        rows, outcomes = report.results["codex"]
+        native = {"command": "pwd", "aggregated_output": "private-output"}
+        result = h.RunResult((h.ToolCall("command_execution", native, None),),
+                             (), "reply", "result", 0, "none", (), "",
+                             actions=(h.Action("shell", "pwd", 1, "command_execution", native),))
+        evidence = run_evals.RunEvidence.of(result, subagents=True)
+        outcomes[0] = run_evals.replace(outcomes[0], result=result, evidence=evidence)
+        findings = json.dumps(run_evals.findings_of(report))
+        self.assertIn("pwd", findings)
+        self.assertNotIn("private-output", findings)
 
     def test_missing_route_with_opaque_reads_is_not_a_failure(self):
         case = FindingsTest.PASSING

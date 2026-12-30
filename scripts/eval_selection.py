@@ -43,8 +43,9 @@ def _codex_skills(root: Path, revision: str | None) -> set[str]:
 
 _BOTH = ("claude", "codex")
 _SHARED = {
-    "scripts/check-eval-report.py", "scripts/eval_harness.py",
-    "scripts/eval_sandbox.py", "scripts/eval_selection.py", "scripts/prose_score.py", "scripts/run-evals.py",
+    "scripts/check-eval-report.py", "scripts/eval_coverage.py", "scripts/eval_harness.py",
+    "scripts/eval_sandbox.py", "scripts/eval_selection.py", "scripts/prose_score.py",
+    "scripts/run-evals.py",
     "evals/routing.yaml", "evals/coverage.yaml",
 }
 

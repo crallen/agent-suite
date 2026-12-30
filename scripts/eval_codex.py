@@ -45,6 +45,7 @@ class CodexParser:
         self.warnings = set()
         self.fixture = fixture or Path("$FIXTURE")
         self.visible = set(CAPABILITIES.actions) - {"final_response"}
+        self.gaps = {}
         self.actions = []
         self.calls = []
         self.routes = []
@@ -97,25 +98,30 @@ class CodexParser:
             return False
         self.sequence += 1
 
+        # Command output and patch contents can include private fixture data.
+        arguments = {"command": item["command"]} if native == "command_execution" else {}
+
         def add(kind, subject):
-            self.actions.append(Action(kind, subject, self.sequence, native, item))
+            self.actions.append(Action(kind, subject, self.sequence, native, arguments))
 
         if native == "agent_message" and item.get("phase") == "final_answer":
             self.visible.add("final_response")
             self.final = item["text"]
             add("final_response", self.final)
         elif native == "file_change" and item.get("status") == "completed":
-            self.calls.append(ToolCall(native, item, None))
+            self.calls.append(ToolCall(native, arguments, None))
             for change in item["changes"]:
                 add("file_edit", self._path(Path(change["path"])))
         elif native == "command_execution":
-            self.calls.append(ToolCall(native, item, None))
+            self.calls.append(ToolCall(native, arguments, None))
             add("shell", item["command"])
             paths = _reads(item["command"])
             if not paths:
-                # A shell script can read or mutate arbitrary files. The shared
-                # assertion API uses the same visibility for presence and absence.
-                self.visible.difference_update({"skill_load", "file_read", "file_edit"})
+                # Confirmed actions remain useful. Absence is provable only
+                # before the first command that could hide a read or write.
+                for kind in ("skill_load", "file_read", "file_edit"):
+                    self.gaps.setdefault(kind, self.sequence)
+                    self.visible.discard(kind)
             elif item.get("status") == "completed" and item.get("exit_code") == 0:
                 for path in paths:
                     add("file_read", self._path(path))
@@ -143,7 +149,7 @@ class CodexParser:
         system = ()
         if self.installed is not None:
             system = tuple(sorted(p.parent.name for p in self.skills.glob(".system/*/SKILL.md")))
-        capabilities = replace(CAPABILITIES, actions=frozenset(self.visible))
+        capabilities = replace(CAPABILITIES, actions=frozenset(self.visible), gaps=dict(self.gaps))
         return RunResult(
             tool_calls=tuple(self.calls), routes=tuple(self.routes),
             final_text=self.failure or self.final, stop=self.stop, exit_status=exit_status,

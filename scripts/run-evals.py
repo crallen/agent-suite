@@ -55,7 +55,7 @@ import threading
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import contextmanager
-from dataclasses import asdict, dataclass, replace
+from dataclasses import dataclass, replace
 from itertools import islice
 from math import comb, isfinite
 from pathlib import Path
@@ -672,7 +672,6 @@ ACTION_KINDS = get_args(ActionKind)
 
 def _first_action(result: RunResult, matcher: str) -> Action | None:
     kind, _, pattern = matcher.partition(":")
-    _capabilities(result).require(kind)
     return next((action for action in result.actions
                  if action.kind == kind and re.search(pattern, action.subject)), None)
 
@@ -804,13 +803,19 @@ def _regex_failure(text: str, spec: dict, what: str) -> str | None:
 
 def _check_action_called(spec: str, result: RunResult, scratch: Path,
                          env: Mapping[str, str]) -> str | None:
-    return None if _first_action(result, spec) else f"action_called: no {spec} action"
+    if _first_action(result, spec):
+        return None
+    _capabilities(result).require(spec.partition(":")[0])
+    return f"action_called: no {spec} action"
 
 
 def _check_action_not_called(spec: list, result: RunResult, scratch: Path,
                              env: Mapping[str, str]) -> str | None:
     called = [matcher for matcher in spec if _first_action(result, matcher)]
-    return f"action_not_called: {', '.join(called)} called" if called else None
+    if called:
+        return f"action_not_called: {', '.join(called)} called"
+    _capabilities(result).require(*(matcher.partition(":")[0] for matcher in spec))
+    return None
 
 
 def _check_order(spec: dict, result: RunResult, scratch: Path, env: Mapping[str, str]) -> str | None:
@@ -818,10 +823,16 @@ def _check_order(spec: dict, result: RunResult, scratch: Path, env: Mapping[str,
     if tool in ACTION_KINDS:
         first_action = _first_action(result, spec["first"])
         before_action = _first_action(result, spec["before"])
+        # The earliest confirmed match settles the order only if the
+        # opposite action could not have happened unseen before it.
+        before_kind = spec["before"].partition(":")[0]
         if first_action is None:
+            _capabilities(result).require(tool, through=before_action.sequence if before_action else None)
             return f"order: no {spec['first']} action"
         if before_action is not None and not first_action.precedes(before_action):
+            _capabilities(result).require(tool, through=before_action.sequence)
             return f"order: {spec['before']} came before {spec['first']}"
+        _capabilities(result).require(before_kind, through=first_action.sequence)
         return None
     first = _first_index(result.tool_calls, tool, pattern)
     if first is None:
@@ -1253,11 +1264,14 @@ def _run_finding(outcome: Outcome, legacy: bool) -> dict:
         run["unsupported"] = outcome.verdict.unsupported
         if result:
             run.update(
-                actions=[asdict(action) for action in result.actions],
+                actions=[{"kind": a.kind, "subject": a.subject, "sequence": a.sequence,
+                          "native_type": a.native_type, "parent_tool_use_id": a.parent_tool_use_id}
+                         for a in result.actions],
                 routes=result.routes, final_text=result.final_text,
                 error_class=result.error_class, stop=result.stop, exit_status=result.exit_status,
                 system_skills=result.system_skills, isolation_warnings=result.isolation_warnings,
                 capabilities={"actions": sorted(result.capabilities.actions),
+                              "gaps": dict(result.capabilities.gaps),
                               "complete_routing": result.capabilities.complete_routing,
                               "native_tools": result.capabilities.native_tools,
                               "permissions": sorted(result.capabilities.permissions)},
@@ -1297,7 +1311,9 @@ class RunEvidence:
 
     @classmethod
     def of(cls, result: RunResult, *, subagents: bool) -> RunEvidence:
-        kept = (c for c in result.tool_calls if subagents or c.parent_tool_use_id is None)
+        kept = (c for c in result.tool_calls
+                if c.name not in ("command_execution", "file_change")
+                and (subagents or c.parent_tool_use_id is None))
         calls = tuple(f"{'[sub] ' if c.parent_tool_use_id else ''}{c.name}: "
                       f"{_call_subject(c)[:SUBJECT_CHARS]}"
                       for c in islice(kept, EVIDENCE_CALLS))
