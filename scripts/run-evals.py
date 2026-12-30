@@ -55,7 +55,7 @@ import threading
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import contextmanager
-from dataclasses import asdict, dataclass, replace
+from dataclasses import dataclass, replace
 from itertools import islice
 from math import comb, isfinite
 from pathlib import Path
@@ -1254,7 +1254,9 @@ def _run_finding(outcome: Outcome, legacy: bool) -> dict:
         run["unsupported"] = outcome.verdict.unsupported
         if result:
             run.update(
-                actions=[asdict(action) for action in result.actions],
+                actions=[{"kind": a.kind, "subject": a.subject, "sequence": a.sequence,
+                          "native_type": a.native_type, "parent_tool_use_id": a.parent_tool_use_id}
+                         for a in result.actions],
                 routes=result.routes, final_text=result.final_text,
                 error_class=result.error_class, stop=result.stop, exit_status=result.exit_status,
                 system_skills=result.system_skills, isolation_warnings=result.isolation_warnings,
@@ -1298,7 +1300,9 @@ class RunEvidence:
 
     @classmethod
     def of(cls, result: RunResult, *, subagents: bool) -> RunEvidence:
-        kept = (c for c in result.tool_calls if subagents or c.parent_tool_use_id is None)
+        kept = (c for c in result.tool_calls
+                if c.name not in ("command_execution", "file_change")
+                and (subagents or c.parent_tool_use_id is None))
         calls = tuple(f"{'[sub] ' if c.parent_tool_use_id else ''}{c.name}: "
                       f"{_call_subject(c)[:SUBJECT_CHARS]}"
                       for c in islice(kept, EVIDENCE_CALLS))

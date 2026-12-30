@@ -1906,6 +1906,19 @@ class CombinedTest(unittest.TestCase):
         self.assertNotIn("cases", single)
         self.assertNotIn("comparisons", single)
 
+    def test_native_output_never_enters_findings_or_legacy_calls(self):
+        report = self.sample()
+        rows, outcomes = report.results["codex"]
+        native = {"command": "pwd", "aggregated_output": "private-output"}
+        result = h.RunResult((h.ToolCall("command_execution", native, None),),
+                             (), "reply", "result", 0, "none", (), "",
+                             actions=(h.Action("shell", "pwd", 1, "command_execution", native),))
+        evidence = run_evals.RunEvidence.of(result, subagents=True)
+        outcomes[0] = run_evals.replace(outcomes[0], result=result, evidence=evidence)
+        findings = json.dumps(run_evals.findings_of(report))
+        self.assertIn("pwd", findings)
+        self.assertNotIn("private-output", findings)
+
     def test_missing_route_with_opaque_reads_is_not_a_failure(self):
         case = FindingsTest.PASSING
         result = h.RunResult((), (), "", "result", 0, "none", (), "",

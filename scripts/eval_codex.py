@@ -97,19 +97,22 @@ class CodexParser:
             return False
         self.sequence += 1
 
+        # Command output and patch contents can include private fixture data.
+        arguments = {"command": item["command"]} if native == "command_execution" else {}
+
         def add(kind, subject):
-            self.actions.append(Action(kind, subject, self.sequence, native, item))
+            self.actions.append(Action(kind, subject, self.sequence, native, arguments))
 
         if native == "agent_message" and item.get("phase") == "final_answer":
             self.visible.add("final_response")
             self.final = item["text"]
             add("final_response", self.final)
         elif native == "file_change" and item.get("status") == "completed":
-            self.calls.append(ToolCall(native, item, None))
+            self.calls.append(ToolCall(native, arguments, None))
             for change in item["changes"]:
                 add("file_edit", self._path(Path(change["path"])))
         elif native == "command_execution":
-            self.calls.append(ToolCall(native, item, None))
+            self.calls.append(ToolCall(native, arguments, None))
             add("shell", item["command"])
             paths = _reads(item["command"])
             if not paths:
