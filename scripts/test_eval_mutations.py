@@ -56,6 +56,14 @@ class MutationTests(unittest.TestCase):
         with self.assertRaises(UnsupportedAssertion):
             caps.require("file_read")
 
+    def test_read_only_review_can_establish_no_edits_after_shell_inspection(self):
+        self.parser.finish(0, False)
+        case = run_evals.load_behavior(ROOT / "evals/behavior/chain-composed", "codex")
+        self.parser = CodexHarness().parser(case, fixture=self.root)
+        self.command()
+        self.finish().require("file_edit")
+        self.assertEqual(self.edits, [])
+
     def test_separate_commands_preserve_order_even_when_changes_are_reverted(self):
         self.command("cache.py")
         (self.root / "cache.py").unlink()

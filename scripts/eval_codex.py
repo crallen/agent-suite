@@ -63,7 +63,7 @@ class CodexParser:
         self.stop = "eof"
         self.failure = ""
         self.mutations = None
-        if fixture and isinstance(case, BehaviorCase) and case.permissions == "workspace-write":
+        if fixture and isinstance(case, BehaviorCase):
             self.mutations = FixtureMutations(fixture)
 
     def _path(self, path: Path) -> str:

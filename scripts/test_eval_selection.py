@@ -79,6 +79,8 @@ class SelectionTests(unittest.TestCase):
     def test_platform_and_adapter_changes_select_only_their_harness(self):
         for harness, index in (("claude", "CLAUDE.md"), ("codex", "AGENTS.md")):
             paths = [f"platforms/{harness}/{index}", f"scripts/eval_{harness}.py"]
+            if harness == "codex":
+                paths.append("scripts/eval_mutations.py")
             for path in paths:
                 self.write(path)
             head = self.commit()

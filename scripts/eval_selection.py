@@ -51,6 +51,8 @@ _SHARED = {
 
 
 def _affected(path: str, skills: set[str]) -> tuple[str, ...]:
+    if path == "scripts/eval_mutations.py":
+        return ("codex",)
     if path.startswith("skills/synced/") or path == "platforms/claude/settings.json.example":
         return ()
     for harness in _BOTH:
