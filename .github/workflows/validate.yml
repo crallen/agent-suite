@@ -26,8 +26,12 @@ jobs:
       # supplies it.
       - uses: astral-sh/setup-uv@v10.2.0
       - run: uv run scripts/validate-config.py
-      # The eval runner's own tests: recorded streams, no model calls.
-      - run: uv run scripts/test_evals.py
+      - run: sudo apt-get update && sudo apt-get install -y bubblewrap
+      - name: Run offline eval suites
+        run: |
+          for suite in scripts/test_eval*.py; do
+            uv run "$suite"
+          done
       # The prose scorer's tests, calibrated against evals/prose/samples/.
       - run: uv run scripts/test_prose_score.py
       # US English and common typos; _typos.toml holds the locale and exclusions.

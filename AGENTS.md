@@ -66,8 +66,8 @@ even that skill is shared; its core stays neutral.
 
 Sharing a skill with a platform is opt-in by existence: create
 `platforms/<harness>/skills/<name>` as a symlink to `../../../skills/<name>`.
-`eval-triage` is shared with no platform: it drives this repo's Claude-only eval
-runner.
+`eval-triage` is shared with no platform: it turns the eval runner's Claude
+findings into a fix brief.
 `wayfinder-loop` is the one skill that names a host's tools in its body: it runs
 only inside T3 Code, which hosts both Claude Code and Codex, so it is linked for
 Codex and not Antigravity.
@@ -126,27 +126,54 @@ check that behavior. Routing cases send a prompt and check which skill or agent
 loads. Behavior cases run a workflow skill or a prompt against a fixture repo and assert on its tool
 calls, final text, and the files it leaves.
 
-Run them on any PR that touches `skills/` or `platforms/`, and paste the report into
-the PR body:
+Run the evals from the suite root. The dry run lists the selected harnesses,
+cases, exclusions, estimated CLI runs, and missing prerequisites.
 
 ```sh
-scripts/run-evals.py --base main            # every case, 3 runs per side
-scripts/run-evals.py --only 'behavior/*'    # case ids matching a glob
+scripts/run-evals.py --base origin/main --dry-run
+scripts/run-evals.py --base origin/main --out /tmp/eval-report.md
+scripts/run-evals.py --harness all --base origin/main
+scripts/run-evals.py --harness codex --only 'behavior/*' --runs 1
 ```
 
-The runner builds one Claude Code config from `--base` and one from the working
-tree, uncommitted edits included, and runs every case against both. A PR that
-changes no behavior carries `evals: n/a — <reason>` instead. CI's `eval-report`
-workflow makes no model calls: it fails a PR whose body has neither the report's
-closing marker nor that line. Changes only to `skills/synced/` or
-`platforms/claude/settings.json.example` do not trigger it.
+By default, changes to shared skills, cases, fixtures, or eval infrastructure
+select both harnesses. A platform or adapter change selects its harness.
+The runner checks skill links on both revisions and includes local edits.
+Documentation alone, Antigravity-only changes, `skills/synced/`, and
+`platforms/claude/settings.json.example` require no runs.
 
-The runner needs `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY`. Create a token
-with `claude setup-token`, then export it or copy `.env.example` to `.env` and fill
-it in. A variable already in the environment wins over the file. The runner reads
-`.env` itself and passes the token only to the `claude` processes it starts, so an
-agent running the evals never sees it. A worktree has no `.env` of its own; pass
-`--env-file` with the main checkout's.
+Use `--harness claude`, `codex`, or `all` to override selection. Set
+`--claude-model`, `--codex-model`, and `--codex-effort` to pin settings.
+`--model` works for a single harness. The default `--jobs 4` limits concurrency
+across both. Each invocation uses an isolated configuration for its revision.
+The working tree supplies the cases for both sides.
+
+Claude runs and shell assertions on either harness require Linux with working
+user namespaces and Bubblewrap at `/usr/bin/bwrap`. Preflight checks isolation
+and stops if it fails. Use the standalone Claude executable on PATH. Its sandbox
+mounts system tools and the selected suite inputs read-only. Only the fixture
+persists writes, with `.git` protected unless the profile is `git-write`.
+Claude and its subprocesses share host networking for API access and may see
+the selected Claude credential. Use trusted cases, fixtures and revisions.
+Shell assertions run separately with a read-only fixture, a fresh home, no
+host network and no inherited credentials.
+
+Claude Code requires `CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`) or
+`ANTHROPIC_API_KEY`. Codex uses your ChatGPT subscription by default.
+Run `codex login` and select ChatGPT. The runner links only the file-backed
+login from `CODEX_HOME` (default `~/.codex`) into each temporary Codex home.
+A keyring-only login cannot be used. Run trusted cases only.
+API billing requires both `--codex-auth api-key` and `CODEX_API_KEY`.
+A missing subscription login never triggers an API fallback.
+For key or token authentication, export the variables or
+fill in a local copy of `.env.example` named `.env`. The runner reads the file
+itself. Environment values win. From a worktree, pass `--env-file` with the
+main checkout's path. Keep credentials out of reports and recordings.
+
+Paste the full report including its closing marker into the PR body. CI checks
+the version 2 marker for every affected harness without calling models.
+A targeted `--only` report is partial. When a change has no behavioral effect,
+give the reason on one line with `evals: n/a — <reason>`.
 
 Each case runs `--runs` times per side (default 3), and a side passes at two thirds
 of its counted runs. Runs that end in an error, such as a rate limit, are not
@@ -160,6 +187,13 @@ counted; timeouts count as failures.
 | FIXED | Base fails, head passes |
 | UNSTABLE | A flagged case whose sides still disagree after confirmation, by a gap noise can produce; not evidence of a change |
 | INCONCLUSIVE | A side has fewer than 2 counted runs; re-run the case |
+| UNSUPPORTED | The harness cannot provide the required evidence or permissions |
+| N/A | The case deliberately excludes the harness |
+
+The runner scores each harness independently. Head comparisons highlight
+shared gaps and differences. They do not affect the exit code. A confirmed
+regression exits 1. Setup errors and unexpected coverage loss exit 2 and
+take precedence. Known exclusions contribute no runs.
 
 Three runs are coarse, so the runner confirms what they flag: a case scored
 REGRESSION or FIXED runs 10 more times per side and is rescored on all its runs.
@@ -174,12 +208,12 @@ cases pay for the extra runs. For any other close call, re-run that case with
 `--only <id> --runs 10`. `--runs 1` is a smoke check only: every case comes out
 INCONCLUSIVE.
 
-An isolation warning means a plugin loaded alongside the suite and may have
+A Claude plugin warning means a plugin loaded alongside the suite and may have
 competed for routes. The config turns off the CLI's builtin plugins by name, so a
 Claude Code upgrade that ships a new one brings the warning back: add it to
-`BUILTIN_PLUGINS` in the runner.
+`BUILTIN_PLUGINS` in `scripts/eval_claude.py`.
 
-To triage failures, add `--findings evals/triage/findings.json` to a run. The
+To triage Claude failures, add `--findings evals/triage/findings.json` to a run. The
 runner writes the runs of every case that is neither PASS nor FIXED, on both
 sides, to that file. It creates the directory if needed. Run
 `/eval-triage evals/triage/findings.json` yourself; it writes a brief to
@@ -187,6 +221,19 @@ sides, to that file. It creates the directory if needed. Run
 change, and a separate section of eval-case edits that you apply by hand. Apply a
 suite section with `/skill-builder apply section N of <brief>`, one at a time, then
 prove it with the `--only` command the section names. `evals/triage/` is gitignored.
+
+For each case ID, record both harnesses in `evals/coverage.yaml`. Use
+`portable` for shared expectations, `adapted` for different prompts or checks,
+and `harness-specific` for a single applicable harness. Give a reason under
+`n/a` for exclusions and `unsupported` for missing capabilities. The runner
+checks the inventory against the effective cases before making model calls.
+
+Both case types accept `harnesses` (default both), `permissions` (default
+`read-only`, also `workspace-write` or `git-write`), and `overrides` keyed
+by harness. Overrides can replace prompts or narrow permissions. Behavior
+overrides can add assertions and narrow Claude tool grants. The runner
+translates known workflow tokens between platforms unless a prompt override
+supplies the exact wording.
 
 To add a routing case, add an entry to `evals/routing.yaml`: `expect: <name>`,
 `any_of: [..]` when several targets are honestly correct, or `expect: none` for a
@@ -202,17 +249,23 @@ one shows FIXED.
 A behavior case is a directory `evals/behavior/<case>/` holding `case.yaml` and an
 optional `fixture/` with `before/` (committed) and `after/` (left uncommitted, or
 staged with `stage: true`). `case.yaml` takes `prompt`, `allowed_tools`, `timeout`
-(seconds), `stage`, `fixture`, and `assert`, and no other keys; no fixture may hold a
+(seconds), `stage`, `fixture`, and `assert` alongside the shared fields. No fixture may hold a
 symlink, since scratch copies follow them. `fixture: <path under evals/>` shares a
 fixture such as `fixtures/ttl-cache` the way a routing entry does, in place of a
-`fixture/` directory; a case with both is a setup error. The assertions are `order`,
+`fixture/` directory; a case with both is a setup error. The assertions are `order`, `action_called`, `action_not_called`,
 `tool_not_called`, `final_text`, `shell`, `no_paths`, and `prose`; the eval spec in
 `docs/specs/` defines their shapes, and the existing cases show each in use.
 `prose` scores text with `scripts/prose_score.py` and fails on any metric over its
 limit, quoting the text that tripped it: `prose: {source: final_text}` scores the
 final text, `prose: {source: {shell: <command>}}` a command's stdout in scratch, and
 `limits: {<metric>: <number>}` overrides a default limit for that case.
-`order` takes `first` and `before`, each `<tool[:regex]>`, so `before: Edit:/cache\.py`
+Use `action_called` with one `action[:regex]` matcher or `action_not_called`
+with a list. Match `skill_load`, `agent_start`, `file_read`, `file_edit`, `shell`,
+or `final_response`. In `order`, use two action matchers to require the first
+action before any matching second action. Edits in one patch cannot prove
+strict ordering. See the [multi-harness spec](docs/specs/2026-12-30-multi-harness-evals.md).
+
+For Claude native tool checks, `order` takes `first` and `before`, each `<tool[:regex]>`, so `before: Edit:/cache\.py`
 counts only edits to that file; for any tool but Bash the regex runs against the
 call's input JSON.
 
@@ -222,7 +275,8 @@ without showing that real requests reach the target.
 
 `scripts/test_evals.py` tests the runner's stream parser, assertions, and scoring,
 plus the report check, against `evals/recordings/`. It makes no model calls and runs
-in CI; run it after changing either eval script.
+in CI alongside adapter, coverage, and selection tests. Run all offline eval
+tests with `for suite in scripts/test_eval*.py; do uv run "$suite" || break; done`.
 
 `scripts/test_prose_score.py` tests the scorer one metric at a time and checks its
 calibration: every human sample in `evals/prose/samples/` must pass and every slop

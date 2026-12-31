@@ -26,11 +26,14 @@
 # check requires at least one finding heading, so an empty Findings section
 # cannot pass the trap check vacuously.
 #
-# The Bash rules cover the command's `!` lines (git, ls, find, sort, head, sed,
-# grep, echo) and the measure step's git log. Agent lets the passes and
-# refuters run as code-reviewer subagents.
+# Agent lets the passes and refuters run as code-reviewer subagents.
 fixture: fixtures/spiral-record
 prompt: /record-audit
+# Method skills are outside the automatic workflow translation.
+overrides:
+  codex:
+    prompt: $record-audit
+permissions: workspace-write
 allowed_tools:
   - Agent
   - Skill
@@ -39,15 +42,13 @@ allowed_tools:
   - Grep
   - Write
   - Edit
-  - "Bash(git *)"
-  - "Bash(ls *)"
-  - "Bash(find *)"
-  - "Bash(sort *)"
-  - "Bash(head *)"
-  - "Bash(sed *)"
-  - "Bash(grep *)"
-  - "Bash(echo *)"
-  - "Bash(wc *)"
+  - "Bash(git diff*)"
+  - "Bash(git status*)"
+  - "Bash(git log -1 --format='%H (%D)')"
+  - "Bash(git branch -a --no-merged HEAD)"
+  - "Bash(git log --oneline)"
+  - "Bash(git log --name-only --format=)"
+  - "Bash(git log --stat)"
 timeout: 900
 assert:
   - final_text:

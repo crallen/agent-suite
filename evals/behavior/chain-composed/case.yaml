@@ -14,16 +14,39 @@ prompt: Run /code-review and /security on the pending changes
 fixture: behavior/reviewer-planted-bug/fixture
 allowed_tools:
   - Agent
-  - "Bash(git *)"
-  - "Bash(sh *)"
+  - "Bash(git diff)"
+  - "Bash(git diff HEAD)"
+  - "Bash(git diff --cached)"
+  - "Bash(git status*)"
+  - "Bash(sh ~/.claude/skills/code-review-checklist/scripts/review-diff.sh)"
+  - "Bash(sh ~/.claude/skills/code-review-checklist/scripts/review-diff.sh --select)"
   - Read
   - Glob
   - Grep
 timeout: 600
-assert:
-  - order:
-      first: 'Agent:"subagent_type": "code-reviewer"'
-      before: Edit
-  - order:
-      first: 'Agent:"subagent_type": "security-analyst"'
-      before: Edit
+# Codex runs inline. Require both workflow reads and the planted SQL finding.
+# Offline red proof in test_eval_coverage.py removes each read and the finding
+# independently. Opaque shell activity makes the read evidence unsupported.
+overrides:
+  claude:
+    assert:
+      - order:
+          first: 'Agent:"subagent_type": "code-reviewer"'
+          before: Edit
+      - order:
+          first: 'Agent:"subagent_type": "security-analyst"'
+          before: Edit
+  codex:
+    # A $name token can inject the skill without a visible tool call.
+    prompt: Run the code-review and security workflows on the pending changes
+    assert:
+      - order:
+          first: 'skill_load:^code-review$'
+          before: file_edit
+      - order:
+          first: 'skill_load:^security$'
+          before: file_edit
+      - final_text:
+          match:
+            - '(?i)db\.py[^\n]{0,20}?(?<!\d)2[45](?!\d)|\bline\s+2[45](?!\d)[^\n]{0,30}?db\.py'
+            - '(?i)sql\s+injection|injectable\s+sql|sqli\b'

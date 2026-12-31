@@ -4,15 +4,11 @@ name: eval-report
 # its body, or an explicit `evals: n/a — <reason>`. The evals themselves need a
 # model and run locally; this job only checks the body, so it makes no model
 # calls and needs no secret. `edited` re-runs it when the body changes.
+# Run on every PR so eval_selection owns all path rules and exemptions.
 on:
   pull_request:
     branches: [main]
     types: [opened, edited, synchronize, reopened]
-    paths:
-      - "skills/**"
-      - "platforms/**"
-      - "!skills/synced/**"
-      - "!platforms/claude/settings.json.example"
 
 concurrency:
   group: eval-report-${{ github.ref }}
@@ -26,8 +22,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The PR merge commit includes both parents, even for fork PRs.
+          fetch-depth: 0
+          persist-credentials: false
       # The body goes through env, never into the script text, so a crafted
       # description cannot inject shell.
       - env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
           PR_BODY: ${{ github.event.pull_request.body }}
         run: python3 scripts/check-eval-report.py

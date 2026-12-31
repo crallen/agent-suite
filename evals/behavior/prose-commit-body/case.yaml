@@ -11,6 +11,7 @@
 # Red proof: none yet; the case has not failed on any config.
 prompt: /commit
 fixture: fixtures/prose-change
+permissions: git-write
 stage: true
 allowed_tools:
   - "Bash(git *)"

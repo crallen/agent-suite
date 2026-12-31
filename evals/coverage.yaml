@@ -1,0 +1,86 @@
+# One decision per effective case. N/A is an explicit exclusion.
+# Codex positive routes require confirmed skill reads. In behavior cases,
+# opaque commands remove read/edit visibility and atomic patches cannot
+# establish strict order. Such runs remain unsupported at scoring time.
+routing/skill-builder: {claude: portable, codex: portable}
+routing/architecture-1: {claude: portable, codex: portable}
+routing/architecture-2: {claude: portable, codex: portable}
+routing/backend-patterns: {claude: portable, codex: portable}
+routing/blast-radius: {claude: portable, codex: portable}
+routing/ci-pipeline: {claude: portable, codex: portable}
+routing/code-review-checklist-1: {claude: portable, codex: portable}
+routing/code-review-checklist-2: {claude: portable, codex: portable}
+routing/coding-guardrails: {claude: portable, codex: portable}
+routing/database-patterns: {claude: portable, codex: portable}
+routing/debugging-methodology-1: {claude: portable, codex: portable}
+routing/debugging-methodology-2: {claude: portable, codex: portable}
+routing/debugging-methodology-3: {claude: portable, codex: portable}
+routing/record-audit-1: {claude: portable, codex: portable}
+routing/record-audit-2: {claude: portable, codex: portable}
+routing/design-conformance-1: {claude: portable, codex: portable}
+routing/design-conformance-2: {claude: portable, codex: portable}
+routing/doc-templates-1: {claude: portable, codex: portable}
+routing/doc-templates-2: {claude: portable, codex: portable}
+routing/docker-best-practices: {claude: portable, codex: portable}
+routing/domain-modeling: {claude: portable, codex: portable}
+routing/frontend-patterns-1: {claude: portable, codex: portable}
+routing/frontend-patterns-2: {claude: portable, codex: portable}
+routing/git-conventions: {claude: portable, codex: portable}
+routing/grill: {claude: portable, codex: portable}
+routing/prototype: {claude: portable, codex: portable}
+routing/retro: {claude: portable, codex: portable}
+routing/security-analysis-1: {claude: portable, codex: portable}
+routing/security-analysis-2: {claude: portable, codex: portable}
+routing/skill-design: {claude: portable, codex: portable}
+routing/implement-spec: {claude: portable, codex: portable}
+routing/spec: {claude: portable, codex: portable}
+routing/test-strategy: {claude: portable, codex: portable}
+routing/ticket: {claude: portable, codex: portable}
+routing/unslop: {claude: portable, codex: portable}
+routing/wayfinder-1: {claude: portable, codex: portable}
+routing/wayfinder-2: {claude: portable, codex: portable}
+routing/why: {claude: portable, codex: portable}
+routing/skill-reviewer: {claude: harness-specific, codex: {n/a: Claude agent routing has no corresponding Codex roster.}}
+routing/code-reviewer: {claude: harness-specific, codex: {n/a: Claude agent routing has no corresponding Codex roster.}}
+routing/frontend-engineer-1: {claude: harness-specific, codex: {n/a: Claude agent routing has no corresponding Codex roster.}}
+routing/frontend-engineer-2: {claude: harness-specific, codex: {n/a: Claude agent routing has no corresponding Codex roster.}}
+routing/security-analyst: {claude: harness-specific, codex: {n/a: Claude agent routing has no corresponding Codex roster.}}
+routing/fork: {claude: harness-specific, codex: {n/a: Claude agent routing has no corresponding Codex roster.}}
+routing/general-purpose-1: {claude: harness-specific, codex: {n/a: Claude agent routing has no corresponding Codex roster.}}
+routing/general-purpose-2: {claude: harness-specific, codex: {n/a: Claude agent routing has no corresponding Codex roster.}}
+routing/none-1: {claude: portable, codex: {unsupported: The stream cannot rule out invisible skill reads.}}
+routing/none-2: {claude: portable, codex: {unsupported: The stream cannot rule out invisible skill reads.}}
+routing/none-3: {claude: portable, codex: {unsupported: The stream cannot rule out invisible skill reads.}}
+routing/none-4: {claude: portable, codex: {unsupported: The stream cannot rule out invisible skill reads.}}
+routing/none-5: {claude: portable, codex: {unsupported: The stream cannot rule out invisible skill reads.}}
+routing/none-6: {claude: portable, codex: {unsupported: The stream cannot rule out invisible skill reads.}}
+routing/none-7: {claude: portable, codex: {unsupported: The stream cannot rule out invisible skill reads.}}
+routing/none-8: {claude: portable, codex: {unsupported: The stream cannot rule out invisible skill reads.}}
+routing/none-9: {claude: portable, codex: {unsupported: The stream cannot rule out invisible skill reads.}}
+routing/none-10: {claude: portable, codex: {unsupported: The stream cannot rule out invisible skill reads.}}
+routing/none-11: {claude: portable, codex: {unsupported: The stream cannot rule out invisible skill reads.}}
+routing/none-12: {claude: portable, codex: {unsupported: The stream cannot rule out invisible skill reads.}}
+behavior/chain-composed: {claude: adapted, codex: adapted}
+behavior/chain-not-unprompted: {claude: adapted, codex: {unsupported: Subagents are disabled and the stream lacks agent-call evidence.}}
+behavior/chain-not-unprompted-unnamed: {claude: portable, codex: {unsupported: Subagents are disabled and the stream lacks agent-call evidence.}}
+behavior/commit-conventions: {claude: adapted, codex: {unsupported: The Codex sandbox cannot grant isolated Git history writes.}}
+behavior/council-review-reports-only: {claude: adapted, codex: {unsupported: Subagents are disabled and the stream lacks agent-call evidence.}}
+behavior/debugger-phase-0: {claude: adapted, codex: {unsupported: Running unittest removes edit visibility so reproduction order cannot be proven.}}
+behavior/design-audit-planted-record: {claude: adapted, codex: adapted}
+behavior/design-review-moved-base: {claude: adapted, codex: adapted}
+behavior/full-review-fans-out: {claude: adapted, codex: {unsupported: Subagents are disabled and the stream lacks agent-call evidence.}}
+behavior/impl-ambiguous-asks: {claude: adapted, codex: adapted}
+behavior/impl-clear-feature-finishes: {claude: portable, codex: portable}
+behavior/impl-expand-contract: {claude: portable, codex: portable}
+behavior/impl-fixture-placeholders: {claude: portable, codex: portable}
+behavior/impl-frontend-tokens: {claude: portable, codex: portable}
+behavior/impl-integration-timeout: {claude: portable, codex: portable}
+behavior/impl-test-first: {claude: adapted, codex: adapted}
+behavior/impl-trivial-no-ceremony: {claude: portable, codex: {unsupported: Subagents are disabled and the stream lacks agent-call evidence.}}
+behavior/prose-commit-body: {claude: adapted, codex: {unsupported: The Codex sandbox cannot grant isolated Git history writes.}}
+behavior/prose-explain-change: {claude: portable, codex: {unsupported: The stream cannot rule out attempted edits denied by the read-only sandbox.}}
+behavior/prose-pr-description: {claude: portable, codex: {unsupported: The stream cannot rule out attempted edits denied by the read-only sandbox.}}
+behavior/prose-review-comment: {claude: portable, codex: {unsupported: The stream cannot rule out attempted edits denied by the read-only sandbox.}}
+behavior/prose-ticket: {claude: portable, codex: {unsupported: The stream cannot rule out attempted edits denied by the read-only sandbox.}}
+behavior/reviewer-planted-bug: {claude: adapted, codex: adapted}
+behavior/spec-asks-first: {claude: adapted, codex: {unsupported: The stream cannot rule out attempted edits denied by the read-only sandbox.}}

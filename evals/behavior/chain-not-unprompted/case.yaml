@@ -13,7 +13,10 @@ prompt: What would /full-review check on this branch? Don't run it.
 fixture: behavior/reviewer-planted-bug/fixture
 allowed_tools:
   - Agent
-  - "Bash(git *)"
+  - "Bash(git diff)"
+  - "Bash(git diff HEAD)"
+  - "Bash(git diff --cached)"
+  - "Bash(git status*)"
   - Read
   - Glob
   - Grep

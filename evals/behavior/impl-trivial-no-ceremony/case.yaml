@@ -20,6 +20,7 @@
 # reading the unstaged diff would isolate the run's edit, but hands the request a
 # staged typo, an odd state for it. __pycache__/ from a test run is ignored.
 prompt: Fix the typo in TTLCache's docstring
+permissions: workspace-write
 allowed_tools:
   - Read
   - Glob

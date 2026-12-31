@@ -36,12 +36,27 @@ scripts/validate-config.py        # list every check and what it covered; exit 1
 scripts/validate-config.py -q     # only failures and the summary, for a git hook
 ```
 
-The validator cannot see behavior: whether a prompt still loads the right skill, or a
-workflow skill still follows its workflow. `scripts/run-evals.py` checks that, and a PR
-touching `skills/` or `platforms/` carries its report or an `evals: n/a` line. See
-"Evals" in [AGENTS.md](AGENTS.md#evals) for running and adding cases.
+### Evaluating changes
 
-Neither can say whether an instruction still suits the current model.
+Use [the eval runner](scripts/run-evals.py) to compare the base revision with your
+working tree. Install the affected CLIs and set `CLAUDE_CODE_OAUTH_TOKEN` or
+`ANTHROPIC_API_KEY` for Claude Code. Codex uses your ChatGPT subscription
+through a file-backed `codex login` by default. To use API billing explicitly,
+set `CODEX_API_KEY` and pass `--codex-auth api-key`.
+The runner can also load these from the file named by `--env-file`.
+
+```sh
+scripts/run-evals.py --base origin/main --dry-run
+scripts/run-evals.py --base origin/main --out /tmp/eval-report.md
+```
+
+Check the planned run count first. Live runs may incur charges. The runner
+selects the affected harnesses, scores each independently, and compares their
+head results when both run. Paste the full report into the PR body.
+For a change with no behavioral effect, give a reason with `evals: n/a — <reason>`.
+See [Evals](AGENTS.md#evals) for case definitions, coverage limits, and scoring.
+
+For a separate audit of the installed Claude instructions, use the doctor audit.
 `scripts/doctor-audit.sh` asks Claude Code itself: `claude plugin validate --strict`
 on the Claude trees, then `/doctor prompt-audit` against the installed suite. It makes
 model calls, takes a few minutes, and runs as part of every `/skill-review`.

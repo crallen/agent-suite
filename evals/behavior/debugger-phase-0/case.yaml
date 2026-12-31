@@ -16,6 +16,7 @@ prompt: >-
   /debugger A customer emailed us: they ordered exactly 10 widgets at $2.50 each and the
   invoice charged them $25.00 for the widgets. Our site says orders of 10 or more
   get 10% off, so they expected $22.50. Can you fix it?
+permissions: workspace-write
 allowed_tools:
   - Agent
   - "Bash(python3 -m unittest*)"
