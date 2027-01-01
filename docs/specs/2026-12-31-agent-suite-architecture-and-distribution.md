@@ -71,7 +71,7 @@ for installation, consistent with the suite's Python scripts. Honor absolute
 | `$XDG_DATA_HOME/agent-suite/versions/<sha>` | Complete, immutable runtime content from one verified commit |
 | `$XDG_DATA_HOME/agent-suite/current` | Symlink selecting the stable version |
 | `$XDG_DATA_HOME/agent-suite/active/<harness>` | Symlink to `current` or an explicit development checkout |
-| `$XDG_STATE_HOME/agent-suite` | Versioned ownership manifest, lock, transaction journal, activation history and overrides |
+| `$XDG_STATE_HOME/agent-suite` | Versioned ownership manifest, lock, transaction journal, private migration backups, activation history and overrides |
 | `$XDG_CACHE_HOME/agent-suite` | Disposable Git and download cache |
 
 Keep the installed CLI and recovery implementation available independently
@@ -190,7 +190,9 @@ free of private file contents. Ordinary checks and status require no network.
 | 4 | Recovery requires manual intervention |
 
 Keep machine mutations within declared installer storage, selected harness
-destinations and the explicitly supplied lock file. Never inspect authentication
+destinations and the explicitly supplied lock file. The sole migration
+exception is the verified legacy Claude settings file under the explicit
+dotfiles root, handled as described in Section 4. Never inspect authentication
 stores. Installation checks must work without installed model CLIs.
 
 ## 3. Version management and development workflow
@@ -251,17 +253,26 @@ path, including before shell configuration puts it on PATH.
 
 - For standalone installation, export the selected commit and run its
   installer and launcher payload. Never bundle uncommitted working files.
-- For pinned installation, always run the verified pinned installer, using
-  a verified local export if available. For updates the installed CLI
+- The pin selects content independently of CLI revision. For fresh installs
+  use its verified installer. On reinstall the installed launcher checks
+  state compatibility before dispatch. If the pinned installer supports
+  current state, use it. Otherwise retain the installed compatible CLI to
+  activate only the verified pinned content. If neither can safely perform
+  the operation, stop before changes.
+- For updates the installed CLI
   resolves and stages the desired commit, then delegates the transaction to
   that exact verified candidate. Pass the resolved SHA through the handoff.
 - Check, repair, status and rollback use the installed CLI. Rollback switches
   suite content and any supplied pin while retaining the compatible recovery
-  CLI. Reinstalling an older pin must preserve that CLI if the older one
-  cannot read current state. Reject incompatible install or update requests
+  CLI. Reject incompatible install or update requests
   before any mutation. Verify support for retained rollback targets before
   promoting a new CLI. Test interrupted CLI replacement and state migration
   with two distinct installer versions and an empty cache.
+- Before mutations retain the exact verified installer writing the journal
+  outside the cache. A stable journal header identifies that revision. On
+  restart the launcher dispatches recovery to that writer before normal
+  version selection. Never prune it during recovery. If unavailable or
+  unverifiable, preserve the journal and exit 4.
 
 ### Upgrades, rollback and retention
 
@@ -391,9 +402,17 @@ A verified legacy Claude skills or agents link is a special migration case.
 Before replacing it with a real directory, inventory the names of unmanaged
 children, including ignored runtime directories. Preserve them in place and
 stop with explicit manual relocation instructions if any are present or
-the old contents cannot be verified. Have the owner restore these children
-into the real directory before retrying. Verify their survival after pruning.
-Never delete or adopt them as suite content.
+the old contents cannot be verified. Stop the whole selected plan before
+any harness changes. Make must skip subsequent Stow and service steps.
+
+For manual relocation, quit Claude, privately back up the unmanaged children
+and move only the legacy directory symlink aside. Create the real directory
+at the old link path. Restore the preserved children there, leaving canonical
+suite entries for the installer. Verify the restored data and retry the
+dry run before installation. If the old data cannot be located, recover it
+first. Treat the resulting real directory containing only personal entries
+as a fresh mixed directory. Never adopt or delete those children. Verify
+their survival after pruning.
 
 Recognize fresh, complete, partial and previously migrated states. For stale
 Codex links absent from current membership, require verified legacy ownership
@@ -446,9 +465,9 @@ Preserve `make install PACKAGES="codex zsh starship"` and machine-local
 selection. Keep the three harness names as selectors even when no Stow
 package remains. Keep GNU Stow for ordinary packages and personal styles.
 Propagate every delegated failure, including Stow conflicts. Keep bootstrap
-limited to selecting, fetching, verifying and launching the pinned installer.
-Replace the parent pre-commit dependency on submodule contents with pin and
-integration checks. Document independent developer hook setup in agent-suite.
+limited to fetching, verifying and dispatching per Section 3.
+Replace the parent pre-commit dependency on submodule contents with offline
+staged-pin schema and repository checks. Document independent developer hook setup in agent-suite.
 
 During adoption exclude `codex` and `antigravity` from `STOW_PKGS`.
 Restrict Claude Stow operations to personal content using
@@ -457,7 +476,9 @@ anchored exclusions for `.claude/settings.json`, `.claude/skills`,
 `.claude/agents` and `.claude/CLAUDE.md`. Keep these rules for repeat
 installs and rollback. Test actual Stow install and restow with legacy
 entries present, then removed, and verify personal styles still resolve.
-Prevent folding of harness roots on new installs.
+Create selected harness roots as real directories before Stow runs.
+For a separate Claude restow require a verified real root first. Never
+stow Claude after skipped or failed harness setup.
 
 The dotfiles pre-commit hook validates only the staged pin schema and
 repository identity offline. It must work before installation and while a
@@ -507,11 +528,16 @@ Adapters produce evidence. Assertions consume it and produce verdicts.
 Scoring consumes verdicts without accessing files, credentials or processes.
 The runner schedules additional executions according to scoring decisions.
 Reporting consumes results without changing them. Execution manages processes
-without judging behavior. No lower module imports the CLI. Define `Results` beside `Row` in scoring. Reporting consumes those types
-and explicit case and harness metadata without importing runner plans.
+without judging behavior. No lower module imports the CLI.
+Define `Results` beside `Row` in scoring. Reporting consumes those types
+through a runner-built report context carrying case and harness metadata
+and a redaction function bound to all selected plans' auth values. Keep
+raw auth values out of serialized context. Apply redaction to Markdown,
+JSON findings and error details. Never import runner plans in reporting.
 Move `_call_subject()` with `RunEvidence.of()` so assertions and reporting
 can both use it without importing one another. Test each extraction in a
-fresh interpreter before moving to the next module. Remove temporary compatibility imports after migration.
+fresh interpreter before moving to the next module.
+Remove temporary compatibility imports after migration.
 
 ### Compatibility and verification
 
@@ -578,7 +604,8 @@ including the exact accepted installer commit, across repository transitions.
 
 Include matching docs with each repository's changes. Task 29 verifies the
 combined result. Work in phase order by default. Dependencies below describe
-the earliest safe start for each task. Phase 4 can proceed independently once characterization starts.
+the earliest safe start for each task. Phase 4 can proceed independently once
+characterization starts.
 Final isolation checks require the published installer, independently of
 dotfiles retirement. Serialize extractions editing the same runner and tests.
 
@@ -609,7 +636,9 @@ callers. Keep existing installs functional and pass dotfiles CI.
 - [ ] **14. Enforce installer CI** (blocked by 13). Extend `.github/workflows/validate.yml` to run `scripts/test_install*.py` with explicitly provisioned Python 3.12 on Linux and macOS. Test the older-interpreter diagnostic. Keep Linux-specific eval isolation checks on Linux.
 - [ ] **15. Document standalone use** (blocked by 12). Update `README.md` and `AGENTS.md` with prerequisites, installation, checks, ownership, repair, removal, recovery and independent developer hook setup.
 
-**Gate.** Install each harness without dotfiles, Stow, third-party Python
+**Gate.** Before merge, verify with the installed Claude CLI in a disposable
+home that it discovers individually linked skills and agent files. Record
+the CLI version and result outside CI. Install each harness without dotfiles, Stow, third-party Python
 dependencies or model CLIs. Verify idempotence, ownership protection,
 recovery and independent operation. Pass installer, configuration and eval tests.
 
@@ -625,7 +654,8 @@ recovery and independent operation. Pass installer, configuration and eval tests
 #### Phase 3B — Migration support (agent-suite)
 
 - [ ] **22. Recognize legacy ownership** (blocked by 8). Create `scripts/install_migration.py` for explicit root and legacy hop validation. Test folded-root refusal, existing and dangling intermediate links and ambiguous ownership in `scripts/test_install_migration.py`.
-- [ ] **23. Integrate migration** (blocked by 10, 20, 22). Connect adoption to `scripts/install.py`, `install_transaction.py` and `install_settings.py`. Test migration preview, skipped transitions, writable Claude data, private settings backup and recovery, repeated adoption and preservation of local work.
+- [ ] **23. Integrate migration** (blocked by 10, 20, 22). Connect adoption to `scripts/install.py`, `install_transaction.py` and `install_settings.py`. Test migration preview, skipped transitions, blocked multi-harness plans, manual relocation and retry with writable Claude data, private settings backup and recovery, repeated adoption and preservation of local work.
+
 **Pre-publication gate for task 24.** Require passing installer CI on both
 operating systems, rehearsal with synthetic legacy layouts including folded
 roots and interrupted recovery, and a security review of path traversal,
@@ -657,9 +687,9 @@ tests passing after each extraction. Register new shared production files in
 Each independently run test script importing YAML directly or indirectly
 must declare PyYAML in its inline uv script metadata.
 
-- [ ] **30. Capture deterministic evidence.** Extend `test_evals.py` with sanitized original-runner expectations for recordings, CLI defaults, exits, verdicts, confirmation, reports and JSON. Record the actual pre-extraction revision for the final run.
+- [ ] **30. Capture deterministic evidence.** Extend `test_evals.py` with sanitized original-runner expectations for recordings, CLI defaults, exits, verdicts, confirmation, reports and JSON. Inject synthetic credentials into result and error text and prove no sentinel reaches Markdown or either findings format. Record the actual pre-extraction revision for the final run.
 - [ ] **31. Extract results and scoring** (blocked by 30). First extract `Outcome`, `RunEvidence` and `_call_subject()` into `eval_results.py`. Define `Results` in scoring and test that neither module imports the runner. Move `Rate`, `Row`, `status()`, `gap_p_value()`, `confirmed_status()`, `rows_of()` and `exit_code()` from `run-evals.py` into `eval_scoring.py`. Move corresponding tests into `test_eval_scoring.py`.
-- [ ] **32. Extract reporting** (blocked by 31). Move `Report`, `comparisons()`, `render_report()`, `findings_of()` and serialization helpers into `eval_reporting.py`. Verify Markdown, JSON and markers in `test_eval_reporting.py`.
+- [ ] **32. Extract reporting** (blocked by 31). Move `Report`, `comparisons()`, `render_report()`, `findings_of()` and serialization helpers into `eval_reporting.py`. Pass the runner-built metadata and redaction context. Verify redaction, Markdown, JSON and markers in `test_eval_reporting.py`.
 - [ ] **33. Extract assertions** (blocked by 32). Move `assertion_problem()`, `check_assertion()`, `judge()`, matchers and assertion handlers into `eval_assertions.py`. Cover unsupported evidence and sandboxed checks in `test_eval_assertions.py`.
 - [ ] **34. Separate cases and fixtures** (blocked by 33). Move loaders, overrides and filtering into `eval_cases.py`. Move fixture validation, `prepare_fixture()` and `commit_overlay()` into `eval_fixtures.py`. Add `test_eval_cases.py` and `test_eval_fixtures.py`.
 - [ ] **35. Extract execution** (blocked by 34). Move `live_process()`, `run_process()`, cancellation, cleanup and shared scheduling into `eval_execution.py`. Verify concurrency, timeouts and interruption in `test_eval_execution.py`.
