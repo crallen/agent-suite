@@ -56,7 +56,7 @@ Run one yourself when I name it as a step in a request ("Run /code-review and /s
 | `/babysit` | Watch a PR through CI and review, fixing real findings until it is ready to merge | — (inline) |
 | `/council` | Review a change with reviewers from several model providers in rounds until all approve | — (inline) |
 | `/council-review` | Review a change or PR with reviewers from several model providers in one round; report only, no fixes | — (inline) |
-| `/spec-council` | Review a spec before implementation with a T3 Code multi-model council in rounds until all approve | — (inline) |
+| `/spec-council` | Review a spec before implementation with reviewers from several model providers in rounds until all approve | — (inline) |
 | `/catch-up` | Return to stale work: drop it, rework it, or rebase it, then brief me in plain English | — (inline) |
 | `/wayfinder-loop` | Work a wayfinder map to the end, one fresh T3 Code thread per ticket, committing or pushing between tickets if asked | — (inline) |
 | `/research` | Research a question against primary sources in the background; save cited findings | background subagent |

@@ -17,7 +17,7 @@ Identify which question is being answered — from the user's prompt, the surrou
 
 The two shapes produce very different artifacts — getting this wrong wastes the whole prototype. If the question is genuinely ambiguous and the user isn't reachable, default to whichever shape better matches the surrounding code (a backend module → logic; a page or component → UI) and state the assumption at the top of the prototype.
 
-Build the logic shape yourself. Hand the UI shape to the harness's frontend agent where it has one, since that agent carries the browser tool to check the variants.
+Build the logic shape yourself. For the UI shape, use the host's live browser preview when available, or hand it to the harness's frontend agent where it has one so the variants are checked in a browser.
 
 ## Rules That Apply to Both Shapes
 

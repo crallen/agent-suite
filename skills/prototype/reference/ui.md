@@ -79,7 +79,7 @@ Put the switcher in a single shared component so both sub-shapes can reuse it.
 
 ### 5. Hand It Over
 
-Surface the URL and the `?variant=` keys. The interesting feedback is usually "I want the header from B with the sidebar from C" — that's the actual design they want.
+Surface the URL and the `?variant=` keys. When the host provides a live browser preview and the dev server is running, open the route there so the user can flip variants alongside the conversation. The interesting feedback is usually "I want the header from B with the sidebar from C" — that's the actual design they want.
 
 ### 6. Capture the Answer and Clean Up
 

@@ -40,7 +40,7 @@ Keep it restrained: clean typography, generous spacing, one accent color, no ani
 
 ### 3. Hand It Over
 
-Give the user the file path, or open it for them. The interesting moments are "wait, that shouldn't be possible" or "huh, I assumed X would be different" — those are the bugs in the *idea*. If they want new actions or a new scenario, add them.
+Save the HTML file, and when the host supports inline HTML rendering, render the prototype directly in the conversation as well so the user can drive it immediately; otherwise give the user the file path or open it for them. The interesting moments are "wait, that shouldn't be possible" or "huh, I assumed X would be different" — those are the bugs in the *idea*. If they want new actions or a new scenario, add them.
 
 ### 4. Capture the Answer
 
