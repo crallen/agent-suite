@@ -18,7 +18,7 @@ Today dotfiles pins the suite as a submodule. The same checkout supplies live
 skills and serves as a development workspace. Its branch changes reach installed
 harnesses immediately. In the reviewed dotfiles history, 21 of 30 first-parent
 commits bumped the suite. Dotfiles also tracks an individual link for each
-Codex platform skill. In the reviewed checkout all 53 resolved correctly.
+Codex platform skill. In the reviewed checkout every one resolved correctly.
 
 Two failures reproduced in a disposable dotfiles checkout guide the migration.
 With the source missing, `scripts/links.py --relink` removed a package link
@@ -52,7 +52,8 @@ changes no managed content. Failed upgrades recover the last working state.
 Each repository validates its responsibilities independently.
 
 Leave skill behavior, harness rosters, scoring rules, model selection and
-authentication policy unchanged. Exclude new harnesses, registry publishing,
+authentication policy unchanged. The one exception is how suite-maintenance
+workflows locate a suite checkout, which tasks 15 and 19 adapt to the new layout. Exclude new harnesses, registry publishing,
 scheduled updates, credential management, personal settings synchronization,
 and replacement of Stow for unrelated packages.
 
@@ -70,14 +71,25 @@ for installation, consistent with the suite's Python scripts. Honor absolute
 | `~/.local/bin/agent-suite` | Stable launcher with a recovery path independent of `current` |
 | `$XDG_DATA_HOME/agent-suite/versions/<sha>` | Complete, immutable runtime content from one verified commit |
 | `$XDG_DATA_HOME/agent-suite/current` | Symlink selecting the stable version |
+| `$XDG_DATA_HOME/agent-suite/cli` | Symlink selecting the version whose installer the launcher runs, independent of `current` |
 | `$XDG_DATA_HOME/agent-suite/active/<harness>` | Symlink to `current` or an explicit development checkout |
 | `$XDG_STATE_HOME/agent-suite` | Versioned ownership manifest, lock, transaction journal, private migration backups, activation history and overrides |
 | `$XDG_CACHE_HOME/agent-suite` | Disposable Git and download cache |
 
 Keep the installed CLI and recovery implementation available independently
-of the bootstrap checkout, cache and stable content link. Stage CLI updates
-with the transaction and retain the previous working recovery code until
-verification completes. Reject incompatible state formats before mutation.
+of the bootstrap checkout, cache and stable content link. Every version
+exports its installer modules and a tracked `install-meta.json` holding
+only the minimum and maximum state schema it reads and writes. The installer
+revision is the verified SHA recorded at materialization in the version
+directory name and manifest. The launcher reads that file without importing
+candidate code. Stage
+CLI updates with the transaction and retain the previous working recovery
+code until verification completes. Reject incompatible state formats before
+mutation. Pruning protects the `cli` target, `current`, and any journal writer.
+
+Canonicalize `HOME` and each XDG root once, resolving symlinks in their own
+components, such as macOS `/var` or a symlinked `/home`. Ancestor checks
+reject symlinks only in components below those canonical roots.
 
 For example, `~/.codex/skills/architecture` points through
 `active/codex/platforms/codex/skills/architecture`. In stable mode
@@ -86,13 +98,19 @@ platform link resolves to `skills/architecture` inside that revision. Keep
 the activation path in the installed link instead of flattening it to the
 current commit. Reconcile membership when a revision changes.
 
+All stable harnesses share `current`. Any operation that changes `current`
+plans, validates and reconciles every installed stable harness, not only
+those named by `--harness`, and blocks on a conflict in any of them.
+`--harness` selects which harnesses to install, uninstall or repair. It
+never lets stable harnesses diverge in revision.
+
 ### Harness adapters
 
 | Harness | Suite-managed entries |
 |---|---|
 | Claude Code | `~/.claude/CLAUDE.md`, agents, canonical skills, suite-required hooks and settings defaults |
 | Codex | `~/.codex/AGENTS.md` and individual entries under `~/.codex/skills` from the Codex platform view |
-| Antigravity | `AGENTS.md`, platform skills, hooks and `hooks.json` under `~/.gemini/config` |
+| Antigravity | Four whole-entry links, `AGENTS.md`, `skills`, `hooks` and `hooks.json`, under a real `~/.gemini/config` |
 
 Adapters describe desired entries. Reconciliation, mutation and verification
 are shared. Use whole-directory links only for exclusively managed content.
@@ -143,7 +161,10 @@ settings, credentials, other harnesses and development checkouts.
 4. Persist recovery information before each mutation. Stage replacements on
    the destination filesystem and use atomic renames where supported.
 5. Apply the plan and verify every managed destination against its expected
-   source, required settings, and final resolved path.
+   source and final resolved path, and verify any settings file this
+   transaction seeded or migrated. Missing required rules in a pre-existing
+   settings file never fail the transaction. Install and update commit,
+   print remediation and exit 0. `check` reports the gap and exits 1.
 6. After verification, commit the manifest, history and any requested pin
    update under the journal. Release the lock once the transaction is complete.
 7. On failure restore prior links, state and pin. The next mutating invocation
@@ -175,7 +196,8 @@ visibility across all destinations.
 | `agent-suite update`, `rollback`, `versions`, `prune` | Manage stable revisions under Section 3 |
 | `agent-suite dev enable codex --source "$PWD"`, `dev disable codex`, `dev status` | Manage or display per-harness overrides |
 
-Support `--harness` selection, `--revision` for install and explicit rollback,
+Support repeatable `--harness` selection, `--dotfiles-root` for legacy
+recognition and settings migration, `--revision` for install and explicit rollback,
 `--lock-file` for pinned operations, `--dry-run` for planned mutations and
 `--json` for diagnostics and plans. Machine-readable output includes affected
 harnesses, actions, conflicts, health and revision identities. Keep diagnostics
@@ -212,7 +234,24 @@ task 24. Never use an illustrative SHA, a branch name or a local path as the pin
 Validate schema and repository identity before fetching or executing code.
 Resolve branches or tags to exact commits before materialization. Verify
 the fetched commit against the requested SHA. A matching SHA identifies
-content. The approved repository and reviewed lock change establish trust.
+content. Trust comes from the approved repository's default branch. When
+a revision is fetched, the bootstrap and version store verify it is an
+ancestor of the freshly fetched upstream default branch before executing its
+installer or activating its content. Reject fork-only or unreachable commits,
+since the host may serve them through the parent URL. Fetch with history
+retained, full or `--filter=blob:none`, never `--depth`.
+
+Record the result as provenance for each retained version in the state
+manifest under `$XDG_STATE_HOME/agent-suite`, keyed by SHA, never inside the
+sealed version directory: `upstream` after a passing ancestry check, `local`
+for any export from a local checkout. A later passing check upgrades `local`
+to `upstream`. Local
+exports skip the ancestry check and are the owner's own trust decision,
+including the default `install.py install` and CI merge commits. Offline
+reinstall, rollback, `check` and `status` accept a retained version on its
+recorded provenance without network access. A `local` version needs a
+passing ancestry check before any `--lock-file` operation may write or
+accept it as a pin. Test upstream, local and offline-rollback cases.
 
 Standalone bootstrap from an independent checkout:
 
@@ -223,7 +262,8 @@ python3 scripts/install.py install
 ```
 
 Use the committed revision of the bootstrap checkout unless an explicit
-revision is supplied. Record the choice locally when no lock file is supplied.
+revision is supplied. Record the choice and its `local` provenance when no
+lock file is supplied.
 Export tracked runtime inputs and preserve valid internal links. Exclude
 Git metadata, development artifacts, private files and eval results. Never
 copy the working tree wholesale. Verify the installed CLI and content still
@@ -259,9 +299,12 @@ path, including before shell configuration puts it on PATH.
   current state, use it. Otherwise retain the installed compatible CLI to
   activate only the verified pinned content. If neither can safely perform
   the operation, stop before changes.
-- For updates the installed CLI
-  resolves and stages the desired commit, then delegates the transaction to
-  that exact verified candidate. Pass the resolved SHA through the handoff.
+- For updates the installed CLI resolves the default branch once, verifies
+  ancestry as above and stages the candidate. Dry runs and previews are
+  computed by the installed CLI from the candidate's static metadata and
+  platform views and never execute candidate code. A real update delegates
+  the transaction to that exact verified candidate. Pass the resolved SHA
+  through the handoff.
 - Check, repair, status and rollback use the installed CLI. Rollback switches
   suite content and any supplied pin while retaining the compatible recovery
   CLI. Reject incompatible install or update requests
@@ -271,8 +314,10 @@ path, including before shell configuration puts it on PATH.
 - Before mutations retain the exact verified installer writing the journal
   outside the cache. A stable journal header identifies that revision. On
   restart the launcher dispatches recovery to that writer before normal
-  version selection. Never prune it during recovery. If unavailable or
-  unverifiable, preserve the journal and exit 4.
+  version selection. The header also records a digest of the writer's
+  exported tree, which the launcher checks before running it. Never prune
+  it during recovery. If unavailable or unverifiable, preserve the journal
+  and exit 4.
 
 ### Upgrades, rollback and retention
 
@@ -394,16 +439,30 @@ redirects an entire harness root or config directory into a package.
 Refuse it before traversal or mutation, including folded `~/.codex`,
 `~/.claude`, `~/.gemini` and `~/.gemini/config`. Report the offending link
 and document manual recovery. Stop the harness, privately preserve local
-state, replace only the verified root link with a real directory, restore
-personal entries and recreate the known per-entry links before retrying a
-dry run. Never scan or transfer a folded root's credentials automatically.
+state, replace only the verified root link with a real directory and restore
+personal entries there. Leave suite entries for the installer to create.
+Move the preserved runtime files out of the dotfiles package, keeping the
+private copy, so Stow cannot reinstall or conflict with them. Then retry a
+dry run. Test a folded root containing synthetic runtime files. Never scan
+or transfer a folded root's credentials automatically.
 
 A verified legacy Claude skills or agents link is a special migration case.
-Before replacing it with a real directory, inventory the names of unmanaged
-children, including ignored runtime directories. Preserve them in place and
+A child is managed only if the legacy checkout's committed `HEAD` tree
+(`git ls-tree HEAD`) contains it: a skill directory by its tracked
+`SKILL.md`, an agent by its tracked file. Untracked, ignored and staged but
+uncommitted children, including `synced/` and `.trash/`, are unmanaged. If
+that commit is unavailable, treat ownership as unverified. Test staged
+additions and deletions.
+Before replacing the link with a real directory, inventory the names of
+unmanaged children. Preserve them in place and
 stop with explicit manual relocation instructions if any are present or
 the old contents cannot be verified. Stop the whole selected plan before
 any harness changes. Make must skip subsequent Stow and service steps.
+On a skipped transition the retired package no longer holds these links, so
+they dangle and cannot be verified. They fail closed with relocation
+instructions naming any residual `<dotfiles>/agent-suite/skills` and
+`agents` paths. Other harnesses, and `~/.claude/CLAUDE.md`, still adopt
+automatically once the Claude links are resolved.
 
 For manual relocation, quit Claude, privately back up the unmanaged children
 and move only the legacy directory symlink aside. Create the real directory
@@ -423,16 +482,21 @@ its source is missing.
 
 For Claude, preserve personal output styles, plugins, marketplaces, history
 and unrelated extensions. If `~/.claude/settings.json` is a verified link
-to the old machine-local package file, preserve its contents and restrictive
-permissions in a local file at the harness destination. Stage and verify
+to the old machine-local package file, or is absent while that package file
+exists, preserve its contents in a local file at the harness destination
+written with mode 0600. Never seed defaults over an existing package file. Stage and verify
 the replacement before switching. Keep the original source through successful
-migration and restore the old link on failure. Before committing migration,
+migration. Journal whether the live destination was absent or a link to
+the package file, and on failure restore exactly that prior state. Test
+interruptions in both layouts. Before committing migration,
 verify a private backup outside the package at
 `$XDG_STATE_HOME/agent-suite/backups/<transaction>/settings.json`
 (directory mode 0700, file mode 0600). Retire the package copy only after
 verifying both the backup and live file and rechecking the original identity
-and contents. Journal the path and recovery step. Preserve unexpected changes
-and stop. Report the backup location. Never prune it with suite versions.
+and contents. Retiring the package copy is a journaled step whose rollback
+restores it from the verified backup. If the package copy or live file
+changes after the live write, preserve both and the journal, and exit 4.
+Report the backup location. Never prune it with suite versions.
 A documented return to legacy Stow must preserve newer live edits, restore
 the package file and link explicitly, and verify them before restowing. Stop if its target is unavailable.
 Never print settings contents or place them in Git, version storage, reports
@@ -466,8 +530,9 @@ selection. Keep the three harness names as selectors even when no Stow
 package remains. Keep GNU Stow for ordinary packages and personal styles.
 Propagate every delegated failure, including Stow conflicts. Keep bootstrap
 limited to fetching, verifying and dispatching per Section 3.
-Replace the parent pre-commit dependency on submodule contents with offline
-staged-pin schema and repository checks. Document independent developer hook setup in agent-suite.
+Task 26 replaces the parent pre-commit dependency on submodule contents with
+offline staged-pin schema and repository checks, keeping the existing chaining
+to a clone-local hook. Document independent developer hook setup in agent-suite.
 
 During adoption exclude `codex` and `antigravity` from `STOW_PKGS`.
 Restrict Claude Stow operations to personal content using
@@ -479,6 +544,11 @@ entries present, then removed, and verify personal styles still resolve.
 Create selected harness roots as real directories before Stow runs.
 For a separate Claude restow require a verified real root first. Never
 stow Claude after skipped or failed harness setup.
+
+Keep the dotfiles ignore rules for `codex/.codex/`, `antigravity/.gemini/` and
+`claude/.claude/settings.json` after retirement, because a formerly folded
+root may leave credentials in those package paths. Drop only the negations
+for tracked suite links. Test with a synthetic `auth.json`.
 
 The dotfiles pre-commit hook validates only the staged pin schema and
 repository identity offline. It must work before installation and while a
@@ -511,7 +581,7 @@ independent changes and tests for each responsibility, with no file-size target.
 | `eval_cases.py` | YAML loading, overrides, prompt adaptation, filtering and case IDs |
 | `eval_fixtures.py` | Fixture validation, scratch repositories, Git preparation and overlays |
 | `eval_assertions.py` | Schema checks, action and native matchers, shell assertion coordination and verdicts |
-| `eval_results.py` | Shared `Outcome`, `RunEvidence` and call subject formatting, depending only on harness contracts and the standard library |
+| `eval_results.py` | Shared `Outcome`, `RunEvidence`, call subject formatting, `SetupError`, `redact()` and shared constants such as `HARNESSES` and the timeouts, depending only on harness contracts and the standard library |
 | `eval_scoring.py` | Rates, rows, statistical tests, classifications, confirmation decisions and exit policy |
 | `eval_reporting.py` | Comparisons, Markdown, findings JSON, confirmation presentation and markers |
 | `eval_execution.py` | Processes, streams, shared concurrency, timeouts, cancellation and cleanup |
@@ -530,10 +600,11 @@ The runner schedules additional executions according to scoring decisions.
 Reporting consumes results without changing them. Execution manages processes
 without judging behavior. No lower module imports the CLI.
 Define `Results` beside `Row` in scoring. Reporting consumes those types
-through a runner-built report context carrying case and harness metadata
-and a redaction function bound to all selected plans' auth values. Keep
+through a runner-built report context carrying case and harness metadata,
+the suite root, the routing timeout and a redaction function bound to all selected plans' auth values. Keep
 raw auth values out of serialized context. Apply redaction to Markdown,
-JSON findings and error details. Never import runner plans in reporting.
+JSON findings and error details. Never import runner plans in reporting, and
+never shell out to Git from it.
 Move `_call_subject()` with `RunEvidence.of()` so assertions and reporting
 can both use it without importing one another. Test each extraction in a
 fresh interpreter before moving to the next module.
@@ -614,9 +685,9 @@ dotfiles retirement. Serialize extractions editing the same runner and tests.
 #### Phase 1 — Installation reliability (dotfiles)
 
 - [ ] **1. Characterize legacy installation.** Create `scripts/test_links.py` with disposable Git roots and homes. Exercise `scripts/links.py` and Make selection. Reproduce absent inventory, missing live links and a conflicting Stow destination.
-- [ ] **2. Guard reconciliation** (blocked by 1). Change `codex_expected()` and `main()` in `scripts/links.py` to validate complete sources before any repair or removal. Distinguish missing inventory from a validated empty one.
-- [ ] **3. Verify all live entries** (blocked by 2). Replace the single probe in `check_live()` with exact destination checks for every selected harness. Test missing, dangling and wrong in-repo targets.
-- [ ] **4. Propagate failures** (blocked by 1). Fix `Makefile` targets `relink` and `update` to fail on Stow errors even if later operations succeed. Preserve the existing `install` failure exit and show Stow diagnostics on failure throughout. Test with an isolated conflicting destination.
+- [ ] **2. Guard reconciliation** (blocked by 1). Change `codex_expected()`, `repair()`, `stray_codex_links()` and `main()` in `scripts/links.py` to validate complete sources before any repair or removal. Distinguish missing inventory from a validated empty one. Verify that package ancestors are real directories inside the dotfiles root, and replace or remove only links whose literal target matches the legacy mapping into `agent-suite`. Test refusal for a redirected package directory and an unrelated link.
+- [ ] **3. Verify all live entries** (blocked by 2). Add a `--packages` argument to `scripts/links.py`, falling back to `packages.local` and then to all three harnesses. Replace the single probe in `check_live()` with exact destination checks for every selected harness. Separate package reconciliation from live verification so `--relink` only reconciles the package, and add a `--live` mode run after restowing. Test missing, dangling and wrong in-repo targets, and that one `make relink` repairs a missing live skill.
+- [ ] **4. Propagate failures** (blocked by 3). Fix `Makefile` targets `relink` and `update` to fail on Stow errors even if later operations succeed. Pass `--packages "$(PACKAGES)"` from `check` and `relink`, and run live verification after restowing in `relink`. Preserve the existing `install` failure exit and show Stow diagnostics on failure throughout. Test with an isolated conflicting destination.
 - [ ] **5. Establish dotfiles CI** (blocked by 3, 4). Add `.github/workflows/validate.yml` for isolated link and Make tests and integration checks without personal configuration.
 
 **Gate.** Reproduce the old failures before fixes. Verify missing sources
@@ -631,10 +702,10 @@ callers. Keep existing installs functional and pass dotfiles CI.
 - [ ] **9. Apply and recover plans** (blocked by 8). Create `scripts/install_transaction.py` to lock, journal, recheck ownership, atomically replace, verify and recover entries. Inject interruptions at every mutation stage in `scripts/test_install_transaction.py`.
 - [ ] **10. Manage defaults** (blocked by 7). Create `scripts/install_settings.py` for absent-file seeding and required deny-rule and hook checks. Test preservation of synthetic personal settings in `scripts/test_install_settings.py`.
 - [ ] **11. Implement the CLI** (blocked by 9, 10). Add `scripts/install.py` with install, check, status, repair, uninstall, selection, dry runs, JSON and exit codes. Exercise the public commands in `scripts/test_install_cli.py`.
-- [ ] **12. Bootstrap the standalone installation** (blocked by 11). Add `scripts/install_bootstrap.py` and connect it to `scripts/install.py`. Check the Python minimum, export a verified local commit, stage its protected launcher and initial stable links, and prove operation after removing the bootstrap checkout.
+- [ ] **12. Bootstrap the standalone installation** (blocked by 11). Add `scripts/install_bootstrap.py` and connect it to `scripts/install.py`. Define `install-meta.json`, version provenance and the `cli` pointer from Sections 2 and 3. Check the Python minimum, export a verified local commit, stage its protected launcher and initial stable links, and prove operation after removing the bootstrap checkout.
 - [ ] **13. Verify complete installs** (blocked by 12). Add `scripts/test_install_integration.py` covering fresh and partial installations, conflicts, unmanaged content, recovery, repeated runs, uninstall and absent model CLIs.
 - [ ] **14. Enforce installer CI** (blocked by 13). Extend `.github/workflows/validate.yml` to run `scripts/test_install*.py` with explicitly provisioned Python 3.12 on Linux and macOS. Test the older-interpreter diagnostic. Keep Linux-specific eval isolation checks on Linux.
-- [ ] **15. Document standalone use** (blocked by 12). Update `README.md` and `AGENTS.md` with prerequisites, installation, checks, ownership, repair, removal, recovery and independent developer hook setup.
+- [ ] **15. Document standalone use** (blocked by 12). Update `README.md` and `AGENTS.md` with prerequisites, installation, checks, ownership, repair, removal, recovery and independent developer hook setup. Update `platforms/claude/agents/skill-reviewer.md`, `skills/skill-review/SKILL.md`, `skills/eval-triage/SKILL.md` and `skills/skill-builder/reference/codex.md` so suite-maintenance workflows use the working directory's Git root only when it is a recognized suite checkout, with `skills/`, `platforms/claude/` and `scripts/validate-config.py` present, and otherwise stop with a message that they need a checkout, before running scripts or writing files. Test invocation from an unrelated Git repository. Carry an eval report or `evals: n/a` line for these edits. Record the move from submodule to pinned immutable versions as an ADR in `docs/adr/`, and define pin, stable, activation and development override in `CONTEXT.md`.
 
 **Gate.** Before merge, verify with the installed Claude CLI in a disposable
 home that it discovers individually linked skills and agent files. Record
@@ -647,8 +718,8 @@ recovery and independent operation. Pass installer, configuration and eval tests
 - [ ] **16. Build the revision store** (blocked by 12). Add `scripts/install_versions.py` for Git retrieval, SHA verification, cache reuse and immutable materialization. Reuse the local export from `install_bootstrap.py`. Test unavailable and mismatched commits.
 - [ ] **17. Implement stable transitions** (blocked by 16). Extend `install_versions.py`, `install_state.py` and `install_transaction.py` under `scripts/` for stable activation, per-harness links, history, offline rollback and protected pruning.
 - [ ] **18. Implement pin handling** (blocked by 16). Create `scripts/install_lock.py` with schema, repository and revision checks plus staged atomic pin replacement. Test invalid pins, failed writes and hash-guarded recovery after external pin changes.
-- [ ] **19. Add development overrides** (blocked by 17). Create `scripts/install_dev.py` to validate sources, enable, reconcile, diagnose and disable per-harness overrides. Test nested Git directory warnings, branch changes, dirty and missing checkouts, and stable upgrades.
-- [ ] **20. Complete version commands** (blocked by 17, 18, 19). Extend `scripts/install.py` with update, rollback, versions, prune and dev operations. Integrate pin changes into recovery. Report pinned, stable and development identities in text and JSON.
+- [ ] **19. Add development overrides** (blocked by 15, 17). Create `scripts/install_dev.py` to validate sources, enable, reconcile, diagnose and disable per-harness overrides. Test nested Git directory warnings, branch changes, dirty and missing checkouts, and stable upgrades. Extend the task 15 checkout discovery to fall back to the invoking harness's development override when the working directory is not a recognized suite checkout, validating it the same way. Carry an eval report or `evals: n/a` line for these edits.
+- [ ] **20. Complete version commands** (blocked by 17, 18, 19). Create `scripts/install_launcher.py` for state-compatibility dispatch, handoff to a verified candidate, staged CLI promotion, and journal-header dispatch with digest checks to the retained writer. Extend `scripts/install.py` with update, rollback, versions, prune and dev operations. Integrate pin changes into recovery. Report pinned, stable and development identities in text and JSON.
 - [ ] **21. Verify transitions** (blocked by 20). Add `scripts/test_install_versions.py` for failed and successful upgrades, pin restoration, offline rollback, retention, development isolation and bootstrap across CLI versions.
 
 #### Phase 3B — Migration support (agent-suite)
@@ -664,15 +735,15 @@ Resolve critical and high findings before publishing. Record the tested
 revision and checks in the installer PR. Dotfiles may pin only the verified
 merged revision.
 
-- [ ] **24. Publish a verified installer** (blocked by 14, 15, 21, 23). Update `README.md` and `AGENTS.md` for versions, overrides and migration. Complete review and CI. After the approved upstream merge, verify a clean fetch and record the reachable full commit for the dotfiles pin.
+- [ ] **24. Publish a verified installer** (blocked by 14, 15, 21, 23). Update `README.md` and `AGENTS.md` for versions, overrides and migration, replacing submodule-based setup with standalone and pinned installation while keeping legacy migration notes. Complete review and CI. After the approved upstream merge, verify a clean fetch and record the reachable full commit for the dotfiles pin.
 
 #### Phase 3C — Adoption and retirement (dotfiles unless indicated)
 
 - [ ] **25. Bootstrap the pin** (blocked by 5, 24). Add `agent-suite.lock` and `scripts/bootstrap-agent-suite.py`. Test pinned retrieval, invalid sources and command delegation. Keep the legacy paths available.
-- [ ] **26. Delegate harness operations** (blocked by 25). Change `Makefile` selection, install, status, check, update, rollback, repair, relink, hooks and help. Implement Section 4 exclusions in `claude/.stow-local-ignore` and `STOW_PKGS`. Publish the pre-pull checkout preservation and manual unfold procedures in `README.md` before retirement.
+- [ ] **26. Delegate harness operations** (blocked by 25). Change `Makefile` selection, install, status, check, update, rollback, repair, relink, hooks and help. Implement Section 4 exclusions in `claude/.stow-local-ignore` and `STOW_PKGS`. Remove the `seed-settings` target and its variables, leaving seeding to the installer. Replace `.githooks/pre-commit` with the offline staged-pin check in the same change, and test it with no installation and with drift. Publish the pre-pull checkout preservation and manual unfold procedures in `README.md` and `CLAUDE.md` before retirement.
 - [ ] **27. Rehearse migration** (blocked by 26). Add `scripts/test_agent_suite.py` and extend `.github/workflows/validate.yml` with the Section 4 matrix. Rehearse direct migration, real restows, reversal to legacy dotfiles, and checkout relocation under both recursion settings in disposable clones. Verify local refs, untracked work and settings survive. Block retirement until these checks pass.
-- [ ] **28. Retire legacy integration** (blocked by 27). Use `git rm --cached -- agent-suite` only for the gitlink. Add the residual checkout exclusion to `.gitignore`. Remove its `.gitmodules` entry and the file if empty, tracked suite links, `scripts/links.py` and superseded tests. Update `.githooks/pre-commit`, `Makefile` and CI together. Test offline staged-pin validation with no installation and with drift. Preserve checkout data and unrelated Stow files. Keep regression coverage in the replacement tests.
-- [ ] **29. Verify independent operation** (blocked by 28). Check both repositories' `README.md`, `AGENTS.md`, hook instructions and troubleshooting against clean bootstrap and migration rehearsals. Correct remaining legacy instructions in the owning repository.
+- [ ] **28. Retire legacy integration** (blocked by 27). Use `git rm --cached -- agent-suite` only for the gitlink. Add the residual checkout exclusion to `.gitignore` and keep the runtime ignore rules per Section 4. Remove its `.gitmodules` entry and the file if empty, tracked suite links, `scripts/links.py` and superseded tests. Update `Makefile` and CI together. Preserve checkout data and unrelated Stow files. Keep regression coverage in the replacement tests.
+- [ ] **29. Verify independent operation** (blocked by 28). Check dotfiles `README.md` and `CLAUDE.md` and agent-suite `README.md` and `AGENTS.md`, hook instructions and troubleshooting against clean bootstrap and migration rehearsals. Correct remaining legacy instructions in the owning repository.
 
 **Gate.** Verify the exact committed pin, explicit update and offline rollback,
 independent per-harness development, recovery after failure and safe migration
@@ -685,14 +756,16 @@ All paths below are under `scripts/` unless otherwise indicated. Keep existing
 tests passing after each extraction. Register new shared production files in
 `eval_selection.py` as they land and test both harnesses are selected.
 Each independently run test script importing YAML directly or indirectly
-must declare PyYAML in its inline uv script metadata.
+must declare PyYAML in its inline uv script metadata. Each extraction moves
+the tests' `patch.object` targets to the module where the patched symbol is
+looked up, in the same commit, so no offline test can reach a real harness.
 
 - [ ] **30. Capture deterministic evidence.** Extend `test_evals.py` with sanitized original-runner expectations for recordings, CLI defaults, exits, verdicts, confirmation, reports and JSON. Inject synthetic credentials into result and error text and prove no sentinel reaches Markdown or either findings format. Record the actual pre-extraction revision for the final run.
-- [ ] **31. Extract results and scoring** (blocked by 30). First extract `Outcome`, `RunEvidence` and `_call_subject()` into `eval_results.py`. Define `Results` in scoring and test that neither module imports the runner. Move `Rate`, `Row`, `status()`, `gap_p_value()`, `confirmed_status()`, `rows_of()` and `exit_code()` from `run-evals.py` into `eval_scoring.py`. Move corresponding tests into `test_eval_scoring.py`.
+- [ ] **31. Extract results and scoring** (blocked by 30). First extract `Outcome`, `RunEvidence`, `_call_subject()`, `SetupError`, `redact()` and shared constants into `eval_results.py`. Define `Results` in scoring and test that neither module imports the runner. Move `Rate`, `Row`, `status()`, `gap_p_value()`, `confirmed_status()`, `rows_of()` and `exit_code()` from `run-evals.py` into `eval_scoring.py`. Move corresponding tests into `test_eval_scoring.py`.
 - [ ] **32. Extract reporting** (blocked by 31). Move `Report`, `comparisons()`, `render_report()`, `findings_of()` and serialization helpers into `eval_reporting.py`. Pass the runner-built metadata and redaction context. Verify redaction, Markdown, JSON and markers in `test_eval_reporting.py`.
-- [ ] **33. Extract assertions** (blocked by 32). Move `assertion_problem()`, `check_assertion()`, `judge()`, matchers and assertion handlers into `eval_assertions.py`. Cover unsupported evidence and sandboxed checks in `test_eval_assertions.py`.
-- [ ] **34. Separate cases and fixtures** (blocked by 33). Move loaders, overrides and filtering into `eval_cases.py`. Move fixture validation, `prepare_fixture()` and `commit_overlay()` into `eval_fixtures.py`. Add `test_eval_cases.py` and `test_eval_fixtures.py`.
-- [ ] **35. Extract execution** (blocked by 34). Move `live_process()`, `run_process()`, cancellation, cleanup and shared scheduling into `eval_execution.py`. Verify concurrency, timeouts and interruption in `test_eval_execution.py`.
+- [ ] **33. Extract execution** (blocked by 32). Move `live_process()`, `run_process()`, cancellation, cleanup, stop-handler state and shared scheduling into `eval_execution.py`. Verify concurrency, timeouts and interruption in `test_eval_execution.py`.
+- [ ] **34. Extract assertions** (blocked by 33). Move `assertion_problem()`, `check_assertion()`, `judge()`, matchers and assertion handlers into `eval_assertions.py`, importing process handling from `eval_execution.py`. Cover unsupported evidence and sandboxed checks in `test_eval_assertions.py`.
+- [ ] **35. Separate cases and fixtures** (blocked by 34). Move loaders, overrides and filtering into `eval_cases.py`. Move fixture validation, `prepare_fixture()` and `commit_overlay()` into `eval_fixtures.py`. Add `test_eval_cases.py` and `test_eval_fixtures.py`.
 - [ ] **36. Extract orchestration** (blocked by 35). Move `preflight()`, `eval_sides()`, `run_one()`, `run_all()` and `evaluate()` into `eval_runner.py`. Keep CLI parsing and output in `run-evals.py`. Add `test_eval_runner.py`.
 - [ ] **37. Consolidate test support** (blocked by 36). Move shared builders and loaders into `eval_test_support.py`. Update `test_evals.py`, `test_eval_coverage.py` and `test_eval_mutations.py` to import production modules directly. Audit all shared paths in `test_eval_selection.py`.
 - [ ] **38. Prove deterministic compatibility** (blocked by 37). Run all offline tests, replay task 30 evidence, check CLI help, import direction, spelling, configuration and `check-eval-report.py` enforcement without model CLIs.
