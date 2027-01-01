@@ -69,6 +69,7 @@ plus the one domain skill that fits; adding more crowds out the actual task.
 | `skill-design` | Design principles for writing and reviewing skills well — predictability, information hierarchy, leading words, progressive disclosure, and the failure modes that make a skill unpredictable | Writing or critiquing a skill's content, or a steering file like `CLAUDE.md` or `AGENTS.md` |
 | `skill-review` | Review the suite's skills and agents for correctness, consistency, permissions, and convention fit. Explicit-only: invoke as `$skill-review` | Before and after changing a skill in this suite |
 | `spec` | Dialogue-to-spec workflow: scope gate, one-question-at-a-time clarification with lettered options, recommended approaches, staged design, self-review, and a dated spec file | Turning an ambiguous goal into a design spec |
+| `spec-council` | Review a spec before implementation with a T3 Code multi-model council in rounds until all approve; explicit-only: invoke as `$spec-council` | Stress-testing a spec across model providers before implementing |
 | `test` | Run the project's tests, analyze failures and coverage, and suggest fixes; explicit-only | Running and triaging the test suite |
 | `test-strategy` | House rules for proving correctness — test-first vertical slices, the mock limit, coverage targets by category, test naming, and reserved fixture placeholders. Load when deciding how a change will be verified, writing or reviewing tests, or setting a coverage gate. | Choosing test types, coverage targets, or mocking approach |
 | `ticket` | Spec-to-ticket splitting, story/task and bug templates, naming and identifier rules, testable acceptance-criteria rules, and JIRA/Linear platform notes | Splitting a spec into tracker tickets |
@@ -83,7 +84,7 @@ plus the one domain skill that fits; adding more crowds out the actual task.
 | Goal | Suggested flow |
 |---|---|
 | Ambiguous or cross-cutting change | `spec` → `coding-guardrails` + the domain skill → `test-strategy` → `code-review-checklist` |
-| Building an approved spec | `implement-spec` → `code-review-checklist` |
+| Building an approved spec | `$spec-council` if risky → `implement-spec` → `code-review-checklist` |
 | After a session that went sideways | `retro` |
 | Effort spanning many sessions | `wayfinder` → `spec` → implementation |
 | Stress-testing a plan | `grill` → `domain-modeling` for the terms it sharpens |

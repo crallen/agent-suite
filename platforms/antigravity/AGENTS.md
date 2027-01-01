@@ -14,7 +14,7 @@ knowledge for a particular kind of task.
   `catch-up`, `code-review`, `commit`, `council`, `council-review`, `database-specialist`,
   `debugger`, `design-review`, `docs`, `frontend`, `frontend-audit`, `frontend-critique`,
   `frontend-polish`, `full-review`, `handoff`, `release`, `research`, `security`, `ship`,
-  `skill-review`, `test`, `zoom-out`. Run one when the user invokes it, names it as a step
+  `skill-review`, `spec-council`, `test`, `zoom-out`. Run one when the user invokes it, names it as a step
   in a request, or a workflow skill they invoked declares it ("run the `<name>`
   workflow"): read `~/.gemini/config/skills/<name>/SKILL.md` and follow it inline, one at
   a time. Being named as a step, or declared by a skill the user invoked, counts as
@@ -30,7 +30,7 @@ knowledge for a particular kind of task.
 | Goal | Suggested flow |
 |---|---|
 | Ambiguous or cross-cutting change | `spec` → `coding-guardrails` + the domain skill → `test-strategy` → `code-review-checklist` |
-| Building an approved spec | `implement-spec` → `code-review-checklist` |
+| Building an approved spec | `spec-council` if risky → `implement-spec` → `code-review-checklist` |
 | After a session that went sideways | `retro` |
 | Effort spanning many sessions | `wayfinder` → `spec` → implementation |
 | Stress-testing a plan | `grill` → `domain-modeling` for the terms it sharpens |

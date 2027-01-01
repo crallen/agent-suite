@@ -56,6 +56,7 @@ Run one yourself when I name it as a step in a request ("Run /code-review and /s
 | `/babysit` | Watch a PR through CI and review, fixing real findings until it is ready to merge | — (inline) |
 | `/council` | Review a change with reviewers from several model providers in rounds until all approve | — (inline) |
 | `/council-review` | Review a change or PR with reviewers from several model providers in one round; report only, no fixes | — (inline) |
+| `/spec-council` | Review a spec before implementation with a T3 Code multi-model council in rounds until all approve | — (inline) |
 | `/catch-up` | Return to stale work: drop it, rework it, or rebase it, then brief me in plain English | — (inline) |
 | `/wayfinder-loop` | Work a wayfinder map to the end, one fresh T3 Code thread per ticket, committing or pushing between tickets if asked | — (inline) |
 | `/research` | Research a question against primary sources in the background; save cited findings | background subagent |
@@ -69,7 +70,7 @@ Run one yourself when I name it as a step in a request ("Run /code-review and /s
 | Ambiguous feature or cross-cutting change | `/spec` → the implementation skill for the domain → `/code-review` or `/security` as needed → `/test` → `/commit` |
 | Effort too big to hold in one session | `/wayfinder` to chart the map → `/wayfinder` once per session to work the frontier, or `/wayfinder-loop` to run those sessions back to back → `/spec` → the implementation skill for the domain → `/commit` |
 | Stress-testing a plan or sharpening domain language | `/grill` → the implementation skill for the domain → `/commit` |
-| Multi-task spec built in one run | `/spec` → `/implement-spec` → `/test` → `/commit` |
+| Multi-task spec built in one run | `/spec` → `/spec-council` if risky → `/implement-spec` → `/test` → `/commit` |
 | Turning a spec into tracker tickets | `/spec` → `/ticket` |
 | Exploring a design before committing to it | `/prototype` → `/spec` if needed → the implementation skill for the domain → `/commit` |
 | Improving codebase architecture or testability | `/zoom-out` (orient first) → `/architecture` → the implementation skill for the domain → `/test` → `/commit` |
