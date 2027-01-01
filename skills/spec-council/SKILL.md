@@ -56,9 +56,10 @@ Design record: <paths to CONTEXT.md, docs/adr/, and repo steering docs if presen
 Read the spec in full and verify its claims against the actual codebase and design
 record. Check:
 1. Codebase reality: referenced files, symbols, callers, invariants, and existing mechanisms.
-2. Design and conventions: ADR precedent, ownership, domain terms, and repo conventions.
-3. Soundness: failure modes, edge cases, data integrity, security/trust boundaries, and over-engineering.
-4. Implementability: ambiguity, interface contracts, testability, and task-graph dependencies.
+2. Architecture and system design (when applicable): whether the chosen approach is the right structural bet, module depth and seam placement (flag shallow wrappers or speculative abstractions), coupling and dependency direction, state ownership and source of truth, data flow, contract/schema evolution, and rollout or scaling bottlenecks.
+3. Design conformance: ADR precedent, domain ownership, canonical terms, and repo conventions.
+4. Soundness: failure modes, concurrency, idempotency, partial failure, data integrity, and security/trust boundaries.
+5. Implementability: ambiguity, interface contracts, testability, and task-graph dependencies.
 
 Skip prose nits and out-of-scope wishlists. Report only findings that would cause bugs,
 rework, or ambiguity during implementation.
@@ -75,8 +76,8 @@ Let the whole round finish before editing the spec. As completions wake you, col
 
 Check every finding against the codebase, design record, and spec yourself — a reviewer's severity is a claim, not a verdict:
 
-- **Real blocker or should (in scope):** make the smallest edit to the spec that resolves it — fix wrong paths or symbols, tighten ambiguous contracts, add missing failure handling or task edges, or delete speculative complexity.
-- **Scope or product decision:** when a real blocker requires a product tradeoff or materially changes the spec's goal or size, stop and ask the user before editing or starting another round.
+- **Real blocker or should (local to the chosen approach):** make the smallest edit to the spec that resolves it — fix wrong paths or symbols, tighten interfaces or seams, add missing failure/rollout handling or task edges, or cut shallow wrappers and speculative complexity.
+- **Architecture, scope, or product decision:** when a real blocker challenges the chosen architecture or approach, requires a product tradeoff, or materially changes the spec's goal or size, stop and ask the user before editing or starting another round.
 - **Wrong:** record the contradicting evidence (`file:line`, symbol, or ADR) for the next round.
 - **Nit or out-of-scope wishlist:** decline in one line.
 
