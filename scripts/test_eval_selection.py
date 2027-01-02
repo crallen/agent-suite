@@ -92,7 +92,8 @@ class SelectionTests(unittest.TestCase):
                  "evals/fixtures/before/README.md", "evals/routing.yaml",
                  "scripts/check-eval-report.py", "scripts/eval_assertions.py",
                  "scripts/eval_cases.py", "scripts/eval_coverage.py", "scripts/eval_execution.py",
-                 "scripts/eval_fixtures.py", "scripts/eval_harness.py", "scripts/eval_reporting.py", "scripts/eval_results.py", "scripts/eval_sandbox.py",
+                 "scripts/eval_fixtures.py", "scripts/eval_harness.py", "scripts/eval_reporting.py", "scripts/eval_results.py",
+                 "scripts/eval_runner.py", "scripts/eval_sandbox.py",
                  "scripts/eval_scoring.py", "scripts/eval_selection.py", "scripts/prose_score.py",
                  "scripts/run-evals.py"]
         for path in paths:

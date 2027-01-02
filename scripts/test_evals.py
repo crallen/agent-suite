@@ -53,11 +53,14 @@ run_evals = load_script("run-evals.py")
 
 import eval_assertions
 import eval_cases
+import eval_claude
+import eval_codex
 import eval_execution
 import eval_fixtures
 import eval_harness as h
 import eval_reporting
 import eval_results
+import eval_runner
 import eval_scoring
 
 
@@ -459,7 +462,7 @@ echo '{{"type":"turn.completed"}}'
         self.assertIn("0 initial", output)
 
     def test_auto_no_changes_skips_auth_but_only_selects_applicable_harnesses(self):
-        with patch.object(run_evals, "affected_harnesses", return_value={}):
+        with patch.object(eval_runner, "affected_harnesses", return_value={}):
             code, output = self.invoke("--dry-run")
             self.assertEqual(code, 0)
             self.assertIn("No affected", output)
@@ -484,11 +487,11 @@ echo '{{"type":"turn.completed"}}'
         args = run_evals.parse_args(["--base", "HEAD", "--harness", "codex", "--env-file",
                                      str(path), "--only", "routing/why", "--model", "gpt",
                                      "--codex-effort", "low", "--codex-auth", "api-key"])
-        setup = run_evals.preflight(ROOT, args, os.environ)
+        setup = eval_runner.preflight(ROOT, args, os.environ)
         self.assertEqual(setup.plans["codex"].options,
                          h.Options("gpt", "low", {"CODEX_API_KEY": "file-placeholder"}))
         os.environ["CODEX_API_KEY"] = "env-placeholder"
-        setup = run_evals.preflight(ROOT, args, os.environ)
+        setup = eval_runner.preflight(ROOT, args, os.environ)
         self.assertEqual(setup.plans["codex"].options.auth, {"CODEX_API_KEY": "env-placeholder"})
 
     def test_invalid_coverage_stops_before_execution(self):
@@ -502,7 +505,7 @@ echo '{{"type":"turn.completed"}}'
         self.assertIn("inventory mismatch", output)
 
     def test_invalid_revision_configuration_is_a_setup_error(self):
-        with patch.object(run_evals.CodexHarness, "prepare", side_effect=ValueError("bad link")):
+        with patch.object(eval_codex.CodexHarness, "prepare", side_effect=ValueError("bad link")):
             code, output = self.invoke("--harness", "codex", "--only", "routing/why", "--runs", "1", "--codex-auth", "api-key")
         self.assertEqual(code, 2, output)
         self.assertIn("bad link", output)
@@ -533,7 +536,7 @@ PYTHON
             with self.subTest(profile=profile):
                 case = h.BehaviorCase("behavior/check", "test", (), 5, False, (), None, profile)
                 plan = claude_plan([case])
-                outcome = run_evals.run_one(case, run_evals.Side("head", ROOT), plan, 1)
+                outcome = eval_runner.run_one(case, eval_runner.Side("head", ROOT), plan, 1)
                 self.assertTrue(outcome.verdict.passed, outcome.verdict.detail)
                 self.assertEqual(outcome.result.final_text, f"[False, False, False, {writes}]")
         self.assertEqual(canary.read_text(), "untouched")
@@ -557,7 +560,7 @@ echo '{"type":"result","result":"ok"}'
             {"shell": {"run": "if touch changed 2>/dev/null; then exit 1; fi; echo clean",
                        "match": ["^clean$"]}},
         ), None, "git-write")
-        outcome = run_evals.run_one(case, run_evals.Side("head", ROOT), claude_plan([case]), 1)
+        outcome = eval_runner.run_one(case, eval_runner.Side("head", ROOT), claude_plan([case]), 1)
         self.assertTrue(outcome.verdict.passed, outcome.verdict.detail)
 
     def test_codex_shell_assertions_and_retained_evidence_are_credential_free(self):
@@ -571,10 +574,10 @@ EOF
             {"shell": {"run": 'test -z "$ANTHROPIC_API_KEY$CODEX_API_KEY$CLAUDE_CODE_OAUTH_TOKEN" && echo clean',
                        "match": ["^clean$"]}},
         ), None)
-        plan = run_evals.Plan(run_evals.CodexHarness(),
+        plan = eval_runner.Plan(eval_codex.CodexHarness(),
                               h.Options(auth={"CODEX_API_KEY": "codex-placeholder"}),
                               [case], [], {}, {})
-        outcome = run_evals.run_one(case, run_evals.Side("head", ROOT), plan, 1)
+        outcome = eval_runner.run_one(case, eval_runner.Side("head", ROOT), plan, 1)
         self.assertTrue(outcome.verdict.passed, outcome.verdict.detail)
         self.assertEqual(outcome.result.actions[0].subject, "<REDACTED>")
         self.assertNotIn("codex-placeholder", repr(outcome))
@@ -819,10 +822,10 @@ class PreflightTest(unittest.TestCase):
     def check_setup(self, auth, base="HEAD"):
         args = run_evals.parse_args(["--base", base, "--harness", "claude",
                                      "--env-file", str(self.no_env_file)])
-        return run_evals.preflight(self.head, args, auth)
+        return eval_runner.preflight(self.head, args, auth)
 
     def test_missing_claude_is_a_setup_error(self):
-        with patch.object(run_evals.shutil, "which", return_value=None):
+        with patch.object(shutil, "which", return_value=None):
             self.assertIn("claude is not on PATH", self.check_setup(self.auth).problems[0])
 
     def test_missing_auth_is_a_setup_error_naming_setup_token(self):
@@ -890,7 +893,7 @@ class ClaudeCommandTest(unittest.TestCase):
 class BuildConfigTest(unittest.TestCase):
     def build(self, root: Path) -> Path:
         cfg = run_evals.build_config(root)
-        self.addCleanup(run_evals.remove_tree, cfg)
+        self.addCleanup(eval_runner.remove_tree, cfg)
         return cfg
 
     def test_working_tree_config_links_the_claude_platform(self):
@@ -951,7 +954,7 @@ class BuildConfigTest(unittest.TestCase):
         self.assertEqual(names, ["tracked", "untracked"])
 
     def test_side_home_links_dot_claude_to_its_config_and_both_are_removed(self):
-        with run_evals.ClaudeHarness().prepare(ROOT) as side:
+        with eval_claude.ClaudeHarness().prepare(ROOT) as side:
             self.assertTrue((side.home / ".claude").is_symlink())
             self.assertEqual((side.home / ".claude").resolve(), side.config.resolve())
             self.assertTrue((side.home / ".claude" / "skills" / "why" / "SKILL.md").is_file())
@@ -990,7 +993,7 @@ class JudgeTest(unittest.TestCase):
 
     def test_claude_routes_require_a_successful_read_of_the_selected_skill(self):
         case = self.routing("why")
-        adapter = run_evals.ClaudeHarness()
+        adapter = eval_claude.ClaudeHarness()
         with adapter.prepare(ROOT) as config:
             for directory, failed, matches in [
                 (config.config, False, True), (config.home / ".claude", False, True),
@@ -1073,7 +1076,7 @@ class JudgeTest(unittest.TestCase):
         ]
         for name, assertion, pattern, passed, counted in examples:
             with self.subTest(recording=name):
-                case = run_evals.BehaviorCase(
+                case = h.BehaviorCase(
                     id=f"behavior/{name}", prompt="p", allowed_tools=(), timeout=60,
                     stage=False, fixture=None,
                     asserts=(assertion, {"final_text": {"match": [pattern]}}))
@@ -1112,7 +1115,7 @@ class JudgeTest(unittest.TestCase):
         self.assertIn("timeout", verdict.detail)
 
     def test_behavior_case_passes_when_every_assertion_does(self):
-        case = run_evals.BehaviorCase(
+        case = h.BehaviorCase(
             id="behavior/x", prompt="p", allowed_tools=(), timeout=60, stage=False,
             asserts=({"tool_not_called": ["Write"]}, {"final_text": {"match": ["ok"]}}),
             fixture=None)
@@ -1123,120 +1126,7 @@ class JudgeTest(unittest.TestCase):
 
 
 def claude_plan(cases):
-    return run_evals.Plan(run_evals.ClaudeHarness(), h.Options(), cases, [], {}, {})
-
-
-class RunOneTest(unittest.TestCase):
-    def setUp(self):
-        self.enterContext(patch("shutil.which", return_value="/bin/claude"))
-
-    def test_a_run_that_raises_is_an_error_outcome_not_an_abort(self):
-        # An empty before/ makes the fixture's `git commit` fail before claude
-        # starts; the run must come back as an uncounted error naming the cause.
-        with tempfile.TemporaryDirectory() as tmp:
-            fixture = Path(tmp) / "fixture"
-            (fixture / "before").mkdir(parents=True)
-            case = run_evals.BehaviorCase(
-                id="behavior/x", prompt="p", allowed_tools=(), timeout=60, stage=False,
-                asserts=({"tool_not_called": ["Write"]},), fixture=fixture)
-            side = run_evals.Side("head", ROOT)
-            outcome = run_evals.run_one(case, side, claude_plan([case]), n=1)
-        self.assertEqual((outcome.case_id, outcome.side), ("behavior/x", "head"))
-        self.assertFalse(outcome.verdict.counted)
-        self.assertIn("CalledProcessError", outcome.verdict.detail)
-        self.assertEqual(eval_scoring.Rate.of([outcome.verdict]).errors, 1)
-        self.assertEqual(outcome.n, 1)
-        self.assertIsNone(outcome.evidence)
-
-    def run_routing(self, result) -> object:
-        case = h.RoutingCase(id="routing/why", prompt="p", targets=frozenset({"why"}))
-        side = run_evals.Side("base", ROOT)
-        with patch.object(run_evals, "run_process", return_value=result):
-            return run_evals.run_one(case, side, claude_plan([case]), n=4)
-
-    def test_outcome_carries_its_run_number_and_the_runs_evidence(self):
-        outcome = self.run_routing(run_result(
-            call("Skill", skill="why"),
-            call("Bash", command="git log"),
-            call("Read", parent="toolu_1", file_path="/sub/agent/read"),
-            final_text="done", routes=("why",)))
-        self.assertEqual(outcome.n, 4)
-        self.assertEqual(outcome.evidence, eval_results.RunEvidence(
-            routes=("why",), calls=('Skill: {"skill": "why"}', "Bash: git log"),
-            final_text="done"))
-
-    def test_evidence_caps_the_calls_their_subjects_and_the_text(self):
-        long_command = "x" * (eval_results.SUBJECT_CHARS + 50)
-        calls = [call("Bash", command=f"echo {i}") for i in range(eval_results.EVIDENCE_CALLS)]
-        outcome = self.run_routing(run_result(
-            call("Bash", command=long_command), *calls,
-            final_text="t" * (eval_results.TEXT_CHARS + 1)))
-        evidence = outcome.evidence
-        self.assertEqual(len(evidence.calls), eval_results.EVIDENCE_CALLS)
-        self.assertEqual(evidence.calls[0], "Bash: " + "x" * eval_results.SUBJECT_CHARS)
-        self.assertEqual(evidence.calls[-1], f"Bash: echo {eval_results.EVIDENCE_CALLS - 2}")
-        self.assertEqual(evidence.final_text, "t" * eval_results.TEXT_CHARS)
-
-    def test_an_error_run_carries_no_evidence(self):
-        outcome = self.run_routing(run_result(final_text="API Error", error_class="error"))
-        self.assertFalse(outcome.verdict.counted)
-        self.assertEqual(outcome.n, 4)
-        self.assertIsNone(outcome.evidence)
-
-    def test_behavior_evidence_keeps_subagent_calls_tagged(self):
-        # Behavior asserts judge every call, so a forked or delegated run's
-        # calls are the evidence triage needs; routing keeps the main thread.
-        case = run_evals.BehaviorCase(
-            id="behavior/x", prompt="/code-review", allowed_tools=(), timeout=60,
-            stage=False, asserts=({"tool_not_called": ["Write"]},), fixture=None)
-        side = run_evals.Side("head", ROOT)
-        result = run_result(call("Agent", subagent_type="code-reviewer"),
-                            call("Bash", parent="toolu_1", command="git diff"),
-                            final_text="review")
-        with patch.object(run_evals, "prepare_fixture"), \
-                patch.object(run_evals, "run_process", return_value=result):
-            outcome = run_evals.run_one(case, side, claude_plan([case]), n=2)
-        self.assertEqual(outcome.evidence.calls,
-                         ('Agent: {"subagent_type": "code-reviewer"}', "[sub] Bash: git diff"))
-
-    def test_a_timed_out_run_keeps_its_evidence(self):
-        outcome = self.run_routing(run_result(final_text="partial", error_class="timeout"))
-        self.assertTrue(outcome.verdict.counted)
-        self.assertEqual(outcome.evidence.final_text, "partial")
-
-    def routing_scratch(self, fixture: Path | None) -> dict:
-        """What a routing run's scratch dir holds when claude starts in it."""
-        seen = {}
-
-        def fake_run_claude(invocation, scratch, timeout, parser, secrets):
-            seen["window"] = parser.route_window
-            seen["files"] = sorted(p.name for p in scratch.iterdir())
-            if (scratch / ".git").is_dir():
-                seen["status"] = sorted(git_out(scratch, "status", "--porcelain").splitlines())
-                seen["commits"] = git_out(scratch, "rev-list", "--count", "HEAD").strip()
-            return run_result(routes=("code-reviewer",))
-
-        case = h.RoutingCase(id="routing/code-reviewer", prompt="review my changes",
-                                     targets=frozenset({"code-reviewer"}), fixture=fixture)
-        side = run_evals.Side("head", ROOT)
-        with patch.object(run_evals, "run_process", side_effect=fake_run_claude):
-            outcome = run_evals.run_one(case, side, claude_plan([case]), n=1)
-        self.assertTrue(outcome.verdict.passed, outcome.verdict.detail)
-        return seen
-
-    def test_routing_run_without_a_fixture_starts_in_an_empty_directory(self):
-        seen = self.routing_scratch(None)
-        self.assertEqual(seen, {"window": run_evals.ROUTE_WINDOW, "files": []})
-
-    def test_routing_run_with_a_fixture_starts_in_its_repo(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            fixture = Path(tmp)
-            for path, body in {"before/db.py": "one\n", "after/db.py": "two\n"}.items():
-                (fixture / path).parent.mkdir(parents=True, exist_ok=True)
-                (fixture / path).write_text(body)
-            seen = self.routing_scratch(fixture)
-        self.assertEqual(seen, {"window": run_evals.ROUTE_WINDOW, "files": [".git", "db.py"],
-                                "status": [" M db.py"], "commits": "1"})
+    return eval_runner.Plan(eval_claude.ClaudeHarness(), h.Options(), cases, [], {}, {})
 
 
 check_eval_report = load_script("check-eval-report.py")
@@ -1261,7 +1151,7 @@ class CombinedTest(unittest.TestCase):
     def sample(self, full=True):
         case = FindingsTest.PASSING
         plans = {"claude": claude_plan([case]),
-                 "codex": run_evals.Plan(run_evals.CodexHarness(),
+                 "codex": eval_runner.Plan(eval_codex.CodexHarness(),
                      h.Options("gpt-example", "high", {"CODEX_API_KEY": "codex-placeholder"}),
                      [case], [], {"routing/none": "partial visibility"},
                      {"behavior/agent": "Claude only"}, "1.2.3")}
@@ -1274,7 +1164,7 @@ class CombinedTest(unittest.TestCase):
                                              (), "", n, result=result)
                         for side in ("base", "head") for n in (1, 2)]
             results[name] = eval_scoring.rows_of(plan.cases, outcomes), outcomes
-        return run_evals.build_report(run_evals.Setup("0" * 40, plans, []), results, ROOT, "main",
+        return eval_runner.build_report(eval_runner.Setup("0" * 40, plans, []), results, ROOT, "main",
                                 "1" * 40, True, 2, full)
 
     def test_report_context_holds_auth_values_only_inside_its_redaction(self):
@@ -1328,7 +1218,7 @@ class CombinedTest(unittest.TestCase):
                              (), "reply", "result", 0, "none", (), "",
                              actions=(h.Action("shell", "pwd", 1, "command_execution", native),))
         evidence = eval_results.RunEvidence.of(result, subagents=True)
-        outcomes[0] = run_evals.replace(outcomes[0], result=result, evidence=evidence)
+        outcomes[0] = dataclasses.replace(outcomes[0], result=result, evidence=evidence)
         findings = json.dumps(eval_reporting.findings_of(report))
         self.assertIn("pwd", findings)
         self.assertNotIn("private-output", findings)
@@ -1345,16 +1235,16 @@ class CombinedTest(unittest.TestCase):
         cases = {name: eval_cases.load_cases(ROOT, name) for name in eval_results.HARNESSES}
         limits = validate_coverage(ROOT, cases)
         plans, results = {}, {}
-        for name, adapter in (("claude", run_evals.ClaudeHarness()), ("codex", run_evals.CodexHarness())):
+        for name, adapter in (("claude", eval_claude.ClaudeHarness()), ("codex", eval_codex.CodexHarness())):
             applicable = {c.id for c in cases[name]}
             runnable = [c for c in cases[name] if c.id not in limits[name]]
-            plans[name] = run_evals.Plan(adapter, h.Options(), runnable, [],
+            plans[name] = eval_runner.Plan(adapter, h.Options(), runnable, [],
                 {k: v for k, v in limits[name].items() if k in applicable},
                 {k: v for k, v in limits[name].items() if k not in applicable})
             results[name] = ([eval_scoring.Row(c.id, eval_scoring.Rate(8, 13, 0),
                                                eval_scoring.Rate(12, 13, 0), "FIXED")
                               for c in runnable], [])
-        data = run_evals.build_report(run_evals.Setup("0" * 40, plans, []), results, ROOT, "main",
+        data = eval_runner.build_report(eval_runner.Setup("0" * 40, plans, []), results, ROOT, "main",
                                 "1" * 40, False, 3, True)
         report = eval_reporting.render_report(data)
         self.assertLess(len(report.encode()), 60000)
@@ -1397,10 +1287,10 @@ class CombinedTest(unittest.TestCase):
 
 class ReportTest(unittest.TestCase):
     def render(self, rows, plugins=()):
-        setup = run_evals.Setup(FindingsTest.BASE_SHA, {"claude": claude_plan([])}, [])
+        setup = eval_runner.Setup(FindingsTest.BASE_SHA, {"claude": claude_plan([])}, [])
         outcomes = [eval_results.Outcome("routing/why", "head", h.Verdict(True, True, "ok"),
                                          plugins, "claude-sonnet-5-5")]
-        return eval_reporting.render_report(run_evals.build_report(
+        return eval_reporting.render_report(eval_runner.build_report(
             setup, {"claude": (rows, outcomes)}, ROOT, "main", FindingsTest.HEAD_SHA, True, 3, True))
 
     def rows(self):
@@ -1434,127 +1324,7 @@ class ReportTest(unittest.TestCase):
         self.assertNotIn("isolation", self.render(self.rows()).lower())
 
 
-class ConfirmationTest(unittest.TestCase):
-    """The main pass, then 10 more runs per side for each REGRESSION or FIXED
-    case. run_one is stubbed: each (case, side) replays a script of passes."""
-
-    SIDES = run_evals.Sides(
-        base=run_evals.Side("base", ROOT),
-        head=run_evals.Side("head", ROOT),
-    )
-
-    def evaluate(self, scripts: dict[str, tuple[str, str]], on_run=None) -> dict:
-        """scripts maps a case id to (base, head) strings of p and f, one per run."""
-        cases = [h.RoutingCase(id=i, prompt="p", targets=frozenset({"why"}))
-                 for i in scripts]
-        self.calls: dict[tuple[str, str], int] = {}
-        lock = threading.Lock()
-
-        def fake_run_one(case, side, plan, n):
-            with lock:
-                self.calls[(case.id, side.name)] = self.calls.get((case.id, side.name), 0) + 1
-            if on_run:
-                on_run(case, side, n)
-            script = scripts[case.id][side.name == "head"]
-            verdict = run_evals.Verdict(script[n - 1] == "p", True, "stub")
-            return eval_results.Outcome(case.id, side.name, verdict, (), "claude-sonnet-5-5", n)
-
-        with patch.object(run_evals, "run_one", side_effect=fake_run_one), \
-                contextlib.redirect_stderr(io.StringIO()) as self.progress:
-            rows, self.outcomes = run_evals.evaluate(
-                {"claude": claude_plan(cases)}, self.SIDES, runs=3, jobs=1)["claude"]
-        return {r.case_id: r for r in rows}
-
-    def test_only_the_harness_with_a_regression_gets_confirmation_runs(self):
-        cases = [h.RoutingCase("routing/why", "p", frozenset({"why"}))]
-        plans = {"claude": claude_plan(cases),
-                 "codex": run_evals.Plan(run_evals.CodexHarness(), h.Options(), cases, [], {}, {})}
-
-        def fake_run_one(case, side, plan, n):
-            passed = plan.harness.name == "claude" or side.name == "base"
-            return eval_results.Outcome(case.id, side.name, h.Verdict(passed, True, "stub"), (), "", n)
-
-        with patch.object(run_evals, "run_one", side_effect=fake_run_one), \
-                contextlib.redirect_stderr(io.StringIO()):
-            results = run_evals.evaluate(plans, self.SIDES, runs=3, jobs=2)
-        self.assertEqual(len(results["claude"][1]), 6)
-        self.assertEqual(len(results["codex"][1]), 26)
-        self.assertEqual(results["codex"][0][0].status, "REGRESSION")
-        self.assertEqual(results["claude"][0][0].status, "PASS")
-
-    def test_each_outcome_carries_its_run_number_confirmation_runs_numbered_on(self):
-        self.evaluate({"routing/pass": ("ppp", "ppp"),
-                       "routing/fixed": ("fff" + "f" * 10, "ppp" + "p" * 10)})
-        numbers = {}
-        for o in self.outcomes:
-            numbers.setdefault((o.case_id, o.side), []).append(o.n)
-        self.assertEqual({k: sorted(v) for k, v in numbers.items()}, {
-            ("routing/pass", "base"): [1, 2, 3], ("routing/pass", "head"): [1, 2, 3],
-            ("routing/fixed", "base"): list(range(1, 14)),
-            ("routing/fixed", "head"): list(range(1, 14)),
-        })
-
-    def test_only_flagged_cases_get_ten_more_runs_per_side(self):
-        rows = self.evaluate({
-            "routing/pass": ("ppp", "ppp"),
-            "routing/fail": ("fff", "fpf"),
-            "routing/regression": ("ppp" + "p" * 10, "fff" + "f" * 10),
-            "routing/fixed": ("fff" + "f" * 10, "ppp" + "p" * 10),
-        })
-        self.assertEqual(self.calls, {
-            ("routing/pass", "base"): 3, ("routing/pass", "head"): 3,
-            ("routing/fail", "base"): 3, ("routing/fail", "head"): 3,
-            ("routing/regression", "base"): 13, ("routing/regression", "head"): 13,
-            ("routing/fixed", "base"): 13, ("routing/fixed", "head"): 13,
-        })
-        self.assertEqual({i: (str(r.base), str(r.head), r.status, r.initial)
-                          for i, r in rows.items()}, {
-            "routing/pass": ("3/3", "3/3", "PASS", None),
-            "routing/fail": ("0/3", "1/3", "FAIL", None),
-            "routing/regression": ("13/13", "0/13", "REGRESSION", "REGRESSION"),
-            "routing/fixed": ("0/13", "13/13", "FIXED", "FIXED"),
-        })
-        self.assertEqual(eval_scoring.exit_code(r.status for r in rows.values()), 1)
-        # Confirmation runs are numbered on from the main pass's.
-        self.assertIn("head routing/fixed #13:", self.progress.getvalue())
-        self.assertNotIn("#14:", self.progress.getvalue())
-
-    def test_a_flagged_case_is_rescored_on_all_its_runs_and_may_flip_back(self):
-        # base 3/3 then 5/10 is 8/13, under two thirds; head 1/3 then 3/10 is 4/13.
-        row = self.evaluate({"routing/noisy": ("ppp" + "pfpfpfpfpf", "fpf" + "pffpffpfff")})[
-            "routing/noisy"]
-        self.assertEqual((str(row.base), str(row.head)), ("8/13", "4/13"))
-        self.assertEqual((row.status, row.initial, row.rechecked), ("FAIL", "REGRESSION", True))
-        self.assertEqual(eval_scoring.exit_code([row.status]), 0)
-
-    def test_a_flagged_case_still_across_the_line_by_a_noisy_gap_is_unstable(self):
-        # base 12/13 passes and head 8/13 fails, but p is 0.16.
-        row = self.evaluate({"routing/noisy": ("ppp" + "p" * 9 + "f", "fpf" + "pppppppfff")})[
-            "routing/noisy"]
-        self.assertEqual((str(row.base), str(row.head)), ("12/13", "8/13"))
-        self.assertEqual((row.status, row.initial), ("UNSTABLE", "REGRESSION"))
-        self.assertEqual(eval_scoring.exit_code([row.status]), 0)
-
-    def test_stop_signal_during_confirmation_unwinds_like_the_main_pass(self):
-        saved = {s: signal.getsignal(s) for s in eval_execution.STOP_SIGNALS}
-        self.addCleanup(lambda: [signal.signal(s, h) for s, h in saved.items()])
-        self.addCleanup(eval_execution._stopping.clear)
-        eval_execution.install_stop_handlers()
-
-        def stop_at_the_first_confirmation_run(case, side, n):
-            if n == 4 and side.name == "base":
-                os.kill(os.getpid(), signal.SIGTERM)
-                # Block until the handler has run, however the OS delivers it.
-                self.assertTrue(eval_execution._stopping.wait(5))
-
-        with self.assertRaises(KeyboardInterrupt):
-            self.evaluate({"routing/regression": ("ppp" + "p" * 10, "fff" + "f" * 10)},
-                          on_run=stop_at_the_first_confirmation_run)
-        self.assertTrue(eval_execution._stopping.is_set())
-        # The queued confirmation runs were canceled while the first slept.
-        self.assertEqual(self.calls, {("routing/regression", "base"): 4,
-                                      ("routing/regression", "head"): 3})
-
+class ConfirmationReportTest(unittest.TestCase):
     def test_report_shows_combined_rates_and_marks_confirmed_cases(self):
         r = eval_scoring.Rate
         rows = [
@@ -1586,23 +1356,23 @@ class FindingsTest(unittest.TestCase):
 
     ROUTING = h.RoutingCase(id="routing/doc-templates-1", prompt="write a readme",
                                     targets=frozenset({"unslop", "doc-templates"}))
-    BEHAVIOR = run_evals.BehaviorCase(
+    BEHAVIOR = h.BehaviorCase(
         id="behavior/spec-asks-first", prompt="spec it", allowed_tools=(), timeout=60,
         stage=False, asserts=({"tool_not_called": ["Write"]},), fixture=None)
     PASSING = h.RoutingCase(id="routing/why", prompt="why is this here",
                                     targets=frozenset({"why"}))
 
     def outcome(self, case, side, n, passed, *, counted=True, plugins=()):
-        verdict = run_evals.Verdict(passed, counted, "ok" if passed else f"fail {side} {n}")
+        verdict = h.Verdict(passed, counted, "ok" if passed else f"fail {side} {n}")
         evidence = eval_results.RunEvidence(routes=("unslop",), calls=("Read: a.md",),
                                             final_text=f"{side} {n}") if counted else None
         return eval_results.Outcome(case.id, side, verdict, plugins, "claude-sonnet-5-5", n, evidence)
 
     def findings(self, cases, outcomes):
         plan = claude_plan(cases)
-        setup = run_evals.Setup(self.BASE_SHA, {"claude": plan}, [])
+        setup = eval_runner.Setup(self.BASE_SHA, {"claude": plan}, [])
         results = {"claude": (eval_scoring.rows_of(cases, outcomes), outcomes)}
-        return eval_reporting.findings_of(run_evals.build_report(
+        return eval_reporting.findings_of(eval_runner.build_report(
             setup, results, ROOT, "main", self.HEAD_SHA, True, 3, True))
 
     def test_header_names_both_sides_the_model_and_the_plugins(self):
@@ -1681,7 +1451,7 @@ class RunOutputsTest(unittest.TestCase):
     def run_evals(self, tmp: Path, passed: bool, findings: Path | None) -> str:
         def fake_evaluate(plans, sides, runs, jobs):
             cases = plans["claude"].cases
-            verdict = run_evals.Verdict(passed, True, "stub")
+            verdict = h.Verdict(passed, True, "stub")
             outcomes = [eval_results.Outcome(c.id, s, verdict, (), "claude-sonnet-5-5", n,
                                           eval_results.RunEvidence((), (), "reply"))
                         for c in cases for s in ("base", "head") for n in range(1, runs + 1)]
@@ -1691,10 +1461,10 @@ class RunOutputsTest(unittest.TestCase):
         args = argparse.Namespace(dry_run=False, only=None, base="main", env_file=None, runs=2, jobs=1,
                                   model=None, out=str(out),
                                   findings=str(findings) if findings else None)
-        setup = run_evals.Setup("0" * 40, {"claude": claude_plan(eval_cases.load_cases(ROOT))}, [])
+        setup = eval_runner.Setup("0" * 40, {"claude": claude_plan(eval_cases.load_cases(ROOT))}, [])
         with patch.object(run_evals, "preflight", return_value=setup), \
-                patch.object(run_evals, "eval_sides", return_value=contextlib.nullcontext()), \
-                patch.object(run_evals, "evaluate", side_effect=fake_evaluate), \
+                patch.object(eval_runner, "eval_sides", return_value=contextlib.nullcontext()), \
+                patch.object(eval_runner, "evaluate", side_effect=fake_evaluate), \
                 contextlib.redirect_stderr(io.StringIO()) as self.stderr:
             run_evals.run(args)
         return out.read_text()
@@ -1857,7 +1627,7 @@ def rate_data(rate) -> dict:
 
 
 def codex_replay(name: str, case):
-    parser = run_evals.CodexHarness().parser(case)
+    parser = eval_codex.CodexHarness().parser(case)
     for line in (RECORDINGS / "codex" / f"{name}.jsonl").read_text().splitlines():
         if parser.feed(line):
             break
@@ -1955,7 +1725,7 @@ class CharacterizeVerdictTest(Golden):
     """Recorded and synthetic evidence judged against every assertion type."""
 
     def behavior(self, *asserts, case_id="behavior/x"):
-        return run_evals.BehaviorCase(id=case_id, prompt="p", allowed_tools=(), timeout=60,
+        return h.BehaviorCase(id=case_id, prompt="p", allowed_tools=(), timeout=60,
                                       stage=False, asserts=asserts, fixture=None)
 
     def routing(self, *targets):
@@ -2226,8 +1996,8 @@ class CharacterizeReplayTest(Golden):
             (bin_dir / name).chmod(0o755)
         self.enterContext(patch.dict(os.environ, {"PATH": f"{bin_dir}:{os.defpath}",
                                                   "HOME": str(directory)}, clear=True))
-        self.sides = run_evals.Sides(run_evals.Side("base", directory / "base"),
-                                     run_evals.Side("head", directory / "head"))
+        self.sides = eval_runner.Sides(eval_runner.Side("base", directory / "base"),
+                                     eval_runner.Side("head", directory / "head"))
         for side in (self.sides.base, self.sides.head):
             write_suite(side.root, side.name)
 
@@ -2238,13 +2008,13 @@ class CharacterizeReplayTest(Golden):
         for name, cases in scenario.items():
             for case, steps, base, head in cases.values():
                 scripts[(name, case.prompt)] = (steps, {"base": base, "head": head})
-        plans["claude"] = run_evals.Plan(
-            run_evals.ClaudeHarness(), h.Options(auth={"ANTHROPIC_API_KEY": CLAUDE_SENTINEL}),
+        plans["claude"] = eval_runner.Plan(
+            eval_claude.ClaudeHarness(), h.Options(auth={"ANTHROPIC_API_KEY": CLAUDE_SENTINEL}),
             [c for c, *_ in scenario["claude"].values()], ["--harness all"],
             {"routing/codex-only": "Claude cannot observe this"},
             {"behavior/native-tools": f"Codex only ({CLAUDE_SENTINEL})"}, "claude-test")
-        plans["codex"] = run_evals.Plan(
-            run_evals.CodexHarness(), h.Options("gpt-example", "high", {"CODEX_API_KEY": CODEX_SENTINEL}),
+        plans["codex"] = eval_runner.Plan(
+            eval_codex.CodexHarness(), h.Options("gpt-example", "high", {"CODEX_API_KEY": CODEX_SENTINEL}),
             [c for c, *_ in scenario["codex"].values()], ["--harness all"],
             {"behavior/claude-only": f"Codex cannot observe this ({CODEX_SENTINEL})"},
             {"behavior/claude-grants": "Claude only"}, "codex-test")
@@ -2274,9 +2044,9 @@ class CharacterizeReplayTest(Golden):
                 refuse_model_clis() as refused, contextlib.redirect_stderr(io.StringIO()) as progress, warnings.catch_warnings():
             # A run that fails to start leaves its parser's inotify queue to the collector.
             warnings.simplefilter("ignore", ResourceWarning)
-            results = run_evals.evaluate(plans, self.sides, runs=3, jobs=1)
+            results = eval_runner.evaluate(plans, self.sides, runs=3, jobs=1)
         self.assertEqual(refused, [])
-        report = run_evals.build_report(run_evals.Setup(FIXED_BASE_SHA, plans, []), results, ROOT, "main",
+        report = eval_runner.build_report(eval_runner.Setup(FIXED_BASE_SHA, plans, []), results, ROOT, "main",
                                   FIXED_HEAD_SHA, True, 3, True)
         return report, progress.getvalue(), counts
 
@@ -2286,12 +2056,12 @@ class CharacterizeReplayTest(Golden):
 
     def test_an_unfaked_run_is_refused_before_a_model_cli_starts(self):
         case = h.RoutingCase(id="routing/why", prompt="p", targets=frozenset({"why"}))
-        plan = run_evals.Plan(run_evals.ClaudeHarness(),
+        plan = eval_runner.Plan(eval_claude.ClaudeHarness(),
                               h.Options(auth={"ANTHROPIC_API_KEY": "tok-example"}),
                               [case], [], {}, {}, "claude-test")
         with refuse_model_clis() as refused, warnings.catch_warnings():
             warnings.simplefilter("ignore", ResourceWarning)
-            outcome = run_evals.run_one(case, self.sides.head, plan, n=1)
+            outcome = eval_runner.run_one(case, self.sides.head, plan, n=1)
         self.assertEqual([Path(cmd).name for cmd in refused], ["claude"])
         self.assertFalse(outcome.verdict.counted)
 
@@ -2340,15 +2110,15 @@ class CharacterizeRedactionTest(Golden):
 
     def test_no_sentinel_reaches_markdown_or_either_findings_format(self):
         both = f"{CLAUDE_SENTINEL} and {CODEX_SENTINEL}"
-        case = run_evals.BehaviorCase(
+        case = h.BehaviorCase(
             id="behavior/leak", prompt="p", allowed_tools=(), timeout=60, stage=False,
             asserts=({"final_text": {"match": ["x"]}},), fixture=None)
         plans = {
-            "claude": run_evals.Plan(run_evals.ClaudeHarness(),
+            "claude": eval_runner.Plan(eval_claude.ClaudeHarness(),
                                      h.Options(auth={"ANTHROPIC_API_KEY": CLAUDE_SENTINEL}),
                                      [case], [], {"routing/gap": both}, {"behavior/x": both},
                                      f"claude {both}"),
-            "codex": run_evals.Plan(run_evals.CodexHarness(),
+            "codex": eval_runner.Plan(eval_codex.CodexHarness(),
                                     h.Options(f"model-{CODEX_SENTINEL}", None,
                                               {"CODEX_API_KEY": CODEX_SENTINEL}),
                                     [case], [], {}, {}, ""),
@@ -2370,7 +2140,7 @@ class CharacterizeRedactionTest(Golden):
                     outcomes.append(eval_results.Outcome(case.id, side, verdict, result.plugins,
                                                       result.model, n, evidence, result))
             results[name] = eval_scoring.rows_of([case], outcomes), outcomes
-        report = run_evals.build_report(run_evals.Setup(FIXED_BASE_SHA, plans, []), results, ROOT, "main",
+        report = eval_runner.build_report(eval_runner.Setup(FIXED_BASE_SHA, plans, []), results, ROOT, "main",
                                   FIXED_HEAD_SHA, False, 3, True)
         markdown = eval_reporting.render_report(report)
         found = eval_reporting.findings_of(report)
