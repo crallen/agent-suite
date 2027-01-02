@@ -154,7 +154,7 @@ class ManifestTest(IsolatedHome):
     def test_the_document_records_the_schema_version_and_is_deterministic(self) -> None:
         install_state.write_manifest(self.paths, sample_manifest())
         first = self.paths.manifest.read_bytes()
-        self.assertEqual(json.loads(first)["schema_version"], 1)
+        self.assertEqual(json.loads(first)["schema_version"], 2)
         reordered = sample_manifest()
         reordered = Manifest(tuple(reversed(reordered.entries)), dict(reversed(list(reordered.versions.items()))),
                              reordered.harnesses, reordered.current, reordered.history)
@@ -174,7 +174,7 @@ class ManifestTest(IsolatedHome):
                     install_state.read_manifest(self.paths)
 
     def test_other_schema_versions_are_incompatible(self) -> None:
-        for version in (0, 2, "1", 1.0, True, None):
+        for version in (0, 3, "2", 2.0, True, None):
             with self.subTest(version=version):
                 document = self.valid_document()
                 document["schema_version"] = version
@@ -182,6 +182,26 @@ class ManifestTest(IsolatedHome):
                 with self.assertRaises(IncompatibleStateError) as raised:
                     install_state.read_manifest(self.paths)
                 self.assertEqual(raised.exception.found, version)
+
+    def test_a_schema_1_manifest_reads_with_unknown_digests(self) -> None:
+        document = self.valid_document()
+        document["schema_version"] = 1
+        document["versions"][SHA_A] = {"provenance": "upstream"}  # as the first standalone installer wrote it
+        self.write_raw(json.dumps(document))
+        loaded = install_state.read_manifest(self.paths)
+        self.assertEqual(loaded.versions[SHA_A], VersionRecord("upstream", None))
+        self.assertEqual(loaded.versions[SHA_B], VersionRecord("local", DIGEST))
+        self.assertEqual(install_state.state_schema(self.paths), 1)
+
+    def test_schema_2_requires_every_digest_and_an_unknown_one_is_never_written(self) -> None:
+        document = self.valid_document()
+        document["versions"][SHA_A] = {"provenance": "upstream"}
+        self.write_raw(json.dumps(document))
+        with self.assertRaises(StateError):
+            install_state.read_manifest(self.paths)
+        unknown = Manifest(versions={SHA_A: VersionRecord("upstream", None)})
+        with self.assertRaises(StateError):
+            install_state.write_manifest(self.paths, unknown)
 
     def test_a_missing_schema_version_is_incompatible(self) -> None:
         document = self.valid_document()

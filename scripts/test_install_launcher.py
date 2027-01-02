@@ -72,6 +72,15 @@ class ChooseInstallerTest(unittest.TestCase):
         choice = il.choose_installer(self.paths, meta(self.root / "target", 2, 3), self.running)
         self.assertEqual(choice.installer, il.RUNNING)
 
+    def test_state_the_running_installer_migrates_is_judged_at_its_migrated_schema(self):
+        # A schema 1 manifest becomes schema 2 as soon as this installer opens it, before any hand-off,
+        # so an installer that reads only schema 1 must not be handed the operation.
+        self.record_schema(1)
+        choice = il.choose_installer(self.paths, meta(self.root / "target", 1, 1), ib.InstallMeta(1, 2))
+        self.assertEqual((choice.installer, choice.schema), (il.RUNNING, 2))
+        self.assertEqual(il.choose_installer(self.paths, meta(self.root / "other", 1, 2),
+                                             ib.InstallMeta(1, 2)).installer, il.TARGET)
+
     def test_a_target_without_readable_metadata_is_treated_as_unsupporting(self):
         self.record_schema(1)
         (self.root / "target").mkdir()
@@ -278,6 +287,70 @@ class JournalDispatchTest(Installed):
         self.assertExit(4, result)
         self.assertIn("no longer at", result.stderr)
         self.assertTrue(self.paths.journal.exists())
+
+    def edit_manifest(self, change) -> None:
+        data = json.loads(self.paths.manifest.read_text())
+        change(data)
+        self.paths.manifest.write_text(json.dumps(data))
+
+    def test_a_writer_the_manifest_does_not_record_is_never_run(self):
+        newer = self.interrupted_bootstrap()
+        marker = self.paths.version(newer) / "scripts/install.py"
+        self.edit_manifest(lambda data: data["versions"].pop(newer))
+        journal = self.paths.journal.read_bytes()
+        result = self.launcher("repair")
+        self.assertExit(4, result)
+        self.assertIn("not a version the manifest records", result.stderr)
+        self.assertNotIn("recovering the unfinished transaction", result.stderr)
+        self.assertEqual(self.paths.journal.read_bytes(), journal)
+        self.assertTrue(marker.exists())
+
+    def test_a_writer_whose_recorded_digest_differs_from_the_journal_is_never_run(self):
+        newer = self.interrupted_bootstrap()
+        self.edit_manifest(lambda data: data["versions"][newer].update(digest="sha256:" + "0" * 64))
+        result = self.launcher("repair")
+        self.assertExit(4, result)
+        self.assertIn("recorded digest", result.stderr)
+        self.assertTrue(self.paths.journal.exists())
+
+    def test_the_running_version_must_match_its_recorded_digest(self):
+        target = self.paths.version(self.first) / "skills/architecture/SKILL.md"
+        os.chmod(target.parent, 0o700)
+        os.chmod(target, 0o600)
+        target.write_text("tampered\n")
+        result = self.launcher("status")
+        self.assertExit(4, result)
+        self.assertIn("no longer matches its recorded digest", result.stderr)
+
+
+class DispatchUnitTest(unittest.TestCase):
+    def setUp(self) -> None:
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.root = Path(os.path.realpath(scratch.name))
+        (self.root / "home").mkdir()
+        self.paths = install_state.resolve_paths({"HOME": str(self.root / "home")})
+        self.sha = "ab" * 20
+        version = meta(self.paths.version(self.sha), 1, 2)
+        self.writer = it.Writer(self.sha, ib.tree_digest(version))
+        install_state.write_manifest(self.paths, install_state.Manifest(
+            versions={self.sha: install_state.VersionRecord("local", self.writer.tree_digest)}))
+        self.paths.journal.write_text(json.dumps({"writer": self.writer.to_json()}))
+        self.running = it.Writer("cd" * 20, "sha256:" + "ef" * 32)
+
+    def test_a_writer_that_cannot_run_recover_fails_clearly_and_keeps_the_journal(self):
+        with self.assertRaises(il.DispatchError) as raised:
+            il.dispatch_recovery(self.paths, self.running, {}, runner=lambda root, argv, environ: 2)
+        self.assertEqual(raised.exception.exit_code, 4)
+        self.assertIn("could not run recover", str(raised.exception))
+        self.assertTrue(self.paths.journal.exists())
+
+    def test_a_verified_recorded_writer_recovers_with_the_named_lock_file(self):
+        calls = []
+        code = il.dispatch_recovery(self.paths, self.running, {}, argv=["update", "--lock-file=pin.lock"],
+                                    runner=lambda root, argv, environ: calls.append((root, argv)) or 0)
+        self.assertEqual(code, 0)
+        self.assertEqual(calls, [(self.paths.version(self.sha), ["recover", "--lock-file", os.path.abspath("pin.lock")])])
 
 
 if __name__ == "__main__":

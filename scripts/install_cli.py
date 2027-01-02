@@ -798,6 +798,12 @@ def _hand_off(outcome: Outcome, args: argparse.Namespace, ctx: Context, version:
             tx.record(install_state.record_provenance(tx.manifest, version.sha, version.provenance, version.digest))
         except ValueError as error:
             raise _Stop(EXIT_DRIFT, str(error)) from None
+    import install_bootstrap as ib
+
+    found = ib.tree_digest(version.path)
+    if found != version.digest:  # checked again at use: nothing may change it between verification and running
+        raise _Stop(EXIT_MANUAL, f"{version.path} no longer matches its verified digest ({found}, verified "
+                                 f"{version.digest}); its installer was not run")
     outcome.delegated = True
     code = ctx.services.run_installer(version.path, [*argv, *(["--json"] if args.json else [])], ctx.environ,
                                       handoff=version.sha)

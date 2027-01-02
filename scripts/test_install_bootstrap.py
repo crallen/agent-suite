@@ -506,6 +506,7 @@ class HandoverTest(Bootstrap):
         self.assertExit(0, self.bootstrap("install"))
         newer = self.commit_change("skills/architecture/SKILL.md", "newer\n")
         digest = ib.materialize(self.paths, self.checkout, newer)
+        ib._record_export(self.paths, newer, digest)  # as the bootstrap does before running the version
 
         def crash(stage: str) -> None:
             if stage == "apply:0:after":

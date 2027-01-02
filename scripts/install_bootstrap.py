@@ -336,12 +336,7 @@ def recorded_state_schema(paths: Paths) -> int | None:
 
     An unreadable manifest is left for the installer to report.
     """
-    try:
-        data = json.loads(paths.manifest.read_bytes())
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
-        return None
-    version = data.get("schema_version") if isinstance(data, dict) else None
-    return version if type(version) is int else None
+    return install_state.state_schema(paths)
 
 
 def _check_state_compatible(paths: Paths, meta: InstallMeta, sha: str) -> None:
@@ -647,6 +642,9 @@ def run_installed(argv: Sequence[str], environ: Mapping[str, str], paths: Paths,
 
     sha = root.name
     digest = tree_digest(root)
+    problem = _recorded_digest_problem(paths, sha, digest, just_exported=environ.get(HANDOFF) == sha)
+    if problem is not None:
+        return _error(problem, install_cli.EXIT_MANUAL)
     offered = environ.get(HANDOFF) == sha or _recorded_current(paths) is None
     version = install_cli.MaterializedVersion(sha, "local", digest) if offered else None
     writer = it.Writer(sha, digest)
@@ -659,6 +657,31 @@ def run_installed(argv: Sequence[str], environ: Mapping[str, str], paths: Paths,
         if code not in (None, install_cli.EXIT_OK):
             return code
     return install_cli.run(argv, environ=environ, version=version, writer=writer)
+
+
+def _recorded_digest_problem(paths: Paths, sha: str, digest: str, *, just_exported: bool) -> str | None:
+    """Why the installed version `sha`, whose tree now digests to `digest`, must not run; None when it may.
+
+    Its directory must match the digest the manifest recorded for it. A
+    version the manifest does not record yet runs only as the bootstrap's
+    hand-off, which exported and verified it in the same run. An
+    unreadable manifest is left for the CLI to report.
+    """
+    try:
+        manifest = install_state.read_manifest(paths)
+    except install_state.StateError:
+        return None
+    record = manifest.versions.get(sha) if manifest is not None else None
+    if record is None:
+        if just_exported or manifest is None:
+            return None
+        return (f"installed version {sha} is not recorded in {paths.manifest}; reinstall it with "
+                "`python3 scripts/install.py install` from a checkout")
+    if record.digest is not None and record.digest != digest:
+        return (f"{paths.version(sha)} no longer matches its recorded digest ({digest}, recorded "
+                f"{record.digest}); nothing was run. Reinstall with `python3 scripts/install.py install` "
+                "from a checkout of the suite")
+    return None
 
 
 def _recorded_current(paths: Paths) -> str | None:
@@ -707,6 +730,7 @@ def bootstrap(argv: Sequence[str], environ: Mapping[str, str], paths: Paths, che
         _note("uncommitted changes in the checkout are not installed")
 
     if not dry_run:
+        _record_export(paths, sha, digest)
         if points.create_cli:
             point_cli(paths, sha)
         if points.create_launcher:
@@ -733,6 +757,26 @@ def bootstrap(argv: Sequence[str], environ: Mapping[str, str], paths: Paths, che
         if points.replace_launcher:
             place_launcher(paths, launcher_source)
     return code
+
+
+def _record_export(paths: Paths, sha: str, digest: str) -> None:
+    """Record the exported version before its installer runs, so any journal it writes names a recorded writer.
+
+    Recovery dispatch runs only a writer the manifest records with the
+    journaled digest, and an existing installation's CLI would dispatch an
+    interrupted upgrade to this version. A fresh machine needs no record:
+    its CLI is this version, which recovers its own journal. With a journal
+    already pending, nothing is recorded here: the version's installer
+    sends that journal to its own writer first. Any other failure is left
+    for that installer to report.
+    """
+    if os.path.lexists(paths.journal) or not os.path.lexists(paths.manifest):
+        return
+    try:
+        with it.session(paths, it.Writer(sha, digest)) as tx:
+            tx.record(install_state.record_provenance(tx.manifest, sha, "local", digest))
+    except (install_state.StateError, install_state.LockHeldError, it.TransactionError, ValueError, OSError):
+        pass
 
 
 def _is_current(paths: Paths, sha: str) -> bool:

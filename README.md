@@ -202,6 +202,12 @@ the pin file again, as in `agent-suite recover --lock-file agent-suite.lock`;
 the journal alone never decides which file outside the installer's storage to
 restore.
 
+Before running, an installed version checks that its files still match the digest
+recorded when it was installed, and recovery runs only a journal writer the manifest
+records with that same digest; anything else exits 4 without running it. State
+written by an earlier installer is upgraded to the current format the first time a
+newer one changes anything; from then on the earlier installer refuses it.
+
 If the launcher is missing or broken, run `python3 scripts/install.py install` from
 a clone again.
 

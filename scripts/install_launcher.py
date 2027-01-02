@@ -88,6 +88,9 @@ def choose_installer(paths: Paths, target: Path, running_meta: ib.InstallMeta) -
     target without a readable range is treated as not supporting the state.
     """
     schema = ib.recorded_state_schema(paths)
+    if schema is not None and running_meta.supports(schema) and schema < running_meta.max_state_schema:
+        # The running installer migrates older state when it opens its first session, before any hand-off.
+        schema = running_meta.max_state_schema
     try:
         target_meta: ib.InstallMeta | None = ib.read_install_meta(target)
     except ib.BootstrapError:
@@ -184,7 +187,25 @@ def journal_writer(paths: Paths) -> it.Writer | None:
 
 
 def verified_writer(paths: Paths, writer: it.Writer) -> Path:
-    """The retained version directory of `writer`, checked against its journaled tree digest."""
+    """The retained version directory of `writer`, checked against its journaled and recorded tree digests.
+
+    The writer must be a version the manifest records, with the digest the
+    journal names, and its directory must still hash to it. A schema 1
+    manifest recorded no digest, so there the journaled one alone decides.
+    """
+    try:
+        manifest = install_state.read_manifest(paths)
+    except install_state.StateError as error:
+        raise DispatchError(f"{error}; the journal is preserved at {paths.journal}", EXIT_MANUAL) from None
+    record = manifest.versions.get(writer.revision) if manifest is not None else None
+    if record is None:
+        raise DispatchError(f"the unfinished transaction names installer {writer.revision}, which is not a version "
+                            f"the manifest records; nothing was run and the journal is preserved at "
+                            f"{paths.journal}", EXIT_MANUAL)
+    if record.digest is not None and record.digest != writer.tree_digest:
+        raise DispatchError(f"the unfinished transaction names installer {writer.revision} with digest "
+                            f"{writer.tree_digest}, but its recorded digest is {record.digest}; nothing was run "
+                            f"and the journal is preserved at {paths.journal}", EXIT_MANUAL)
     root = paths.version(writer.revision)
     if root.is_symlink() or not root.is_dir():
         raise DispatchError(f"the unfinished transaction was written by installer {writer.revision}, which is "
@@ -214,7 +235,13 @@ def dispatch_recovery(paths: Paths, running: it.Writer, environ: Mapping[str, st
     lock = lock_file_argument(argv)
     print(f"agent-suite: recovering the unfinished transaction with its writer {writer.revision}",
           file=sys.stderr)
-    return runner(root, ["recover", *(["--lock-file", os.path.abspath(lock)] if lock else [])], environ)
+    code = runner(root, ["recover", *(["--lock-file", os.path.abspath(lock)] if lock else [])], environ)
+    if code == EXIT_USAGE:
+        raise DispatchError(f"installer {writer.revision} could not run recover (exit {code}); it may predate "
+                            f"that command. The journal is preserved at {paths.journal}; let that installer "
+                            f"recover it with `python3 {root / ib.ENTRY_SCRIPT} repair`",
+                            EXIT_MANUAL)
+    return code
 
 
 def lock_file_argument(argv: Sequence[str]) -> str | None:

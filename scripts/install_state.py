@@ -10,8 +10,14 @@ Standard library only, Python 3.12+.
 `resolve_paths` canonicalizes HOME and each XDG root once; every other
 location derives from those roots. `read_manifest` returns None when no
 manifest exists and raises `StateError` for anything it cannot read exactly:
-malformed JSON, a wrong shape, or a schema version other than
-`STATE_SCHEMA_VERSION` (`IncompatibleStateError`). It never guesses.
+malformed JSON, a wrong shape, or a schema version outside
+`READABLE_SCHEMAS` (`IncompatibleStateError`). It never guesses.
+
+Schema 2 records every retained version's tree digest. Schema 1, written by
+the first standalone installer, recorded provenance alone; it reads with
+each missing digest as None, and `write_manifest` only ever writes schema 2,
+so a manifest with an unknown digest cannot be written. The transaction
+session migrates schema 1 once, under the lock (`install_transaction`).
 """
 
 from __future__ import annotations
@@ -30,7 +36,8 @@ from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Any, Literal
 
-STATE_SCHEMA_VERSION = 1
+STATE_SCHEMA_VERSION = 2  # the schema this installer writes
+READABLE_SCHEMAS = (1, 2)
 
 HARNESSES = ("claude", "codex", "antigravity")
 # A link's type records what its resolved target must be, so verification
@@ -60,7 +67,7 @@ class IncompatibleStateError(StateError):
         self.found = found
         super().__init__(
             f"{path}: state schema version {found!r} is not supported "
-            f"(this installer reads version {STATE_SCHEMA_VERSION})")
+            f"(this installer reads versions {', '.join(map(str, READABLE_SCHEMAS))})")
 
 
 class PathConfigError(Exception):
@@ -204,7 +211,7 @@ class VersionRecord:
     """
 
     provenance: Literal["upstream", "local"]
-    digest: str  # "sha256:<64 hex>"
+    digest: str | None  # "sha256:<64 hex>"; None only as read from a schema 1 manifest
 
 
 @dataclasses.dataclass(frozen=True)
@@ -278,6 +285,16 @@ def retained_activations(manifest: Manifest, previous: int) -> tuple[str, ...]:
     return tuple(kept)
 
 
+def state_schema(paths: Paths) -> int | None:
+    """The schema version the recorded manifest declares; None without one or when it cannot be read."""
+    try:
+        data = json.loads(paths.manifest.read_bytes())
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    version = data.get("schema_version") if isinstance(data, dict) else None
+    return version if type(version) is int else None
+
+
 def read_manifest(paths: Paths) -> Manifest | None:
     """The recorded manifest, or None when none exists. Raises StateError otherwise."""
     path = paths.manifest
@@ -329,10 +346,10 @@ def manifest_from_json(data: object, path: Path) -> Manifest:
     if not isinstance(data, dict):
         raise StateError(f"{path}: state must be a JSON object")
     version = data.get("schema_version")
-    if type(version) is not int or version != STATE_SCHEMA_VERSION:
+    if type(version) is not int or version not in READABLE_SCHEMAS:
         raise IncompatibleStateError(path, version)
     try:
-        return _parse_manifest(data)
+        return _parse_manifest(data, version)
     except _Malformed as error:
         raise StateError(f"{path}: malformed state: {error}") from None
 
@@ -341,15 +358,19 @@ class _Malformed(Exception):
     pass
 
 
-def _parse_manifest(data: dict[str, Any]) -> Manifest:
+def _parse_manifest(data: dict[str, Any], schema: int = STATE_SCHEMA_VERSION) -> Manifest:
     _keys(data, {"schema_version", "entries", "versions", "harnesses", "current", "history"}, "manifest")
 
     versions: dict[str, VersionRecord] = {}
     for sha, record in _mapping(data["versions"], "versions").items():
         _sha(sha, f"versions key {sha!r}")
+        if schema == 1 and isinstance(record, dict) and "digest" not in record:
+            record = {**record, "digest": None}  # schema 1 recorded no digest: unknown until migrated
         record = _object(record, {"provenance", "digest"}, f"versions[{sha}]")
+        digest = record["digest"]
         versions[sha] = VersionRecord(_choice(record["provenance"], PROVENANCES, f"versions[{sha}].provenance"),
-                                      _digest(record["digest"], f"versions[{sha}].digest"))
+                                      None if digest is None and schema == 1
+                                      else _digest(digest, f"versions[{sha}].digest"))
 
     harnesses: dict[str, HarnessRecord] = {}
     for name, record in _mapping(data["harnesses"], "harnesses").items():

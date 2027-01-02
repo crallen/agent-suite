@@ -776,7 +776,10 @@ class ExitCodeTest(Installation):
         result = self.bootstrap("install", environ=self.failing_at("apply:1:after", mode="raise"))
 
         self.assertExit(3, result)
-        self.assertEqual(self.paths.manifest.read_bytes(), manifest)
+        # Only the exported version is recorded, before its installer ran, so recovery could dispatch to it.
+        restored = json.loads(self.paths.manifest.read_bytes())
+        self.assertEqual(restored["versions"].pop(newer)["provenance"], "local")
+        self.assertEqual(restored, json.loads(manifest))
         self.assertEqual(os.readlink(self.paths.current), str(self.paths.version(self.sha)))
         self.assertEqual(os.readlink(self.paths.cli), str(self.paths.version(self.sha)))
         self.assertFalse(os.path.lexists(self.home / ".claude/skills/zz-integration"))

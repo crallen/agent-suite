@@ -54,6 +54,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
         with:
           persist-credentials: false
+          # Full history: the state migration test runs the schema 1 installer from an older commit.
+          fetch-depth: 0
       # 3.11 is the older interpreter whose setup diagnostic is tested; 3.12,
       # set up last, is first on PATH and becomes python3.
       - id: older

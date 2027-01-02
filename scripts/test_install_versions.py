@@ -34,13 +34,14 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import install_bootstrap as ib  # noqa: E402
 import install_lock  # noqa: E402
 import install_state  # noqa: E402
 from test_install_integration import (  # noqa: E402,F401
     HOOK_FINDER, HOOK_PREAMBLE, KILLED, CrashInterpreter, Installation, git, tearDownModule)
 
 SKILL = "---\nname: {name}\ndescription: test skill\n---\nBody.\n"
-INCOMPATIBLE_META = '{"min_state_schema": 2, "max_state_schema": 2}\n'
+INCOMPATIBLE_META = '{"min_state_schema": 3, "max_state_schema": 3}\n'
 # A skill and every platform link to it, so the commit stays exportable.
 REMOVE_ARCHITECTURE = {"skills/architecture": None, "platforms/codex/skills/architecture": None,
                        "platforms/antigravity/skills/architecture": None}
@@ -525,7 +526,7 @@ class CrossVersionTest(Versions):
         self.assertIn(original, cli)
         launcher = (self.checkout / "scripts/agent-suite").read_text()
         self.publish("second installer", {
-            "install-meta.json": '{"min_state_schema": 1, "max_state_schema": 2}\n',
+            "install-meta.json": '{"min_state_schema": 1, "max_state_schema": 3}\n',
             "scripts/install_cli.py": cli.replace(original, f'"restored": "the unfinished transaction was {self.RECOVERED}"'),
             "scripts/agent-suite": launcher + "# second installer\n",
         })
@@ -602,7 +603,7 @@ class CrossVersionTest(Versions):
         result = self.bootstrap("install")
 
         self.assertExit(2, result)
-        self.assertIn("state schema 1 is outside the range", result.stderr)
+        self.assertIn("state schema 2 is outside the range", result.stderr)
         self.assertFalse(os.path.lexists(self.paths.version(newer)))
         self.assertEqual(self.managed_identities(), before)
         self.assertEqual(self.paths.manifest.read_bytes(), manifest)
@@ -618,7 +619,7 @@ class CrossVersionTest(Versions):
         result = self.update("--lock-file", str(self.lock))
 
         self.assertFalse(ran.exists())  # the candidate's code never ran
-        self.assertIn("does not support state schema 1", result.stdout)
+        self.assertIn("does not support state schema 2", result.stdout)
         self.assertStable(candidate)
         self.assertEqual(self.pin(), candidate)
         self.assertEqual(self.cli_version(), self.first)
@@ -626,6 +627,59 @@ class CrossVersionTest(Versions):
         self.assertExit(0, self.launcher("check", "--lock-file", str(self.lock)))
         self.assertExit(0, self.launcher("rollback", "--lock-file", str(self.lock)))
         self.assertStable(self.first)
+
+
+# The first standalone installer, which writes state schema 1 with no version digests. CI checks out
+# full history so this commit is present; the migration from its state is what this tests.
+SCHEMA_1_INSTALLER = "842bb4fc453818aa2b5ffccd3509512e0afda9b6"
+
+
+class StateMigrationTest(Installation):
+    """Section 3: state written by the schema 1 installer is migrated by this one, also after an interruption."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.environ = {**self.environ, "PATH": f"{CrashInterpreter.get(HOOK)}:{self.environ['PATH']}"}
+        self.older = self.root / "older"
+        git(self.root, "clone", "--quiet", str(self.checkout), str(self.older))
+        git(self.older, "checkout", "--quiet", "--detach", SCHEMA_1_INSTALLER)
+
+    def test_schema_1_state_is_migrated_and_the_older_installer_then_refuses_it(self):
+        self.assertExit(0, self.run_script(self.older / "scripts/install.py", "install"))
+        raw = self.paths.manifest.read_bytes()
+        written = json.loads(raw)
+        self.assertEqual(written["schema_version"], 1)
+        self.assertEqual(written["versions"], {SCHEMA_1_INSTALLER: {"provenance": "local"}})
+
+        # Killed mid-migration: the manifest is still exactly what the older installer wrote.
+        self.assertExit(KILLED, self.bootstrap("install", environ={**self.environ,
+                                                                   "AGENT_SUITE_TEST_FAIL_AT": "state:migrate"}))
+        self.assertEqual(self.paths.manifest.read_bytes(), raw)
+        self.assertEqual(self.cli_version(), SCHEMA_1_INSTALLER)
+
+        self.install()
+        migrated = self.manifest()
+        self.assertEqual(json.loads(self.paths.manifest.read_text())["schema_version"], 2)
+        self.assertEqual(migrated.versions[SCHEMA_1_INSTALLER],
+                         install_state.VersionRecord("local", ib.tree_digest(self.paths.version(SCHEMA_1_INSTALLER))))
+        self.assertEqual(migrated.current, self.sha)
+        self.assertEqual(self.cli_version(), self.sha)
+
+        refused = self.run_script(self.older / "scripts/install.py", "install")
+        self.assertExit(2, refused)
+        self.assertIn("state schema 2", refused.stderr)
+
+        # Its version stays a verified, offline rollback target for the migrated state.
+        shutil.rmtree(self.paths.cache, ignore_errors=True)
+        self.assertExit(0, self.launcher("rollback"))
+        self.assertEqual(self.manifest().current, SCHEMA_1_INSTALLER)
+        self.assertEqual(self.cli_version(), self.sha)
+
+    def manifest(self) -> install_state.Manifest:
+        return install_state.read_manifest(self.paths)
+
+    def cli_version(self) -> str:
+        return Path(os.readlink(self.paths.cli)).name
 
 
 if __name__ == "__main__":

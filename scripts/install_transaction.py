@@ -77,6 +77,7 @@ from install_state import (
     manifest_to_json,
     operation_lock,
     read_manifest,
+    state_schema,
     write_manifest,
 )
 
@@ -164,6 +165,7 @@ def session(paths: Paths, writer: Writer, *, lock_file: Path | None = None) -> I
     """
     with operation_lock(paths):
         _recover_pending(paths, writer, lock_file)
+        _migrate_state(paths)
         yield Session(paths, writer, read_manifest(paths) or empty_manifest())
 
 
@@ -171,6 +173,38 @@ def recover(paths: Paths, writer: Writer, *, lock_file: Path | None = None) -> s
     """Recover an unfinished transaction under the lock: "committed", "restored" or None."""
     with operation_lock(paths):
         return _recover_pending(paths, writer, lock_file)
+
+
+def _migrate_state(paths: Paths) -> None:
+    """Rewrite a schema 1 manifest as schema 2, recording each retained version's tree digest.
+
+    Runs under the lock after recovery, since a pending journal compares
+    the manifest byte for byte. A version directory still present gets the
+    digest of what is on disk now, which the first installer sealed; a
+    missing one is forgotten, as `prune` would, unless it is `current`.
+    The write is atomic: an interruption leaves schema 1 for the next
+    session to migrate again.
+    """
+    if state_schema(paths) != 1:
+        return
+    import install_bootstrap as ib  # deferred: the bootstrap builds on this module
+
+    manifest = read_manifest(paths)
+    assert manifest is not None
+    versions = {}
+    for sha, record in manifest.versions.items():
+        digest = record.digest
+        if digest is None:
+            root = paths.version(sha)
+            if root.is_symlink() or not root.is_dir():
+                if sha == manifest.current:
+                    raise StateError(f"{paths.manifest}: the current version {sha} is missing from {root}, "
+                                     "so its state cannot be migrated; reinstall from a checkout")
+                continue
+            digest = ib.tree_digest(root)
+        versions[sha] = VersionRecord(record.provenance, digest)
+    _checkpoint("state:migrate")
+    write_manifest(paths, dataclasses.replace(manifest, versions=versions))
 
 
 def pending_recovery(paths: Paths) -> PendingRecovery | None:

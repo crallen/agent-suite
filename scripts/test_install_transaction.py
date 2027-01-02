@@ -573,6 +573,55 @@ class TamperedTypedRecordTest(TamperedJournalTest):
         self.assertFalse(target.exists())
 
 
+class StateMigrationTest(Sandbox):
+    """A schema 1 manifest, as the first standalone installer wrote it, becomes schema 2 under the lock."""
+
+    def write_schema_1(self) -> dict:
+        self.installed()
+        document = json.loads(self.paths.manifest.read_text())
+        document["schema_version"] = 1
+        document["versions"] = {sha: {"provenance": record["provenance"]}
+                                for sha, record in document["versions"].items()}
+        self.paths.manifest.write_text(json.dumps(document))
+        return document
+
+    def test_a_session_records_each_present_versions_digest_and_writes_schema_2(self):
+        import install_bootstrap as ib
+
+        before = self.write_schema_1()
+        with it.session(self.paths, WRITER) as tx:
+            self.assertEqual(tx.manifest.versions[SHA_A].digest, ib.tree_digest(self.paths.version(SHA_A)))
+        after = json.loads(self.paths.manifest.read_text())
+        self.assertEqual(after["schema_version"], 2)
+        self.assertEqual(after["entries"], before["entries"])
+        self.assertEqual(after["versions"][SHA_A]["digest"], ib.tree_digest(self.paths.version(SHA_A)))
+
+    def test_a_missing_version_that_nothing_uses_is_forgotten(self):
+        document = self.write_schema_1()
+        document["versions"][SHA_B] = {"provenance": "upstream"}
+        self.paths.manifest.write_text(json.dumps(document))
+        import install_bootstrap as ib
+        ib.remove_tree(self.paths.version(SHA_B))
+        with it.session(self.paths, WRITER) as tx:
+            self.assertNotIn(SHA_B, tx.manifest.versions)
+
+    def test_an_interrupted_migration_leaves_schema_1_and_the_next_session_finishes_it(self):
+        self.write_schema_1()
+        raw = self.paths.manifest.read_bytes()
+        self.crash_at("state:migrate", lambda: it.session(self.paths, WRITER).__enter__())
+        self.assertEqual(self.paths.manifest.read_bytes(), raw)
+        with it.session(self.paths, WRITER):
+            pass
+        self.assertEqual(json.loads(self.paths.manifest.read_text())["schema_version"], 2)
+
+    def test_reading_never_migrates(self):
+        self.write_schema_1()
+        raw = self.paths.manifest.read_bytes()
+        self.assertEqual(install_state.read_manifest(self.paths).current, SHA_A)
+        self.assertIsNone(it.recover(self.paths, WRITER))
+        self.assertEqual(self.paths.manifest.read_bytes(), raw)
+
+
 class StorageSafetyTest(Sandbox):
     def test_a_regular_file_at_current_is_an_unsafe_path_conflict(self):
         self.paths.current.write_text("not a link\n")

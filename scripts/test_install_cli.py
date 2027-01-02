@@ -538,7 +538,7 @@ class Versions(Sandbox):
             return self.cli(*argv, version=handoff, writer=writer)[0]
         return run
 
-    def give_installer(self, sha: str, min_schema: int = 1, max_schema: int = 1) -> None:
+    def give_installer(self, sha: str, min_schema: int = 1, max_schema: int = 2) -> None:
         """Make a synthetic version carry an installer's static files."""
         root = self.paths.version(sha)
         write(root / "install-meta.json", json.dumps({"min_state_schema": min_schema, "max_state_schema": max_schema}))
@@ -661,7 +661,7 @@ class UpdateTest(Versions):
     def test_a_candidate_that_cannot_read_the_state_has_only_its_content_activated(self):
         self.install_all()
         ib.point_cli(self.paths, SHA_A)
-        self.give_installer(SHA_B, min_schema=2, max_schema=2)
+        self.give_installer(SHA_B, min_schema=3, max_schema=3)
         code, out, err = self.cli("update", version=None, services=self.services(FakeStore(self.paths, SHA_B)))
         self.assertEqual(code, 0, err)
         self.assertEqual(self.manifest().current, SHA_B)
