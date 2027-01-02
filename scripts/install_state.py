@@ -1,0 +1,483 @@
+"""Installer storage locations, the ownership manifest, the operation lock and atomic state writes.
+
+Standard library only, Python 3.12+.
+
+    paths = install_state.resolve_paths(os.environ)
+    with install_state.operation_lock(paths):
+        manifest = install_state.read_manifest(paths) or install_state.empty_manifest()
+        install_state.write_manifest(paths, manifest)
+
+`resolve_paths` canonicalizes HOME and each XDG root once; every other
+location derives from those roots. `read_manifest` returns None when no
+manifest exists and raises `StateError` for anything it cannot read exactly:
+malformed JSON, a wrong shape, or a schema version other than
+`STATE_SCHEMA_VERSION` (`IncompatibleStateError`). It never guesses.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import dataclasses
+import datetime
+import errno
+import fcntl
+import json
+import os
+import re
+import tempfile
+from collections.abc import Iterator, Mapping
+from pathlib import Path
+from typing import Any, Literal
+
+STATE_SCHEMA_VERSION = 1
+
+HARNESSES = ("claude", "codex", "antigravity")
+ENTRY_TYPES = ("symlink", "directory")
+ORIGINS = ("created", "adopted")
+PROVENANCES = ("upstream", "local")
+MODES = ("stable", "development")
+
+_SHA = re.compile(r"[0-9a-f]{40}")
+
+
+class StateError(Exception):
+    """Installer state that cannot be read or trusted; stop before mutating."""
+
+
+class IncompatibleStateError(StateError):
+    """A manifest whose schema version this installer does not read."""
+
+    def __init__(self, path: Path, found: object) -> None:
+        self.path = path
+        self.found = found
+        super().__init__(
+            f"{path}: state schema version {found!r} is not supported "
+            f"(this installer reads version {STATE_SCHEMA_VERSION})")
+
+
+class PathConfigError(Exception):
+    """HOME is missing or unusable, so no storage location can be derived."""
+
+
+class LockHeldError(Exception):
+    """Another installer operation holds the operation lock."""
+
+
+# ---------------------------------------------------------------- locations
+
+
+@dataclasses.dataclass(frozen=True)
+class Paths:
+    """Canonical storage roots and the installer locations derived from them."""
+
+    home: Path
+    data_home: Path
+    state_home: Path
+    cache_home: Path
+
+    @property
+    def launcher(self) -> Path:
+        return self.home / ".local" / "bin" / "agent-suite"
+
+    @property
+    def data(self) -> Path:
+        return self.data_home / "agent-suite"
+
+    @property
+    def versions(self) -> Path:
+        return self.data / "versions"
+
+    def version(self, sha: str) -> Path:
+        _require_sha(sha, "version")
+        return self.versions / sha
+
+    @property
+    def current(self) -> Path:
+        return self.data / "current"
+
+    @property
+    def cli(self) -> Path:
+        return self.data / "cli"
+
+    @property
+    def active(self) -> Path:
+        return self.data / "active"
+
+    def active_link(self, harness: str) -> Path:
+        _require_harness(harness, "harness")
+        return self.active / harness
+
+    @property
+    def state(self) -> Path:
+        return self.state_home / "agent-suite"
+
+    @property
+    def manifest(self) -> Path:
+        return self.state / "manifest.json"
+
+    @property
+    def lock(self) -> Path:
+        return self.state / "lock"
+
+    @property
+    def journal(self) -> Path:
+        return self.state / "journal.json"
+
+    @property
+    def backups(self) -> Path:
+        return self.state / "backups"
+
+    @property
+    def cache(self) -> Path:
+        return self.cache_home / "agent-suite"
+
+
+def resolve_paths(environ: Mapping[str, str]) -> Paths:
+    """Derive installer locations from HOME and the XDG variables in `environ`.
+
+    An XDG variable counts only when absolute; an unset, empty or relative
+    one falls back to its default under HOME. Each root is canonicalized once,
+    resolving symlinks in its own components (macOS `/var`, a symlinked
+    `/home`), so later ancestor checks only judge components below it.
+    """
+    raw_home = environ.get("HOME", "")
+    if not raw_home or not os.path.isabs(raw_home):
+        raise PathConfigError(f"HOME must be an absolute path, got {raw_home!r}")
+    home = Path(os.path.realpath(raw_home))
+
+    def root(variable: str, default: Path) -> Path:
+        value = environ.get(variable, "")
+        chosen = Path(value) if value and os.path.isabs(value) else default
+        return Path(os.path.realpath(chosen))
+
+    return Paths(
+        home=home,
+        data_home=root("XDG_DATA_HOME", home / ".local" / "share"),
+        state_home=root("XDG_STATE_HOME", home / ".local" / "state"),
+        cache_home=root("XDG_CACHE_HOME", home / ".cache"),
+    )
+
+
+# ---------------------------------------------------------------- manifest
+
+
+@dataclasses.dataclass(frozen=True)
+class Source:
+    """Where a managed entry's content comes from: a retained revision or a development checkout."""
+
+    kind: Literal["revision", "development"]
+    value: str  # a 40-character SHA, or an absolute checkout path
+
+
+@dataclasses.dataclass(frozen=True)
+class Entry:
+    """One suite-owned destination, with what is needed to verify it before touching it."""
+
+    destination: str
+    harness: str
+    entry_type: Literal["symlink", "directory"]
+    link_target: str | None  # the literal symlink text; None for a directory
+    resolved_target: str | None  # the fully resolved path the link must reach
+    source: Source
+    origin: Literal["created", "adopted"]
+
+
+@dataclasses.dataclass(frozen=True)
+class VersionRecord:
+    """Provenance of one retained version, keyed by SHA in the manifest."""
+
+    provenance: Literal["upstream", "local"]
+
+
+@dataclasses.dataclass(frozen=True)
+class HarnessRecord:
+    """An installed harness's mode; development carries its override checkout."""
+
+    mode: Literal["stable", "development"]
+    source: str | None = None
+
+
+@dataclasses.dataclass(frozen=True)
+class Activation:
+    """One successful stable activation, oldest first in the history."""
+
+    revision: str
+    activated_at: str  # ISO 8601 with a UTC offset
+
+
+@dataclasses.dataclass(frozen=True)
+class Manifest:
+    entries: tuple[Entry, ...] = ()
+    versions: Mapping[str, VersionRecord] = dataclasses.field(default_factory=dict)
+    harnesses: Mapping[str, HarnessRecord] = dataclasses.field(default_factory=dict)
+    current: str | None = None
+    history: tuple[Activation, ...] = ()
+
+
+def empty_manifest() -> Manifest:
+    return Manifest()
+
+
+def read_manifest(paths: Paths) -> Manifest | None:
+    """The recorded manifest, or None when none exists. Raises StateError otherwise."""
+    path = paths.manifest
+    try:
+        raw = path.read_bytes()
+    except FileNotFoundError:
+        return None
+    except OSError as error:
+        raise StateError(f"{path}: cannot read state: {error}") from error
+    try:
+        data = json.loads(raw)
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise StateError(f"{path}: state is not valid JSON: {error}") from error
+    return manifest_from_json(data, path)
+
+
+def write_manifest(paths: Paths, manifest: Manifest) -> None:
+    """Validate and atomically replace the manifest."""
+    data = manifest_to_json(manifest)
+    manifest_from_json(data, paths.manifest)  # never write what cannot be read back
+    atomic_write_json(paths.manifest, data)
+
+
+def manifest_to_json(manifest: Manifest) -> dict[str, Any]:
+    return {
+        "schema_version": STATE_SCHEMA_VERSION,
+        "entries": [
+            {
+                "destination": e.destination,
+                "harness": e.harness,
+                "entry_type": e.entry_type,
+                "link_target": e.link_target,
+                "resolved_target": e.resolved_target,
+                "source": {"kind": e.source.kind, "value": e.source.value},
+                "origin": e.origin,
+            }
+            for e in sorted(manifest.entries, key=lambda e: e.destination)
+        ],
+        "versions": {sha: {"provenance": v.provenance} for sha, v in sorted(manifest.versions.items())},
+        "harnesses": {name: {"mode": h.mode, "source": h.source} for name, h in sorted(manifest.harnesses.items())},
+        "current": manifest.current,
+        "history": [{"revision": a.revision, "activated_at": a.activated_at} for a in manifest.history],
+    }
+
+
+def manifest_from_json(data: object, path: Path) -> Manifest:
+    """Parse a manifest document exactly; anything unexpected raises StateError naming `path`."""
+    if not isinstance(data, dict):
+        raise StateError(f"{path}: state must be a JSON object")
+    version = data.get("schema_version")
+    if type(version) is not int or version != STATE_SCHEMA_VERSION:
+        raise IncompatibleStateError(path, version)
+    try:
+        return _parse_manifest(data)
+    except _Malformed as error:
+        raise StateError(f"{path}: malformed state: {error}") from None
+
+
+class _Malformed(Exception):
+    pass
+
+
+def _parse_manifest(data: dict[str, Any]) -> Manifest:
+    _keys(data, {"schema_version", "entries", "versions", "harnesses", "current", "history"}, "manifest")
+
+    versions: dict[str, VersionRecord] = {}
+    for sha, record in _mapping(data["versions"], "versions").items():
+        _sha(sha, f"versions key {sha!r}")
+        record = _object(record, {"provenance"}, f"versions[{sha}]")
+        versions[sha] = VersionRecord(_choice(record["provenance"], PROVENANCES, f"versions[{sha}].provenance"))
+
+    harnesses: dict[str, HarnessRecord] = {}
+    for name, record in _mapping(data["harnesses"], "harnesses").items():
+        _choice(name, HARNESSES, f"harnesses key {name!r}")
+        record = _object(record, {"mode", "source"}, f"harnesses[{name}]")
+        mode = _choice(record["mode"], MODES, f"harnesses[{name}].mode")
+        source = record["source"]
+        if mode == "development":
+            _absolute(source, f"harnesses[{name}].source")
+        elif source is not None:
+            raise _Malformed(f"harnesses[{name}].source must be null in stable mode")
+        harnesses[name] = HarnessRecord(mode, source)
+
+    entries: list[Entry] = []
+    seen: set[str] = set()
+    for index, record in enumerate(_list(data["entries"], "entries")):
+        where = f"entries[{index}]"
+        record = _object(record, {"destination", "harness", "entry_type", "link_target",
+                                  "resolved_target", "source", "origin"}, where)
+        destination = _absolute(record["destination"], f"{where}.destination")
+        if destination in seen:
+            raise _Malformed(f"{where}.destination {destination!r} is recorded twice")
+        seen.add(destination)
+        entry_type = _choice(record["entry_type"], ENTRY_TYPES, f"{where}.entry_type")
+        link_target, resolved = record["link_target"], record["resolved_target"]
+        if entry_type == "symlink":
+            if not isinstance(link_target, str) or not link_target:
+                raise _Malformed(f"{where}.link_target must be a non-empty string")
+            _absolute(resolved, f"{where}.resolved_target")
+        elif link_target is not None or resolved is not None:
+            raise _Malformed(f"{where}: a directory entry has no link targets")
+        source = _object(record["source"], {"kind", "value"}, f"{where}.source")
+        kind = _choice(source["kind"], ("revision", "development"), f"{where}.source.kind")
+        if kind == "revision":
+            _sha(source["value"], f"{where}.source.value")
+        else:
+            _absolute(source["value"], f"{where}.source.value")
+        entries.append(Entry(
+            destination=destination,
+            harness=_choice(record["harness"], HARNESSES, f"{where}.harness"),
+            entry_type=entry_type,
+            link_target=link_target,
+            resolved_target=resolved,
+            source=Source(kind, source["value"]),
+            origin=_choice(record["origin"], ORIGINS, f"{where}.origin"),
+        ))
+
+    current = data["current"]
+    if current is not None:
+        _sha(current, "current")
+        if current not in versions:
+            raise _Malformed(f"current {current} is not a retained version")
+
+    history: list[Activation] = []
+    for index, record in enumerate(_list(data["history"], "history")):
+        record = _object(record, {"revision", "activated_at"}, f"history[{index}]")
+        history.append(Activation(
+            _sha(record["revision"], f"history[{index}].revision"),
+            _timestamp(record["activated_at"], f"history[{index}].activated_at"),
+        ))
+
+    return Manifest(tuple(entries), versions, harnesses, current, tuple(history))
+
+
+def _keys(record: dict[str, Any], expected: set[str], where: str) -> None:
+    missing, unknown = expected - record.keys(), record.keys() - expected
+    if missing:
+        raise _Malformed(f"{where} is missing {', '.join(sorted(missing))}")
+    if unknown:
+        raise _Malformed(f"{where} has unknown fields {', '.join(sorted(unknown))}")
+
+
+def _object(value: object, expected: set[str], where: str) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        raise _Malformed(f"{where} must be an object")
+    _keys(value, expected, where)
+    return value
+
+
+def _mapping(value: object, where: str) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        raise _Malformed(f"{where} must be an object")
+    return value
+
+
+def _list(value: object, where: str) -> list[Any]:
+    if not isinstance(value, list):
+        raise _Malformed(f"{where} must be a list")
+    return value
+
+
+def _choice(value: object, allowed: tuple[str, ...], where: str) -> Any:
+    if value not in allowed or not isinstance(value, str):
+        raise _Malformed(f"{where} must be one of {', '.join(allowed)}, got {value!r}")
+    return value
+
+
+def _sha(value: object, where: str) -> str:
+    if not isinstance(value, str) or not _SHA.fullmatch(value):
+        raise _Malformed(f"{where} must be a full 40-character lowercase commit ID, got {value!r}")
+    return value
+
+
+def _absolute(value: object, where: str) -> str:
+    if not isinstance(value, str) or not os.path.isabs(value) or os.path.normpath(value) != value:
+        raise _Malformed(f"{where} must be a normalized absolute path, got {value!r}")
+    return value
+
+
+def _timestamp(value: object, where: str) -> str:
+    try:
+        parsed = datetime.datetime.fromisoformat(value) if isinstance(value, str) else None
+    except ValueError:
+        parsed = None
+    if parsed is None or parsed.tzinfo is None:
+        raise _Malformed(f"{where} must be an ISO 8601 timestamp with an offset, got {value!r}")
+    return value
+
+
+def _require_sha(value: str, where: str) -> None:
+    try:
+        _sha(value, where)
+    except _Malformed as error:
+        raise ValueError(str(error)) from None
+
+
+def _require_harness(value: str, where: str) -> None:
+    try:
+        _choice(value, HARNESSES, where)
+    except _Malformed as error:
+        raise ValueError(str(error)) from None
+
+
+# ---------------------------------------------------------------- writes and locking
+
+
+def atomic_write_json(path: Path, data: object) -> None:
+    """Serialize `data` and atomically replace `path` with it."""
+    atomic_write_bytes(path, (json.dumps(data, indent=2, sort_keys=True) + "\n").encode())
+
+
+def atomic_write_bytes(path: Path, payload: bytes) -> None:
+    """Replace `path` so readers see the old bytes or the new ones, never a mix.
+
+    Writes a private temporary file in the same directory (so the rename
+    stays on one filesystem), fsyncs it, renames it over `path`, then
+    fsyncs the directory so the rename survives a crash.
+    """
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    descriptor, temporary = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(descriptor, "wb") as handle:
+            handle.write(payload)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, path)
+    except BaseException:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(temporary)
+        raise
+    _fsync_directory(path.parent)
+
+
+def _fsync_directory(directory: Path) -> None:
+    descriptor = os.open(directory, os.O_RDONLY)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
+@contextlib.contextmanager
+def operation_lock(paths: Paths) -> Iterator[None]:
+    """Hold the installer's exclusive operation lock, or raise LockHeldError at once.
+
+    The lock is an advisory `flock` on a persistent file, so the kernel drops
+    it when the holder exits, even after a crash; a leftover file never
+    blocks the next operation. Only mutating operations take it.
+    """
+    paths.state.mkdir(mode=0o700, parents=True, exist_ok=True)
+    descriptor = os.open(paths.lock, os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, 0o600)
+    try:
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as error:
+            if error.errno in (errno.EWOULDBLOCK, errno.EAGAIN, errno.EACCES):
+                raise LockHeldError(f"another agent-suite operation holds {paths.lock}") from None
+            raise
+        os.ftruncate(descriptor, 0)
+        os.write(descriptor, f"{os.getpid()}\n".encode())
+        yield
+    finally:
+        os.close(descriptor)
