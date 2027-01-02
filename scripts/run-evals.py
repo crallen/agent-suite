@@ -56,7 +56,6 @@ from collections.abc import Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
-from itertools import islice
 from math import comb, isfinite
 from pathlib import Path
 from typing import get_args
@@ -78,13 +77,13 @@ from eval_harness import EventParser, Harness, Invocation, Options, RunResult, T
 from eval_codex import CodexHarness
 from eval_sandbox import check_sandbox, shell_assertion
 from eval_selection import affected_harnesses
+from eval_results import (
+    DEFAULT_BEHAVIOR_TIMEOUT, HARNESSES, ROUTING_TIMEOUT, SHELL_ASSERT_TIMEOUT, Outcome,
+    RunEvidence, SetupError, _call_subject, redact,
+)
 
 # Grace period between SIGTERM and SIGKILL for a harness process group.
 KILL_GRACE_SECONDS = 5
-
-
-class SetupError(Exception):
-    """A preflight check failed; the message says how to fix it."""
 
 
 # --- Preflight --------------------------------------------------------------
@@ -337,11 +336,6 @@ def run_process(invocation: Invocation, scratch: Path, timeout: float,
 
 # --- Cases ------------------------------------------------------------------
 
-# Seconds. A negative case answers without tools, so it runs to the result.
-ROUTING_TIMEOUT = 180
-DEFAULT_BEHAVIOR_TIMEOUT = 300
-SHELL_ASSERT_TIMEOUT = 60
-HARNESSES = ("claude", "codex")
 COMMON_KEYS = {"prompt", "fixture", "harnesses", "permissions", "overrides"}
 CASE_KEYS = COMMON_KEYS | {"allowed_tools", "timeout", "stage", "assert"}
 ROUTING_KEYS = COMMON_KEYS | {"expect", "any_of"}
@@ -776,14 +770,6 @@ def assertion_problem(assertion: object) -> str | None:
 
 def _is_tool(call: ToolCall, tool: str) -> bool:
     return call.name == tool or (call.name in AGENT_TOOLS and tool in AGENT_TOOLS)
-
-
-def _call_subject(call: ToolCall) -> str:
-    """What a `<tool>:<regex>` regex runs against: a Bash call's command,
-    otherwise the call's whole input as JSON."""
-    if call.name == "Bash":
-        return str(call.input.get("command", ""))
-    return json.dumps(call.input, sort_keys=True)
 
 
 def _first_index(calls: Sequence[ToolCall], tool: str, pattern: str = "") -> int | None:
@@ -1296,55 +1282,6 @@ def _confirmation(row: Row) -> str:
 
 
 # --- Running the cases ------------------------------------------------------
-
-
-EVIDENCE_CALLS = 40
-SUBJECT_CHARS = 200  # a Write's subject is its whole input
-TEXT_CHARS = 2000
-
-
-@dataclass(frozen=True)
-class RunEvidence:
-    """What a run did, capped for a findings file: the routes, the first
-    EVIDENCE_CALLS tool calls as `name: subject`, and the final text. A routing
-    run keeps main-thread calls only; a behavior run keeps subagent and fork
-    calls too, tagged `[sub]`, since its assertions judge every call."""
-
-    routes: tuple[str, ...]
-    calls: tuple[str, ...]
-    final_text: str
-
-    @classmethod
-    def of(cls, result: RunResult, *, subagents: bool) -> RunEvidence:
-        kept = (c for c in result.tool_calls
-                if c.name not in ("command_execution", "file_change")
-                and (subagents or c.parent_tool_use_id is None))
-        calls = tuple(f"{'[sub] ' if c.parent_tool_use_id else ''}{c.name}: "
-                      f"{_call_subject(c)[:SUBJECT_CHARS]}"
-                      for c in islice(kept, EVIDENCE_CALLS))
-        return cls(result.routes, calls, result.final_text[:TEXT_CHARS])
-
-
-@dataclass(frozen=True)
-class Outcome:
-    """One numbered run. Legacy evidence is capped and omitted for errors.
-    The parser result retains normalized actions and runtime capabilities."""
-
-    case_id: str
-    side: str
-    verdict: Verdict
-    plugins: tuple[str, ...]
-    model: str
-    n: int = 0
-    evidence: RunEvidence | None = None
-    result: RunResult | None = None
-
-
-def redact(text: str, secrets: Iterable[str]) -> str:
-    for value in secrets:
-        if value:
-            text = text.replace(value, "<REDACTED>")
-    return text
 
 
 def run_one(case: Case, side: Side, plan: Plan, n: int) -> Outcome:
