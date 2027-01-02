@@ -16,6 +16,7 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 
+import eval_assertions
 from eval_codex import CodexHarness
 from eval_harness import UnsupportedAssertion
 from test_evals import ROOT, run_evals
@@ -58,7 +59,7 @@ class MutationTests(unittest.TestCase):
         self.assertEqual(self.edits, [])
         case = run_evals.load_behavior(ROOT / "evals/behavior/impl-ambiguous-asks", "codex")
         [absence] = [a for a in case.asserts if "action_not_called" in a]
-        self.assertIsNone(run_evals.check_assertion(absence, self.result, self.root, {}))
+        self.assertIsNone(eval_assertions.check_assertion(absence, self.result, self.root, {}))
         with self.assertRaises(UnsupportedAssertion):
             caps.require("file_read")
 
@@ -73,7 +74,7 @@ class MutationTests(unittest.TestCase):
                     (config.config / "skills/why/SKILL.md").read_text()
                 self.command()
                 self.finish()
-                verdict = run_evals.judge(case, self.result, self.root, {})
+                verdict = eval_assertions.judge(case, self.result, self.root, {})
                 self.assertFalse(verdict.passed)
                 self.assertEqual(verdict.unsupported, opened)
                 self.assertEqual(verdict.counted, not opened)
@@ -89,10 +90,10 @@ class MutationTests(unittest.TestCase):
                 (config.config / "skills" / name / "SKILL.md").read_text()
             self.command()
             self.finish()
-            failure = run_evals.check_assertion(review, self.result, self.root, {})
+            failure = eval_assertions.check_assertion(review, self.result, self.root, {})
             self.assertIn("no skill_load", failure)
             with self.assertRaises(UnsupportedAssertion):
-                run_evals.check_assertion(security, self.result, self.root, {})
+                eval_assertions.check_assertion(security, self.result, self.root, {})
 
     def test_read_only_review_can_establish_no_edits_after_shell_inspection(self):
         self.parser.finish(0, False)
@@ -117,7 +118,7 @@ class MutationTests(unittest.TestCase):
         self.command("cache.py")
         self.finish()
         [order] = [a for a in self.case.asserts if "order" in a]
-        self.assertIsNone(run_evals.check_assertion(order, self.result, self.root, {}))
+        self.assertIsNone(eval_assertions.check_assertion(order, self.result, self.root, {}))
 
     def test_native_patch_is_one_atomic_operation_without_duplicate_actions(self):
         self.command()
