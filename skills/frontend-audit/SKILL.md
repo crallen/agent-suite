@@ -9,7 +9,7 @@ disable-model-invocation: true
 
 Report only; do not edit repository files.
 
-Audit the frontend surface the request names: screen intent, hierarchy, states, accessibility, responsiveness, and anti-patterns. Prefer `frontend-patterns/reference/anti-patterns.md`. If implementation is needed afterward, recommend the `frontend` workflow.
+Audit the frontend surface the request names: screen intent, hierarchy, states, accessibility, responsiveness, and anti-patterns. Prefer `frontend-patterns/reference/anti-patterns.md`. When a dev server or URL is available and the host provides a browser tool, open the surface to inspect live states, desktop and mobile viewports, and light/dark appearance before reporting; otherwise audit from the code and note what still needs browser confirmation. If implementation is needed afterward, recommend the `frontend` workflow.
 
 Report in this format:
 

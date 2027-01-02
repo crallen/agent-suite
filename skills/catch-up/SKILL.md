@@ -5,7 +5,7 @@ argument-hint: [PR, branch, or handoff document (optional)]
 disable-model-invocation: true
 ---
 
-Get me back into work I left a while ago, or clear it away if it no longer earns my attention. The work is the PR, branch, or handoff document named in the request; with none named, it is this conversation's branch and its PR.
+Get me back into work I left a while ago, or clear it away if it no longer earns my attention. The work is the PR, branch, handoff document, or prior thread (when the host can read threads) named in the request; with none named, it is this conversation's branch and its PR.
 
 ## 1. Gather the current state
 

@@ -29,7 +29,7 @@ You orchestrate; fresh-context subagents implement. Brief them with **context po
    | A CI/CD pipeline | `ci-pipeline` |
    | READMEs, API docs, changelogs | `doc-templates` |
 
-   Run implementers as background subagents with worktree isolation: UI tasks go to the harness's frontend agent where it has one, the rest to a general-purpose subagent. A subagent starts without skills, so its brief names every skill below.
+   Run implementers as background subagents with worktree isolation, preferring the host's managed worktree isolation when available rather than creating child worktrees in the shell: UI tasks go to the harness's frontend agent where it has one, the rest to a general-purpose subagent. A subagent starts without skills, so its brief names every skill below.
 
    Each implementer:
    - confirms its worktree is based on the integration branch tip, and resets onto it if not;
@@ -43,7 +43,7 @@ You orchestrate; fresh-context subagents implement. Brief them with **context po
 
 6. **Review the whole.** Run the full test suite on the integration branch, then review its diff against the spec with `code-review-checklist`, through the harness's reviewer agent where it has one, passing the integration branch's base ref and the spec path. When the spec touches auth, untrusted input, secrets, or a new dependency, run a security review with `security-analysis` alongside it, through the harness's security agent where it has one, in parallel with the same inputs. Fix every CRITICAL and WARNING review finding and every CRITICAL and HIGH security finding in a single pass, through one fresh implementer unless the fixes are small enough to leave your context clear, then re-run the suite. Done when the suite is green and none of those findings remain.
 
-7. **Close out.** Remove the task worktrees with `git worktree remove` and delete the merged task branches. Report the integration branch, the tasks landed, the review result, and any safety claim left unproven. Open a pull request when the project lands work through them or the user asks: write its body per `git-conventions`, close each source ticket from it, and post the review result as a PR comment. Merging to the default branch is the user's call. Done when `git worktree list` shows no task worktree and the report is delivered.
+7. **Close out.** Remove any task worktrees you created manually with `git worktree remove` (leaving host-managed worktrees to the host) and delete the merged task branches. Report the integration branch, the tasks landed, the review result, and any safety claim left unproven. Open a pull request when the project lands work through them or the user asks: write its body per `git-conventions`, close each source ticket from it, and post the review result as a PR comment. Merging to the default branch is the user's call. Done when `git worktree list` shows no manually created task worktree and the report is delivered.
 
 ## When a task fails
 
