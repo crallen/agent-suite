@@ -22,6 +22,8 @@ import install_state  # noqa: E402
 from install_state import Entry, HarnessRecord, Manifest, Source, VersionRecord  # noqa: E402
 from test_install_harnesses import make_suite  # noqa: E402
 
+DIGEST = "sha256:" + "0" * 64
+
 SHA_A = "a" * 40
 SHA_B = "b" * 40
 
@@ -51,7 +53,7 @@ class Sandbox(unittest.TestCase):
         self.home.mkdir()
         self.paths = install_state.resolve_paths({"HOME": str(self.home)})
         self.version(SHA_A)
-        self.manifest = Manifest(versions={SHA_A: VersionRecord("upstream")})
+        self.manifest = Manifest(versions={SHA_A: VersionRecord("upstream", DIGEST)})
 
     def version(self, sha: str, **members) -> Path:
         return make_suite(self.paths.version(sha), **members)
@@ -93,7 +95,7 @@ class Sandbox(unittest.TestCase):
         harnesses.update({h: r for h, r in result.harness_records.items() if r is not None})
         versions = dict(self.manifest.versions)
         if result.current_after:
-            versions.setdefault(result.current_after, VersionRecord("upstream"))
+            versions.setdefault(result.current_after, VersionRecord("upstream", DIGEST))
         self.manifest = Manifest(tuple(entries), versions, harnesses, result.current_after)
         install_state.manifest_from_json(install_state.manifest_to_json(self.manifest), Path("test"))
 

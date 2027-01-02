@@ -68,6 +68,7 @@ class MaterializedVersion:
 
     sha: str
     provenance: str  # "upstream" or "local"
+    digest: str  # the version directory's tree digest, "sha256:<hex>"
 
 
 class _Stop(Exception):
@@ -534,12 +535,11 @@ def _plan(paths: Paths, manifest: Manifest, request: ip.Request) -> ip.Plan:
 
 
 def _new_versions(manifest: Manifest, version: MaterializedVersion) -> dict[str, VersionRecord]:
-    if version.provenance not in install_state.PROVENANCES:
-        raise _Stop(EXIT_USAGE, f"unknown provenance {version.provenance!r}")
-    recorded = manifest.versions.get(version.sha)
-    if recorded is not None and (recorded.provenance == "upstream" or version.provenance == "local"):
-        return {}  # never downgrade upstream provenance to local
-    return {version.sha: VersionRecord(version.provenance)}
+    try:
+        recorded = install_state.record_provenance(manifest, version.sha, version.provenance, version.digest)
+    except ValueError as error:
+        raise _Stop(EXIT_USAGE, str(error)) from None
+    return {} if recorded is manifest else {version.sha: recorded.versions[version.sha]}
 
 
 def _current_revision(paths: Paths) -> str | None:

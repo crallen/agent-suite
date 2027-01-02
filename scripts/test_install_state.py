@@ -23,6 +23,7 @@ from install_state import (  # noqa: E402
 )
 
 SHA_A = "a" * 40
+DIGEST = "sha256:" + "0" * 64
 SHA_B = "0123456789abcdef0123456789abcdef01234567"
 # Entries serialize sorted by destination: the Claude directory, then the Codex link.
 DIRECTORY, SYMLINK = 0, 1
@@ -116,7 +117,7 @@ def sample_manifest() -> Manifest:
                 origin="adopted",
             ),
         ),
-        versions={SHA_A: VersionRecord("upstream"), SHA_B: VersionRecord("local")},
+        versions={SHA_A: VersionRecord("upstream", DIGEST), SHA_B: VersionRecord("local", DIGEST)},
         harnesses={
             "codex": HarnessRecord("stable"),
             "claude": HarnessRecord("development", "/home/example/projects/agent-suite"),
@@ -211,8 +212,11 @@ class ManifestTest(IsolatedHome):
             "short revision": mutate(lambda d: d["entries"][SYMLINK]["source"].update(value="abc123")),
             "branch revision": mutate(lambda d: d["entries"][SYMLINK]["source"].update(value="main")),
             "relative development source": mutate(lambda d: d["entries"][DIRECTORY]["source"].update(value=".")),
-            "uppercase version key": mutate(lambda d: d["versions"].update({"A" * 40: {"provenance": "local"}})),
+            "uppercase version key": mutate(lambda d: d["versions"].update(
+                {"A" * 40: {"provenance": "local", "digest": DIGEST}})),
             "unknown provenance": mutate(lambda d: d["versions"][SHA_A].update(provenance="trusted")),
+            "version without digest": mutate(lambda d: d["versions"][SHA_A].pop("digest")),
+            "malformed digest": mutate(lambda d: d["versions"][SHA_A].update(digest="sha256:abc")),
             "development without source": mutate(lambda d: d["harnesses"]["claude"].update(source=None)),
             "stable with source": mutate(lambda d: d["harnesses"]["codex"].update(source="/x")),
             "unknown mode": mutate(lambda d: d["harnesses"]["codex"].update(mode="uninstalled")),

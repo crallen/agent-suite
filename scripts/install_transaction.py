@@ -250,6 +250,23 @@ class Session:
         self.manifest = after
         return after
 
+    def record(self, manifest: Manifest) -> Manifest:
+        """Commit a manifest change that touches no destination, such as forgetting pruned versions.
+
+        One atomic write under the lock needs no journal; entries, harnesses,
+        `current` and history must be unchanged, since those only move
+        through `apply`.
+        """
+        kept = ("entries", "harnesses", "current", "history")
+        before, after = manifest_to_json(self.manifest), manifest_to_json(manifest)
+        changed = [key for key in kept if before[key] != after[key]]
+        if changed:
+            raise ValueError(f"record cannot change {', '.join(changed)}; apply a plan instead")
+        if after != before:
+            write_manifest(self.paths, manifest)
+            self.manifest = manifest_from_json(after, self.paths.manifest)
+        return self.manifest
+
     # ------------------------------------------------------------ steps
 
     def _steps(self, plan: ip.Plan) -> list[_Step]:
