@@ -90,7 +90,8 @@ class SelectionTests(unittest.TestCase):
     def test_shared_eval_infrastructure_cases_and_fixtures_select_both(self):
         paths = ["evals/behavior/example/case.yaml", "evals/coverage.yaml",
                  "evals/fixtures/before/README.md", "evals/routing.yaml",
-                 "scripts/check-eval-report.py", "scripts/eval_coverage.py", "scripts/eval_harness.py",
+                 "scripts/check-eval-report.py", "scripts/eval_coverage.py",
+                 "scripts/eval_execution.py", "scripts/eval_harness.py",
                  "scripts/eval_reporting.py", "scripts/eval_results.py", "scripts/eval_sandbox.py",
                  "scripts/eval_scoring.py", "scripts/eval_selection.py", "scripts/prose_score.py",
                  "scripts/run-evals.py"]
