@@ -198,9 +198,9 @@ class Installation(unittest.TestCase):
         git(self.checkout, "commit", "--quiet", "-m", f"test: add {relative}")
         return git(self.checkout, "rev-parse", "HEAD")
 
-    def expected_links(self, harness: str) -> dict[Path, str]:
-        """Destination -> path inside the suite tree, read from the clone's Git tree."""
-        listing = git(self.checkout, "ls-tree", "-r", "--full-tree", "--name-only", "HEAD").splitlines() \
+    def expected_links(self, harness: str, revision: str = "HEAD") -> dict[Path, str]:
+        """Destination -> path inside the suite tree, read from the clone's Git tree at `revision`."""
+        listing = git(self.checkout, "ls-tree", "-r", "--full-tree", "--name-only", revision).splitlines() \
             if self.checkout.exists() else self.listing
         claude, codex, gemini = self.home / ".claude", self.home / ".codex", self.home / ".gemini/config"
         if harness == "claude":
@@ -248,7 +248,7 @@ class Installation(unittest.TestCase):
         active = self.paths.active_link(harness)
         self.assertEqual(os.readlink(active), str(self.paths.current))
         self.assertEqual(os.readlink(self.paths.current), str(version))
-        expected = self.expected_links(harness)
+        expected = self.expected_links(harness, sha)
         self.assertTrue(expected)
         for destination, relative in expected.items():
             with self.subTest(destination=str(destination)):
