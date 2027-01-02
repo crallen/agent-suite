@@ -546,7 +546,9 @@ def _update(outcome: Outcome, args: argparse.Namespace, ctx: Context) -> None:
     outcome.revision.update({"pinned": pin.revision if pin else None, "installed": manifest.current,
                              "candidate": candidate.sha, "upstream": upstream.sha,
                              "development": _development(manifest)})
-    plan = iv.plan_activation(paths, manifest, candidate.sha)
+    # Every installed stable harness is planned, so an unchanged revision still shows drift.
+    stable = tuple(h for h, r in sorted(manifest.harnesses.items()) if r.mode == "stable")
+    plan = iv.plan_activation(paths, manifest, candidate.sha, install=stable)
     outcome.record_plan(plan)
     outcome.pin = _pin_json(args, pin, candidate.sha)
     for harness, source in _development(manifest).items():
@@ -555,8 +557,18 @@ def _update(outcome: Outcome, args: argparse.Namespace, ctx: Context) -> None:
         outcome.fail(EXIT_DRIFT, f"blocked by {len(plan.conflicts)} conflicts; nothing was written")
         return
     pin_moves = outcome.pin is not None and outcome.pin["changes"]
-    if (candidate.sha == manifest.current and _linked_version(paths, paths.current) == manifest.current
-            and not plan.changes and not pin_moves and outcome.pending_recovery is None):
+    if candidate.sha == manifest.current and not pin_moves and outcome.pending_recovery is None:
+        recorded = manifest.versions[candidate.sha].digest
+        if recorded != candidate.digest:
+            outcome.fail(EXIT_DRIFT, f"up to date at {candidate.sha}, but its recorded digest {recorded} is not "
+                                     f"the verified {candidate.digest}; reinstall with `python3 scripts/install.py "
+                                     "install` from a checkout; nothing was changed")
+            return
+        if plan.changes or _linked_version(paths, paths.current) != manifest.current:
+            outcome.fail(EXIT_DRIFT, f"up to date at {candidate.sha}, but the installation drifted "
+                                     f"({len(plan.changes)} changes needed); run `agent-suite repair` to "
+                                     "reconcile it; nothing was changed")
+            return
         promoted = not args.dry_run and ctx.writer is not None and _finish_promotion(outcome, ctx, candidate.sha)
         rest = "only the CLI promotion was finished" if promoted else "nothing was changed"
         outcome.messages.append(f"up to date: {candidate.sha} is installed and healthy; {rest}")

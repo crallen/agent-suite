@@ -579,6 +579,28 @@ class UpdateTest(Versions):
         self.assertIn("up to date", out)
         self.assertEqual(snapshot(self.root), before)
 
+    def test_an_up_to_date_installation_with_drift_is_reported_not_healthy(self):
+        self.install_all()
+        self.pin(SHA_A)
+        (self.home / ".codex/AGENTS.md").unlink()
+        before = snapshot(self.root)
+        code, out, err = self.update_to(SHA_A)
+        self.assertEqual(code, 1, err)
+        self.assertNotIn("healthy", out)
+        self.assertIn("agent-suite repair", out + err)
+        self.assertEqual(snapshot(self.root), before)
+
+    def test_an_up_to_date_version_whose_recorded_digest_differs_is_reported(self):
+        self.install_all()
+        self.pin(SHA_A)
+        manifest = self.manifest()
+        install_state.write_manifest(self.paths, dataclasses.replace(
+            manifest, versions={SHA_A: install_state.VersionRecord("upstream", "sha256:" + "0" * 64)}))
+        code, out, err = self.update_to(SHA_A)
+        self.assertEqual(code, 1, err)
+        self.assertNotIn("healthy", out)
+        self.assertIn("recorded digest", out + err)
+
     def test_a_dry_run_compares_pinned_installed_and_candidate_and_writes_nothing(self):
         self.install_all()
         self.pin(SHA_A)
