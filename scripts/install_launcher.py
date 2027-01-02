@@ -49,6 +49,7 @@ from pathlib import Path
 from typing import Literal
 
 import install_bootstrap as ib
+import install_plan as ip
 import install_state
 import install_transaction as it
 import install_versions as iv
@@ -121,7 +122,11 @@ def promotion_problems(paths: Paths, manifest: Manifest, sha: str, *, keep: int)
     """Why the installer of version `sha` must not become the CLI yet; empty when it may.
 
     It must read the committed state, and every retained rollback target
-    must still verify, so the new CLI can roll back to any of them offline.
+    must still verify and plan without inventory or revision conflicts, so
+    the new CLI can roll back to any of them offline. The plan is the
+    running installer's, over each target's static content: a candidate's
+    code is never imported. Ownership conflicts are the home directory's,
+    not the target's, and do not block promotion.
     """
     problems = []
     schema = ib.recorded_state_schema(paths)
@@ -138,6 +143,13 @@ def promotion_problems(paths: Paths, manifest: Manifest, sha: str, *, keep: int)
             iv.retained_version(paths, manifest, target)
         except iv.VersionError as error:
             problems.append(f"rollback target {target} does not verify: {error}")
+            continue
+        # Content the planner cannot turn into an activation could never be rolled back to.
+        plan = iv.plan_activation(paths, manifest, target)
+        unsupported = [c for c in plan.conflicts if c.kind in (ip.INVENTORY, ip.NO_REVISION)]
+        if unsupported:
+            detail = "; ".join(f"{c.harness}: {c.detail}" for c in unsupported)
+            problems.append(f"rollback target {target} cannot be activated: {detail}")
     return problems
 
 

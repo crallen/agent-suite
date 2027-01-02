@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import io
+import dataclasses
 import json
 import os
 import stat
@@ -657,6 +658,22 @@ class UpdateTest(Versions):
         self.assertEqual(self.manifest().current, SHA_B)
         self.assertEqual(os.readlink(self.paths.cli), str(self.paths.version(SHA_A)))
         self.assertIn(f"rollback target {SHA_A} does not verify", err)
+
+    def test_the_cli_is_not_promoted_while_a_rollback_target_cannot_be_planned(self):
+        self.install_all()
+        ib.point_cli(self.paths, SHA_A)
+        self.give_installer(SHA_B)
+        (self.paths.version(SHA_A) / "skills/broken").mkdir()  # a skill without SKILL.md: no inventory
+        manifest = self.manifest()
+        record = install_state.VersionRecord("upstream", ib.tree_digest(self.paths.version(SHA_A)))
+        install_state.write_manifest(self.paths, dataclasses.replace(
+            manifest, versions={**manifest.versions, SHA_A: record}))
+        code, _, err = self.cli("update", version=None,
+                                services=self.services(FakeStore(self.paths, SHA_B), self.candidate_runner()))
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.manifest().current, SHA_B)
+        self.assertEqual(os.readlink(self.paths.cli), str(self.paths.version(SHA_A)))
+        self.assertIn(f"rollback target {SHA_A} cannot be activated", err)
 
     def test_a_candidate_that_cannot_read_the_state_has_only_its_content_activated(self):
         self.install_all()
