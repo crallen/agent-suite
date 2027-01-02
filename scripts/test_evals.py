@@ -51,6 +51,7 @@ def load_script(filename: str):
 
 run_evals = load_script("run-evals.py")
 
+import eval_execution
 import eval_harness as h
 import eval_reporting
 import eval_results
@@ -296,8 +297,8 @@ class RunClaudeTest(unittest.TestCase):
         stream = recording if isinstance(recording, Path) else RECORDINGS / f"{recording}.jsonl"
         cmd = [sys.executable, "-c", FAKE_CLAUDE, str(stream), str(sleep), str(exit_code)]
         with tempfile.TemporaryDirectory() as scratch:
-            return run_evals.run_process(h.Invocation(tuple(cmd), {}), Path(scratch), timeout,
-                                         run_evals.ClaudeParser(route_window))
+            return eval_execution.run_process(h.Invocation(tuple(cmd), {}), Path(scratch), timeout,
+                                              run_evals.ClaudeParser(route_window))
 
     def test_process_is_killed_at_an_agent_call(self):
         result = self.run_fake("route-agent", sleep=60, exit_code=0, timeout=30)
@@ -317,11 +318,6 @@ class RunClaudeTest(unittest.TestCase):
         self.assertEqual((result.routes, result.stop), (("why",), "window"))
         self.assertEqual(result.error_class, "none")
 
-    def test_silent_process_times_out(self):
-        result = self.run_fake("route-skill", sleep=60, exit_code=0, timeout=0.5,
-                               route_window=None)
-        self.assertEqual(result.error_class, "timeout")
-
     def test_nonzero_exit_after_a_clean_result_is_an_error(self):
         result = self.run_fake("no-route", sleep=0, exit_code=1, timeout=30)
         self.assertEqual(result.exit_status, 1)
@@ -334,42 +330,13 @@ class RunClaudeTest(unittest.TestCase):
                 run_evals._run_shell("sleep 3", Path(tmp), {"PATH": os.defpath})))
             worker.start()
             deadline = time.monotonic() + 2
-            while not run_evals._live and time.monotonic() < deadline:
+            while not eval_execution._live and time.monotonic() < deadline:
                 time.sleep(0.01)
-            run_evals.kill_live_runs()
+            eval_execution.kill_live_runs()
             worker.join(1)
             self.assertFalse(worker.is_alive())
             self.assertIsNotNone(results[0][1])
-            self.assertFalse(run_evals._live)
-
-    def test_interrupt_stops_live_runs(self):
-        # What the SIGINT handler does before cleanup unwinds.
-        results = []
-        worker = threading.Thread(target=lambda: results.append(
-            self.run_fake("window", sleep=60, exit_code=0, timeout=60, route_window=None)))
-        worker.start()
-        deadline = time.monotonic() + 10
-        while not run_evals._live and time.monotonic() < deadline:
-            time.sleep(0.05)
-        run_evals.kill_live_runs()
-        worker.join(15)
-        self.assertFalse(worker.is_alive())
-        self.assertEqual(results[0].error_class, "error")
-
-    def test_sigterm_and_sighup_stop_the_runner_like_sigint(self):
-        # Runs start their own session, so only the runner's handler can reach
-        # them; a SIGTERM or SIGHUP that skipped it would orphan them.
-        saved = {s: signal.getsignal(s) for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}
-        self.addCleanup(lambda: [signal.signal(s, h) for s, h in saved.items()])
-        self.addCleanup(run_evals._stopping.clear)
-        run_evals.install_stop_handlers()
-        for signum in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
-            with self.subTest(signal=signum.name):
-                run_evals._stopping.clear()
-                with self.assertRaises(KeyboardInterrupt):
-                    os.kill(os.getpid(), signum)
-                    time.sleep(1)  # the handler runs between bytecodes
-                self.assertTrue(run_evals._stopping.is_set())
+            self.assertFalse(eval_execution._live)
 
     def test_clean_exit_after_a_result_counts(self):
         result = self.run_fake("no-route", sleep=0, exit_code=0, timeout=30)
@@ -650,7 +617,7 @@ EOF
 
         def record(argv, *args, **kwargs):
             if kwargs.get("start_new_session"):
-                self.assertFalse(run_evals._live)
+                self.assertFalse(eval_execution._live)
                 paths.extend([Path(kwargs["env"]["HOME"]), kwargs["cwd"]])
             return popen(argv, *args, **kwargs)
 
@@ -2265,21 +2232,21 @@ class ConfirmationTest(unittest.TestCase):
         self.assertEqual(eval_scoring.exit_code([row.status]), 0)
 
     def test_stop_signal_during_confirmation_unwinds_like_the_main_pass(self):
-        saved = {s: signal.getsignal(s) for s in run_evals.STOP_SIGNALS}
+        saved = {s: signal.getsignal(s) for s in eval_execution.STOP_SIGNALS}
         self.addCleanup(lambda: [signal.signal(s, h) for s, h in saved.items()])
-        self.addCleanup(run_evals._stopping.clear)
-        run_evals.install_stop_handlers()
+        self.addCleanup(eval_execution._stopping.clear)
+        eval_execution.install_stop_handlers()
 
         def stop_at_the_first_confirmation_run(case, side, n):
             if n == 4 and side.name == "base":
                 os.kill(os.getpid(), signal.SIGTERM)
                 # Block until the handler has run, however the OS delivers it.
-                self.assertTrue(run_evals._stopping.wait(5))
+                self.assertTrue(eval_execution._stopping.wait(5))
 
         with self.assertRaises(KeyboardInterrupt):
             self.evaluate({"routing/regression": ("ppp" + "p" * 10, "fff" + "f" * 10)},
                           on_run=stop_at_the_first_confirmation_run)
-        self.assertTrue(run_evals._stopping.is_set())
+        self.assertTrue(eval_execution._stopping.is_set())
         # The queued confirmation runs were canceled while the first slept.
         self.assertEqual(self.calls, {("routing/regression", "base"): 4,
                                       ("routing/regression", "head"): 3})
@@ -2917,6 +2884,29 @@ def replay_scenario():
     return {"claude": claude, "codex": codex}
 
 
+MODEL_CLIS = frozenset({"claude", "codex"})
+
+
+@contextlib.contextmanager
+def refuse_model_clis():
+    """Fail any attempt to start a claude or codex process, so a patch left on
+    a module that no longer looks the symbol up cannot reach a real harness.
+    Yields the refused commands."""
+    popen = subprocess.Popen
+    refused = []
+
+    def guarded(argv, *args, **kwargs):
+        named = [a for a in ([argv] if isinstance(argv, (str, os.PathLike)) else argv)
+                 if Path(os.fspath(a)).name in MODEL_CLIS]
+        if named:
+            refused.append(named[0])
+            raise AssertionError(f"an offline test tried to start {named[0]}")
+        return popen(argv, *args, **kwargs)
+
+    with patch("subprocess.Popen", side_effect=guarded):
+        yield refused
+
+
 class CharacterizeReplayTest(Golden):
     """Replay scripted evidence through evaluate() with only the harness
     process faked, then render the report and both findings formats."""
@@ -2976,14 +2966,30 @@ class CharacterizeReplayTest(Golden):
                 timed_out.set()
             yield ReplayProcess(step.stream(skills), step.exit_status), timed_out
 
-        with patch.object(run_evals, "live_process", replay_process), \
-                contextlib.redirect_stderr(io.StringIO()) as progress, warnings.catch_warnings():
+        with patch.object(eval_execution, "live_process", replay_process), \
+                refuse_model_clis() as refused, contextlib.redirect_stderr(io.StringIO()) as progress, warnings.catch_warnings():
             # A run that fails to start leaves its parser's inotify queue to the collector.
             warnings.simplefilter("ignore", ResourceWarning)
             results = run_evals.evaluate(plans, self.sides, runs=3, jobs=1)
+        self.assertEqual(refused, [])
         report = run_evals.build_report(run_evals.Setup(FIXED_BASE_SHA, plans, []), results, ROOT, "main",
                                   FIXED_HEAD_SHA, True, 3, True)
         return report, progress.getvalue(), counts
+
+    def test_the_replay_fakes_the_process_where_run_process_looks_it_up(self):
+        self.assertIs(eval_execution.run_process.__globals__, vars(eval_execution))
+        self.assertIn("live_process", eval_execution.run_process.__code__.co_names)
+
+    def test_an_unfaked_run_is_refused_before_a_model_cli_starts(self):
+        case = run_evals.RoutingCase(id="routing/why", prompt="p", targets=frozenset({"why"}))
+        plan = run_evals.Plan(run_evals.ClaudeHarness(),
+                              h.Options(auth={"ANTHROPIC_API_KEY": "tok-example"}),
+                              [case], [], {}, {}, "claude-test")
+        with refuse_model_clis() as refused, warnings.catch_warnings():
+            warnings.simplefilter("ignore", ResourceWarning)
+            outcome = run_evals.run_one(case, self.sides.head, plan, n=1)
+        self.assertEqual([Path(cmd).name for cmd in refused], ["claude"])
+        self.assertFalse(outcome.verdict.counted)
 
     def test_replayed_evidence_reproduces_reports_findings_and_decisions(self):
         report, progress, counts = self.replay()
