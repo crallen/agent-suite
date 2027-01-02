@@ -207,7 +207,11 @@ def _antigravity(root: Path, active: Path, home: Path) -> HarnessLayout:
 # ------------------------------------------------------------- inventories
 
 def _canonical_skills(root: Path) -> list[Path]:
-    """Every canonical skill directory, skipping runtime and unknown children."""
+    """Every canonical skill directory, skipping runtime children and loose files.
+
+    A directory without SKILL.md is an error, as a platform link to one is,
+    so a broken skill is never mistaken for a removed one.
+    """
     skills = _directory(root, root / "skills")
     found = []
     for child in _children(skills):
@@ -220,8 +224,9 @@ def _canonical_skills(root: Path) -> list[Path]:
         marker = child / "SKILL.md"
         if marker.is_symlink():
             raise InventoryError(f"{marker}: must be a regular file, not a link")
-        if marker.is_file():
-            found.append(child)
+        if not marker.is_file():
+            raise InventoryError(f"{child}: a canonical skill directory without SKILL.md")
+        found.append(child)
     if not found:
         raise InventoryError(f"{skills}: holds no skills")
     return found
