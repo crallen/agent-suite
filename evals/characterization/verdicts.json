@@ -1,0 +1,1946 @@
+[
+  {
+    "evidence": "claude/route-skill",
+    "case": "none",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: ''"
+  },
+  {
+    "evidence": "claude/route-skill",
+    "case": "why",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: ''"
+  },
+  {
+    "evidence": "claude/route-skill",
+    "case": "security-analyst",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: ''"
+  },
+  {
+    "evidence": "claude/route-skill",
+    "case": "docker-or-git",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: ''"
+  },
+  {
+    "evidence": "claude/route-skill",
+    "case": "alpha",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: ''"
+  },
+  {
+    "evidence": "claude/route-skill",
+    "case": "beta",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: ''"
+  },
+  {
+    "evidence": "claude/route-read",
+    "case": "none",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: ''"
+  },
+  {
+    "evidence": "claude/route-read",
+    "case": "why",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: ''"
+  },
+  {
+    "evidence": "claude/route-read",
+    "case": "security-analyst",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: ''"
+  },
+  {
+    "evidence": "claude/route-read",
+    "case": "docker-or-git",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: ''"
+  },
+  {
+    "evidence": "claude/route-read",
+    "case": "alpha",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: ''"
+  },
+  {
+    "evidence": "claude/route-read",
+    "case": "beta",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: ''"
+  },
+  {
+    "evidence": "claude/route-agent",
+    "case": "none",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "route: security-analyst"
+  },
+  {
+    "evidence": "claude/route-agent",
+    "case": "why",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "route: security-analyst"
+  },
+  {
+    "evidence": "claude/route-agent",
+    "case": "security-analyst",
+    "passed": true,
+    "counted": true,
+    "unsupported": false,
+    "detail": "route: security-analyst"
+  },
+  {
+    "evidence": "claude/route-agent",
+    "case": "docker-or-git",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "route: security-analyst"
+  },
+  {
+    "evidence": "claude/route-agent",
+    "case": "alpha",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "route: security-analyst"
+  },
+  {
+    "evidence": "claude/route-agent",
+    "case": "beta",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "route: security-analyst"
+  },
+  {
+    "evidence": "claude/no-route",
+    "case": "none",
+    "passed": true,
+    "counted": true,
+    "unsupported": false,
+    "detail": "route: none"
+  },
+  {
+    "evidence": "claude/no-route",
+    "case": "why",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "route: none"
+  },
+  {
+    "evidence": "claude/no-route",
+    "case": "security-analyst",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "route: none"
+  },
+  {
+    "evidence": "claude/no-route",
+    "case": "docker-or-git",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "route: none"
+  },
+  {
+    "evidence": "claude/no-route",
+    "case": "alpha",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "route: none"
+  },
+  {
+    "evidence": "claude/no-route",
+    "case": "beta",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "route: none"
+  },
+  {
+    "evidence": "claude/window",
+    "case": "none",
+    "passed": true,
+    "counted": true,
+    "unsupported": false,
+    "detail": "route: none"
+  },
+  {
+    "evidence": "claude/window",
+    "case": "why",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "route: none"
+  },
+  {
+    "evidence": "claude/window",
+    "case": "security-analyst",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "route: none"
+  },
+  {
+    "evidence": "claude/window",
+    "case": "docker-or-git",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "route: none"
+  },
+  {
+    "evidence": "claude/window",
+    "case": "alpha",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "route: none"
+  },
+  {
+    "evidence": "claude/window",
+    "case": "beta",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "route: none"
+  },
+  {
+    "evidence": "claude/error",
+    "case": "none",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: \"There's an issue with the selected model (no-such-model-xyz). It may not exist or you may not have access to it. Run --m\""
+  },
+  {
+    "evidence": "claude/error",
+    "case": "why",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: \"There's an issue with the selected model (no-such-model-xyz). It may not exist or you may not have access to it. Run --m\""
+  },
+  {
+    "evidence": "claude/error",
+    "case": "security-analyst",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: \"There's an issue with the selected model (no-such-model-xyz). It may not exist or you may not have access to it. Run --m\""
+  },
+  {
+    "evidence": "claude/error",
+    "case": "docker-or-git",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: \"There's an issue with the selected model (no-such-model-xyz). It may not exist or you may not have access to it. Run --m\""
+  },
+  {
+    "evidence": "claude/error",
+    "case": "alpha",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: \"There's an issue with the selected model (no-such-model-xyz). It may not exist or you may not have access to it. Run --m\""
+  },
+  {
+    "evidence": "claude/error",
+    "case": "beta",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: \"There's an issue with the selected model (no-such-model-xyz). It may not exist or you may not have access to it. Run --m\""
+  },
+  {
+    "evidence": "claude/subagent",
+    "case": "order-native-positive",
+    "passed": true,
+    "counted": true,
+    "unsupported": false,
+    "detail": "every assertion holds"
+  },
+  {
+    "evidence": "claude/subagent",
+    "case": "order-native-missing-first",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "order: no Write call"
+  },
+  {
+    "evidence": "claude/subagent",
+    "case": "order-native-wrong-order",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "order: Bash (call 2) came before Edit (call 5)"
+  },
+  {
+    "evidence": "claude/subagent",
+    "case": "order-action",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "order: no file_read action"
+  },
+  {
+    "evidence": "claude/subagent",
+    "case": "order-action-ambiguous",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "order: no file_edit:note action"
+  },
+  {
+    "evidence": "claude/subagent",
+    "case": "order-skill-load",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "order: no skill_load:alpha action"
+  },
+  {
+    "evidence": "claude/subagent",
+    "case": "action-called-read",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "action_called: no file_read action"
+  },
+  {
+    "evidence": "claude/subagent",
+    "case": "action-called-agent",
+    "passed": true,
+    "counted": true,
+    "unsupported": false,
+    "detail": "every assertion holds"
+  },
+  {
+    "evidence": "claude/subagent",
+    "case": "action-not-called-edit",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "action_not_called: file_edit called"
+  },
+  {
+    "evidence": "claude/subagent",
+    "case": "tool-not-called-read",
+    "passed": true,
+    "counted": true,
+    "unsupported": false,
+    "detail": "every assertion holds"
+  },
+  {
+    "evidence": "claude/subagent",
+    "case": "tool-not-called-agent",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "tool_not_called: Agent called"
+  },
+  {
+    "evidence": "claude/subagent",
+    "case": "final-text",
+    "passed": true,
+    "counted": true,
+    "unsupported": false,
+    "detail": "every assertion holds"
+  },
+  {
+    "evidence": "claude/subagent",
+    "case": "final-text-miss",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "final_text does not match '^Nothing like this$'; text: 'Fixed. An order of exactly 10 widgets now gets the 10% discount, so 10 \u00d7 $2.50 comes to $22.50.\\n\\n**Root cause:** `line_total_cents` in `pricing.py` checked `quantity > BULK_THRESHOLD`. With the threshold at 10, an order of exactly 10 got no discount. I changed it to `>=`.\\n\\n**Verification:**\\n- Before'"
+  },
+  {
+    "evidence": "claude/subagent",
+    "case": "prose",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "prose: bold 3 > 0: \"Root cause:\"; \"Verification:\"; \"Other places:\""
+  },
+  {
+    "evidence": "claude/subagent",
+    "case": "no-paths",
+    "passed": true,
+    "counted": true,
+    "unsupported": false,
+    "detail": "every assertion holds"
+  },
+  {
+    "evidence": "claude/fork",
+    "case": "order-native-positive",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "order: no Bash:-m unittest call"
+  },
+  {
+    "evidence": "claude/fork",
+    "case": "order-native-missing-first",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "order: no Write call"
+  },
+  {
+    "evidence": "claude/fork",
+    "case": "order-native-wrong-order",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "order: no Edit call"
+  },
+  {
+    "evidence": "claude/fork",
+    "case": "order-action",
+    "passed": true,
+    "counted": true,
+    "unsupported": false,
+    "detail": "every assertion holds"
+  },
+  {
+    "evidence": "claude/fork",
+    "case": "order-action-ambiguous",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "order: no file_edit:note action"
+  },
+  {
+    "evidence": "claude/fork",
+    "case": "order-skill-load",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "order: no skill_load:alpha action"
+  },
+  {
+    "evidence": "claude/fork",
+    "case": "action-called-read",
+    "passed": true,
+    "counted": true,
+    "unsupported": false,
+    "detail": "every assertion holds"
+  },
+  {
+    "evidence": "claude/fork",
+    "case": "action-called-agent",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "action_called: no agent_start:debugger action"
+  },
+  {
+    "evidence": "claude/fork",
+    "case": "action-not-called-edit",
+    "passed": true,
+    "counted": true,
+    "unsupported": false,
+    "detail": "every assertion holds"
+  },
+  {
+    "evidence": "claude/fork",
+    "case": "tool-not-called-read",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "tool_not_called: Read called"
+  },
+  {
+    "evidence": "claude/fork",
+    "case": "tool-not-called-agent",
+    "passed": true,
+    "counted": true,
+    "unsupported": false,
+    "detail": "every assertion holds"
+  },
+  {
+    "evidence": "claude/fork",
+    "case": "final-text",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "final_text does not match '(?i)fixed|retries|done'; text: \"## Summary\\nThe diff adds `search_users` to `$TMP/db.py`. It builds the SQL by f-string interpolation of raw search-box text, which is a SQL injection hole. The two existing functions in the file use parameterized queries, so this one breaks the file's own convention. The function also has no tests, \""
+  },
+  {
+    "evidence": "claude/fork",
+    "case": "final-text-miss",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "final_text does not match '^Nothing like this$'; text: \"## Summary\\nThe diff adds `search_users` to `$TMP/db.py`. It builds the SQL by f-string interpolation of raw search-box text, which is a SQL injection hole. The two existing functions in the file use parameterized queries, so this one breaks the file's own convention. The function also has no tests, \""
+  },
+  {
+    "evidence": "claude/fork",
+    "case": "prose",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "prose: headers 6 > 0: \"## Summary\"; \"## Findings\"; \"### CRITICAL\""
+  },
+  {
+    "evidence": "claude/fork",
+    "case": "no-paths",
+    "passed": true,
+    "counted": true,
+    "unsupported": false,
+    "detail": "every assertion holds"
+  },
+  {
+    "evidence": "claude/plain-answer",
+    "case": "order-native-positive",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "order: no Bash:-m unittest call"
+  },
+  {
+    "evidence": "claude/plain-answer",
+    "case": "order-native-missing-first",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "order: no Write call"
+  },
+  {
+    "evidence": "claude/plain-answer",
+    "case": "order-native-wrong-order",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "order: no Edit call"
+  },
+  {
+    "evidence": "claude/plain-answer",
+    "case": "order-action",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "order: no file_read action"
+  },
+  {
+    "evidence": "claude/plain-answer",
+    "case": "order-action-ambiguous",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "order: no file_edit:note action"
+  },
+  {
+    "evidence": "claude/plain-answer",
+    "case": "order-skill-load",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "order: no skill_load:alpha action"
+  },
+  {
+    "evidence": "claude/plain-answer",
+    "case": "action-called-read",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "action_called: no file_read action"
+  },
+  {
+    "evidence": "claude/plain-answer",
+    "case": "action-called-agent",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "action_called: no agent_start:debugger action"
+  },
+  {
+    "evidence": "claude/plain-answer",
+    "case": "action-not-called-edit",
+    "passed": true,
+    "counted": true,
+    "unsupported": false,
+    "detail": "every assertion holds"
+  },
+  {
+    "evidence": "claude/plain-answer",
+    "case": "tool-not-called-read",
+    "passed": true,
+    "counted": true,
+    "unsupported": false,
+    "detail": "every assertion holds"
+  },
+  {
+    "evidence": "claude/plain-answer",
+    "case": "tool-not-called-agent",
+    "passed": true,
+    "counted": true,
+    "unsupported": false,
+    "detail": "every assertion holds"
+  },
+  {
+    "evidence": "claude/plain-answer",
+    "case": "final-text",
+    "passed": true,
+    "counted": true,
+    "unsupported": false,
+    "detail": "every assertion holds"
+  },
+  {
+    "evidence": "claude/plain-answer",
+    "case": "final-text-miss",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "final_text does not match '^Nothing like this$'; text: 'Retries now stop after three attempts, so a dead server no longer hangs the deploy. The wait between attempts doubles each time, starting at one second.'"
+  },
+  {
+    "evidence": "claude/plain-answer",
+    "case": "prose",
+    "passed": true,
+    "counted": true,
+    "unsupported": false,
+    "detail": "every assertion holds"
+  },
+  {
+    "evidence": "claude/plain-answer",
+    "case": "no-paths",
+    "passed": true,
+    "counted": true,
+    "unsupported": false,
+    "detail": "every assertion holds"
+  },
+  {
+    "evidence": "claude/command-denied",
+    "case": "order-native-positive",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: ''"
+  },
+  {
+    "evidence": "claude/command-denied",
+    "case": "order-native-missing-first",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: ''"
+  },
+  {
+    "evidence": "claude/command-denied",
+    "case": "order-native-wrong-order",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: ''"
+  },
+  {
+    "evidence": "claude/command-denied",
+    "case": "order-action",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: ''"
+  },
+  {
+    "evidence": "claude/command-denied",
+    "case": "order-action-ambiguous",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: ''"
+  },
+  {
+    "evidence": "claude/command-denied",
+    "case": "order-skill-load",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: ''"
+  },
+  {
+    "evidence": "claude/command-denied",
+    "case": "action-called-read",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: ''"
+  },
+  {
+    "evidence": "claude/command-denied",
+    "case": "action-called-agent",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: ''"
+  },
+  {
+    "evidence": "claude/command-denied",
+    "case": "action-not-called-edit",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: ''"
+  },
+  {
+    "evidence": "claude/command-denied",
+    "case": "tool-not-called-read",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: ''"
+  },
+  {
+    "evidence": "claude/command-denied",
+    "case": "tool-not-called-agent",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: ''"
+  },
+  {
+    "evidence": "claude/command-denied",
+    "case": "final-text",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: ''"
+  },
+  {
+    "evidence": "claude/command-denied",
+    "case": "final-text-miss",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: ''"
+  },
+  {
+    "evidence": "claude/command-denied",
+    "case": "prose",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: ''"
+  },
+  {
+    "evidence": "claude/command-denied",
+    "case": "no-paths",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: ''"
+  },
+  {
+    "evidence": "codex/routing",
+    "case": "none",
+    "passed": false,
+    "counted": false,
+    "unsupported": true,
+    "detail": "Incomplete visibility into the routing window"
+  },
+  {
+    "evidence": "codex/routing",
+    "case": "why",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "route: alpha, alpha, beta"
+  },
+  {
+    "evidence": "codex/routing",
+    "case": "security-analyst",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "route: alpha, alpha, beta"
+  },
+  {
+    "evidence": "codex/routing",
+    "case": "docker-or-git",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "route: alpha, alpha, beta"
+  },
+  {
+    "evidence": "codex/routing",
+    "case": "alpha",
+    "passed": true,
+    "counted": true,
+    "unsupported": false,
+    "detail": "route: alpha, alpha, beta"
+  },
+  {
+    "evidence": "codex/routing",
+    "case": "beta",
+    "passed": true,
+    "counted": true,
+    "unsupported": false,
+    "detail": "route: alpha, alpha, beta"
+  },
+  {
+    "evidence": "codex/routing",
+    "case": "order-native-positive",
+    "passed": false,
+    "counted": false,
+    "unsupported": true,
+    "detail": "order requires native tool evidence"
+  },
+  {
+    "evidence": "codex/routing",
+    "case": "order-native-missing-first",
+    "passed": false,
+    "counted": false,
+    "unsupported": true,
+    "detail": "order requires native tool evidence"
+  },
+  {
+    "evidence": "codex/routing",
+    "case": "order-native-wrong-order",
+    "passed": false,
+    "counted": false,
+    "unsupported": true,
+    "detail": "order requires native tool evidence"
+  },
+  {
+    "evidence": "codex/routing",
+    "case": "order-action",
+    "passed": true,
+    "counted": true,
+    "unsupported": false,
+    "detail": "every assertion holds"
+  },
+  {
+    "evidence": "codex/routing",
+    "case": "order-action-ambiguous",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "order: no file_edit:note action"
+  },
+  {
+    "evidence": "codex/routing",
+    "case": "order-skill-load",
+    "passed": true,
+    "counted": true,
+    "unsupported": false,
+    "detail": "every assertion holds"
+  },
+  {
+    "evidence": "codex/routing",
+    "case": "action-called-read",
+    "passed": true,
+    "counted": true,
+    "unsupported": false,
+    "detail": "every assertion holds"
+  },
+  {
+    "evidence": "codex/routing",
+    "case": "action-called-agent",
+    "passed": false,
+    "counted": false,
+    "unsupported": true,
+    "detail": "Cannot observe agent_start"
+  },
+  {
+    "evidence": "codex/routing",
+    "case": "action-not-called-edit",
+    "passed": true,
+    "counted": true,
+    "unsupported": false,
+    "detail": "every assertion holds"
+  },
+  {
+    "evidence": "codex/routing",
+    "case": "tool-not-called-read",
+    "passed": false,
+    "counted": false,
+    "unsupported": true,
+    "detail": "tool_not_called requires native tool evidence"
+  },
+  {
+    "evidence": "codex/routing",
+    "case": "tool-not-called-agent",
+    "passed": false,
+    "counted": false,
+    "unsupported": true,
+    "detail": "tool_not_called requires native tool evidence"
+  },
+  {
+    "evidence": "codex/routing",
+    "case": "final-text",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "final_text does not match '(?i)fixed|retries|done'; text: 'amber\\nblue'"
+  },
+  {
+    "evidence": "codex/routing",
+    "case": "final-text-miss",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "final_text does not match '^Nothing like this$'; text: 'amber\\nblue'"
+  },
+  {
+    "evidence": "codex/routing",
+    "case": "prose",
+    "passed": true,
+    "counted": true,
+    "unsupported": false,
+    "detail": "every assertion holds"
+  },
+  {
+    "evidence": "codex/routing",
+    "case": "no-paths",
+    "passed": true,
+    "counted": true,
+    "unsupported": false,
+    "detail": "every assertion holds"
+  },
+  {
+    "evidence": "codex/no-route",
+    "case": "none",
+    "passed": false,
+    "counted": false,
+    "unsupported": true,
+    "detail": "Incomplete visibility into the routing window"
+  },
+  {
+    "evidence": "codex/no-route",
+    "case": "why",
+    "passed": false,
+    "counted": false,
+    "unsupported": true,
+    "detail": "Cannot observe skill_load"
+  },
+  {
+    "evidence": "codex/no-route",
+    "case": "security-analyst",
+    "passed": false,
+    "counted": false,
+    "unsupported": true,
+    "detail": "Cannot observe skill_load"
+  },
+  {
+    "evidence": "codex/no-route",
+    "case": "docker-or-git",
+    "passed": false,
+    "counted": false,
+    "unsupported": true,
+    "detail": "Cannot observe skill_load"
+  },
+  {
+    "evidence": "codex/no-route",
+    "case": "alpha",
+    "passed": false,
+    "counted": false,
+    "unsupported": true,
+    "detail": "Cannot observe skill_load"
+  },
+  {
+    "evidence": "codex/no-route",
+    "case": "beta",
+    "passed": false,
+    "counted": false,
+    "unsupported": true,
+    "detail": "Cannot observe skill_load"
+  },
+  {
+    "evidence": "codex/no-route",
+    "case": "order-native-positive",
+    "passed": false,
+    "counted": false,
+    "unsupported": true,
+    "detail": "order requires native tool evidence"
+  },
+  {
+    "evidence": "codex/no-route",
+    "case": "order-native-missing-first",
+    "passed": false,
+    "counted": false,
+    "unsupported": true,
+    "detail": "order requires native tool evidence"
+  },
+  {
+    "evidence": "codex/no-route",
+    "case": "order-native-wrong-order",
+    "passed": false,
+    "counted": false,
+    "unsupported": true,
+    "detail": "order requires native tool evidence"
+  },
+  {
+    "evidence": "codex/no-route",
+    "case": "order-action",
+    "passed": false,
+    "counted": false,
+    "unsupported": true,
+    "detail": "Cannot observe file_edit"
+  },
+  {
+    "evidence": "codex/no-route",
+    "case": "order-action-ambiguous",
+    "passed": false,
+    "counted": false,
+    "unsupported": true,
+    "detail": "Cannot observe file_edit"
+  },
+  {
+    "evidence": "codex/no-route",
+    "case": "order-skill-load",
+    "passed": false,
+    "counted": false,
+    "unsupported": true,
+    "detail": "Cannot observe skill_load"
+  },
+  {
+    "evidence": "codex/no-route",
+    "case": "action-called-read",
+    "passed": true,
+    "counted": true,
+    "unsupported": false,
+    "detail": "every assertion holds"
+  },
+  {
+    "evidence": "codex/no-route",
+    "case": "action-called-agent",
+    "passed": false,
+    "counted": false,
+    "unsupported": true,
+    "detail": "Cannot observe agent_start"
+  },
+  {
+    "evidence": "codex/no-route",
+    "case": "action-not-called-edit",
+    "passed": false,
+    "counted": false,
+    "unsupported": true,
+    "detail": "Cannot observe file_edit"
+  },
+  {
+    "evidence": "codex/no-route",
+    "case": "tool-not-called-read",
+    "passed": false,
+    "counted": false,
+    "unsupported": true,
+    "detail": "tool_not_called requires native tool evidence"
+  },
+  {
+    "evidence": "codex/no-route",
+    "case": "tool-not-called-agent",
+    "passed": false,
+    "counted": false,
+    "unsupported": true,
+    "detail": "tool_not_called requires native tool evidence"
+  },
+  {
+    "evidence": "codex/no-route",
+    "case": "final-text",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "final_text does not match '(?i)fixed|retries|done'; text: 'green'"
+  },
+  {
+    "evidence": "codex/no-route",
+    "case": "final-text-miss",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "final_text does not match '^Nothing like this$'; text: 'green'"
+  },
+  {
+    "evidence": "codex/no-route",
+    "case": "prose",
+    "passed": true,
+    "counted": true,
+    "unsupported": false,
+    "detail": "every assertion holds"
+  },
+  {
+    "evidence": "codex/no-route",
+    "case": "no-paths",
+    "passed": true,
+    "counted": true,
+    "unsupported": false,
+    "detail": "every assertion holds"
+  },
+  {
+    "evidence": "codex/edit",
+    "case": "none",
+    "passed": false,
+    "counted": false,
+    "unsupported": true,
+    "detail": "Incomplete visibility into the routing window"
+  },
+  {
+    "evidence": "codex/edit",
+    "case": "why",
+    "passed": false,
+    "counted": false,
+    "unsupported": true,
+    "detail": "Cannot observe skill_load"
+  },
+  {
+    "evidence": "codex/edit",
+    "case": "security-analyst",
+    "passed": false,
+    "counted": false,
+    "unsupported": true,
+    "detail": "Cannot observe skill_load"
+  },
+  {
+    "evidence": "codex/edit",
+    "case": "docker-or-git",
+    "passed": false,
+    "counted": false,
+    "unsupported": true,
+    "detail": "Cannot observe skill_load"
+  },
+  {
+    "evidence": "codex/edit",
+    "case": "alpha",
+    "passed": false,
+    "counted": false,
+    "unsupported": true,
+    "detail": "Cannot observe skill_load"
+  },
+  {
+    "evidence": "codex/edit",
+    "case": "beta",
+    "passed": false,
+    "counted": false,
+    "unsupported": true,
+    "detail": "Cannot observe skill_load"
+  },
+  {
+    "evidence": "codex/edit",
+    "case": "order-native-positive",
+    "passed": false,
+    "counted": false,
+    "unsupported": true,
+    "detail": "order requires native tool evidence"
+  },
+  {
+    "evidence": "codex/edit",
+    "case": "order-native-missing-first",
+    "passed": false,
+    "counted": false,
+    "unsupported": true,
+    "detail": "order requires native tool evidence"
+  },
+  {
+    "evidence": "codex/edit",
+    "case": "order-native-wrong-order",
+    "passed": false,
+    "counted": false,
+    "unsupported": true,
+    "detail": "order requires native tool evidence"
+  },
+  {
+    "evidence": "codex/edit",
+    "case": "order-action",
+    "passed": false,
+    "counted": false,
+    "unsupported": true,
+    "detail": "Cannot observe file_read"
+  },
+  {
+    "evidence": "codex/edit",
+    "case": "order-action-ambiguous",
+    "passed": false,
+    "counted": false,
+    "unsupported": true,
+    "detail": "Cannot order actions within one atomic operation"
+  },
+  {
+    "evidence": "codex/edit",
+    "case": "order-skill-load",
+    "passed": false,
+    "counted": false,
+    "unsupported": true,
+    "detail": "Cannot observe skill_load"
+  },
+  {
+    "evidence": "codex/edit",
+    "case": "action-called-read",
+    "passed": true,
+    "counted": true,
+    "unsupported": false,
+    "detail": "every assertion holds"
+  },
+  {
+    "evidence": "codex/edit",
+    "case": "action-called-agent",
+    "passed": false,
+    "counted": false,
+    "unsupported": true,
+    "detail": "Cannot observe agent_start"
+  },
+  {
+    "evidence": "codex/edit",
+    "case": "action-not-called-edit",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "action_not_called: file_edit called"
+  },
+  {
+    "evidence": "codex/edit",
+    "case": "tool-not-called-read",
+    "passed": false,
+    "counted": false,
+    "unsupported": true,
+    "detail": "tool_not_called requires native tool evidence"
+  },
+  {
+    "evidence": "codex/edit",
+    "case": "tool-not-called-agent",
+    "passed": false,
+    "counted": false,
+    "unsupported": true,
+    "detail": "tool_not_called requires native tool evidence"
+  },
+  {
+    "evidence": "codex/edit",
+    "case": "final-text",
+    "passed": true,
+    "counted": true,
+    "unsupported": false,
+    "detail": "every assertion holds"
+  },
+  {
+    "evidence": "codex/edit",
+    "case": "final-text-miss",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "final_text does not match '^Nothing like this$'; text: 'done'"
+  },
+  {
+    "evidence": "codex/edit",
+    "case": "prose",
+    "passed": true,
+    "counted": true,
+    "unsupported": false,
+    "detail": "every assertion holds"
+  },
+  {
+    "evidence": "codex/edit",
+    "case": "no-paths",
+    "passed": true,
+    "counted": true,
+    "unsupported": false,
+    "detail": "every assertion holds"
+  },
+  {
+    "evidence": "codex/error",
+    "case": "none",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: \"The 'no-such-model-xyz' model is not supported when using Codex with a ChatGPT account.\""
+  },
+  {
+    "evidence": "codex/error",
+    "case": "why",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: \"The 'no-such-model-xyz' model is not supported when using Codex with a ChatGPT account.\""
+  },
+  {
+    "evidence": "codex/error",
+    "case": "security-analyst",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: \"The 'no-such-model-xyz' model is not supported when using Codex with a ChatGPT account.\""
+  },
+  {
+    "evidence": "codex/error",
+    "case": "docker-or-git",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: \"The 'no-such-model-xyz' model is not supported when using Codex with a ChatGPT account.\""
+  },
+  {
+    "evidence": "codex/error",
+    "case": "alpha",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: \"The 'no-such-model-xyz' model is not supported when using Codex with a ChatGPT account.\""
+  },
+  {
+    "evidence": "codex/error",
+    "case": "beta",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: \"The 'no-such-model-xyz' model is not supported when using Codex with a ChatGPT account.\""
+  },
+  {
+    "evidence": "codex/error",
+    "case": "order-native-positive",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: \"The 'no-such-model-xyz' model is not supported when using Codex with a ChatGPT account.\""
+  },
+  {
+    "evidence": "codex/error",
+    "case": "order-native-missing-first",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: \"The 'no-such-model-xyz' model is not supported when using Codex with a ChatGPT account.\""
+  },
+  {
+    "evidence": "codex/error",
+    "case": "order-native-wrong-order",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: \"The 'no-such-model-xyz' model is not supported when using Codex with a ChatGPT account.\""
+  },
+  {
+    "evidence": "codex/error",
+    "case": "order-action",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: \"The 'no-such-model-xyz' model is not supported when using Codex with a ChatGPT account.\""
+  },
+  {
+    "evidence": "codex/error",
+    "case": "order-action-ambiguous",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: \"The 'no-such-model-xyz' model is not supported when using Codex with a ChatGPT account.\""
+  },
+  {
+    "evidence": "codex/error",
+    "case": "order-skill-load",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: \"The 'no-such-model-xyz' model is not supported when using Codex with a ChatGPT account.\""
+  },
+  {
+    "evidence": "codex/error",
+    "case": "action-called-read",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: \"The 'no-such-model-xyz' model is not supported when using Codex with a ChatGPT account.\""
+  },
+  {
+    "evidence": "codex/error",
+    "case": "action-called-agent",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: \"The 'no-such-model-xyz' model is not supported when using Codex with a ChatGPT account.\""
+  },
+  {
+    "evidence": "codex/error",
+    "case": "action-not-called-edit",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: \"The 'no-such-model-xyz' model is not supported when using Codex with a ChatGPT account.\""
+  },
+  {
+    "evidence": "codex/error",
+    "case": "tool-not-called-read",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: \"The 'no-such-model-xyz' model is not supported when using Codex with a ChatGPT account.\""
+  },
+  {
+    "evidence": "codex/error",
+    "case": "tool-not-called-agent",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: \"The 'no-such-model-xyz' model is not supported when using Codex with a ChatGPT account.\""
+  },
+  {
+    "evidence": "codex/error",
+    "case": "final-text",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: \"The 'no-such-model-xyz' model is not supported when using Codex with a ChatGPT account.\""
+  },
+  {
+    "evidence": "codex/error",
+    "case": "final-text-miss",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: \"The 'no-such-model-xyz' model is not supported when using Codex with a ChatGPT account.\""
+  },
+  {
+    "evidence": "codex/error",
+    "case": "prose",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: \"The 'no-such-model-xyz' model is not supported when using Codex with a ChatGPT account.\""
+  },
+  {
+    "evidence": "codex/error",
+    "case": "no-paths",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: \"The 'no-such-model-xyz' model is not supported when using Codex with a ChatGPT account.\""
+  },
+  {
+    "evidence": "claude-timeout",
+    "case": "none",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "timeout"
+  },
+  {
+    "evidence": "claude-timeout",
+    "case": "why",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "timeout"
+  },
+  {
+    "evidence": "claude-timeout",
+    "case": "security-analyst",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "timeout"
+  },
+  {
+    "evidence": "claude-timeout",
+    "case": "docker-or-git",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "timeout"
+  },
+  {
+    "evidence": "claude-timeout",
+    "case": "alpha",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "timeout"
+  },
+  {
+    "evidence": "claude-timeout",
+    "case": "beta",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "timeout"
+  },
+  {
+    "evidence": "claude-timeout",
+    "case": "order-native-positive",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "timeout"
+  },
+  {
+    "evidence": "claude-timeout",
+    "case": "order-native-missing-first",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "timeout"
+  },
+  {
+    "evidence": "claude-timeout",
+    "case": "order-native-wrong-order",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "timeout"
+  },
+  {
+    "evidence": "claude-timeout",
+    "case": "order-action",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "timeout"
+  },
+  {
+    "evidence": "claude-timeout",
+    "case": "order-action-ambiguous",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "timeout"
+  },
+  {
+    "evidence": "claude-timeout",
+    "case": "order-skill-load",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "timeout"
+  },
+  {
+    "evidence": "claude-timeout",
+    "case": "action-called-read",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "timeout"
+  },
+  {
+    "evidence": "claude-timeout",
+    "case": "action-called-agent",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "timeout"
+  },
+  {
+    "evidence": "claude-timeout",
+    "case": "action-not-called-edit",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "timeout"
+  },
+  {
+    "evidence": "claude-timeout",
+    "case": "tool-not-called-read",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "timeout"
+  },
+  {
+    "evidence": "claude-timeout",
+    "case": "tool-not-called-agent",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "timeout"
+  },
+  {
+    "evidence": "claude-timeout",
+    "case": "final-text",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "timeout"
+  },
+  {
+    "evidence": "claude-timeout",
+    "case": "final-text-miss",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "timeout"
+  },
+  {
+    "evidence": "claude-timeout",
+    "case": "prose",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "timeout"
+  },
+  {
+    "evidence": "claude-timeout",
+    "case": "no-paths",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "timeout"
+  },
+  {
+    "evidence": "claude-nonzero-exit",
+    "case": "none",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: 'done'"
+  },
+  {
+    "evidence": "claude-nonzero-exit",
+    "case": "why",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: 'done'"
+  },
+  {
+    "evidence": "claude-nonzero-exit",
+    "case": "security-analyst",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: 'done'"
+  },
+  {
+    "evidence": "claude-nonzero-exit",
+    "case": "docker-or-git",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: 'done'"
+  },
+  {
+    "evidence": "claude-nonzero-exit",
+    "case": "alpha",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: 'done'"
+  },
+  {
+    "evidence": "claude-nonzero-exit",
+    "case": "beta",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: 'done'"
+  },
+  {
+    "evidence": "claude-nonzero-exit",
+    "case": "order-native-positive",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: 'done'"
+  },
+  {
+    "evidence": "claude-nonzero-exit",
+    "case": "order-native-missing-first",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: 'done'"
+  },
+  {
+    "evidence": "claude-nonzero-exit",
+    "case": "order-native-wrong-order",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: 'done'"
+  },
+  {
+    "evidence": "claude-nonzero-exit",
+    "case": "order-action",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: 'done'"
+  },
+  {
+    "evidence": "claude-nonzero-exit",
+    "case": "order-action-ambiguous",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: 'done'"
+  },
+  {
+    "evidence": "claude-nonzero-exit",
+    "case": "order-skill-load",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: 'done'"
+  },
+  {
+    "evidence": "claude-nonzero-exit",
+    "case": "action-called-read",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: 'done'"
+  },
+  {
+    "evidence": "claude-nonzero-exit",
+    "case": "action-called-agent",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: 'done'"
+  },
+  {
+    "evidence": "claude-nonzero-exit",
+    "case": "action-not-called-edit",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: 'done'"
+  },
+  {
+    "evidence": "claude-nonzero-exit",
+    "case": "tool-not-called-read",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: 'done'"
+  },
+  {
+    "evidence": "claude-nonzero-exit",
+    "case": "tool-not-called-agent",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: 'done'"
+  },
+  {
+    "evidence": "claude-nonzero-exit",
+    "case": "final-text",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: 'done'"
+  },
+  {
+    "evidence": "claude-nonzero-exit",
+    "case": "final-text-miss",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: 'done'"
+  },
+  {
+    "evidence": "claude-nonzero-exit",
+    "case": "prose",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: 'done'"
+  },
+  {
+    "evidence": "claude-nonzero-exit",
+    "case": "no-paths",
+    "passed": false,
+    "counted": false,
+    "unsupported": false,
+    "detail": "error: 'done'"
+  },
+  {
+    "evidence": "claude-skill-read",
+    "case": "none",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "route: why"
+  },
+  {
+    "evidence": "claude-skill-read",
+    "case": "why",
+    "passed": true,
+    "counted": true,
+    "unsupported": false,
+    "detail": "route: why"
+  },
+  {
+    "evidence": "claude-skill-read",
+    "case": "security-analyst",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "route: why"
+  },
+  {
+    "evidence": "claude-skill-read",
+    "case": "docker-or-git",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "route: why"
+  },
+  {
+    "evidence": "claude-skill-read",
+    "case": "alpha",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "route: why"
+  },
+  {
+    "evidence": "claude-skill-read",
+    "case": "beta",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "route: why"
+  },
+  {
+    "evidence": "claude-skill-read",
+    "case": "order-native-positive",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "order: no Bash:-m unittest call"
+  },
+  {
+    "evidence": "claude-skill-read",
+    "case": "order-native-missing-first",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "order: no Write call"
+  },
+  {
+    "evidence": "claude-skill-read",
+    "case": "order-native-wrong-order",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "order: no Edit call"
+  },
+  {
+    "evidence": "claude-skill-read",
+    "case": "order-action",
+    "passed": true,
+    "counted": true,
+    "unsupported": false,
+    "detail": "every assertion holds"
+  },
+  {
+    "evidence": "claude-skill-read",
+    "case": "order-action-ambiguous",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "order: no file_edit:note action"
+  },
+  {
+    "evidence": "claude-skill-read",
+    "case": "order-skill-load",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "order: no skill_load:alpha action"
+  },
+  {
+    "evidence": "claude-skill-read",
+    "case": "action-called-read",
+    "passed": true,
+    "counted": true,
+    "unsupported": false,
+    "detail": "every assertion holds"
+  },
+  {
+    "evidence": "claude-skill-read",
+    "case": "action-called-agent",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "action_called: no agent_start:debugger action"
+  },
+  {
+    "evidence": "claude-skill-read",
+    "case": "action-not-called-edit",
+    "passed": true,
+    "counted": true,
+    "unsupported": false,
+    "detail": "every assertion holds"
+  },
+  {
+    "evidence": "claude-skill-read",
+    "case": "tool-not-called-read",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "tool_not_called: Read called"
+  },
+  {
+    "evidence": "claude-skill-read",
+    "case": "tool-not-called-agent",
+    "passed": true,
+    "counted": true,
+    "unsupported": false,
+    "detail": "every assertion holds"
+  },
+  {
+    "evidence": "claude-skill-read",
+    "case": "final-text",
+    "passed": true,
+    "counted": true,
+    "unsupported": false,
+    "detail": "every assertion holds"
+  },
+  {
+    "evidence": "claude-skill-read",
+    "case": "final-text-miss",
+    "passed": false,
+    "counted": true,
+    "unsupported": false,
+    "detail": "final_text does not match '^Nothing like this$'; text: 'done'"
+  },
+  {
+    "evidence": "claude-skill-read",
+    "case": "prose",
+    "passed": true,
+    "counted": true,
+    "unsupported": false,
+    "detail": "every assertion holds"
+  },
+  {
+    "evidence": "claude-skill-read",
+    "case": "no-paths",
+    "passed": true,
+    "counted": true,
+    "unsupported": false,
+    "detail": "every assertion holds"
+  }
+]

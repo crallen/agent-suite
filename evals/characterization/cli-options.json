@@ -1,0 +1,233 @@
+{
+  "description": "Run the routing and behavior evals against a base ref and the working tree.",
+  "epilog": "Case ids: routing/<target> (repeats numbered, e.g. routing/none-1) and behavior/<dir>.",
+  "options": [
+    {
+      "flags": [
+        "-h",
+        "--help"
+      ],
+      "dest": "help",
+      "default": "==SUPPRESS==",
+      "choices": null,
+      "type": null,
+      "metavar": null,
+      "nargs": 0,
+      "required": false,
+      "help": "show this help message and exit"
+    },
+    {
+      "flags": [
+        "--base"
+      ],
+      "dest": "base",
+      "default": "main",
+      "choices": null,
+      "type": null,
+      "metavar": null,
+      "nargs": null,
+      "required": false,
+      "help": "ref to compare against (default: main)"
+    },
+    {
+      "flags": [
+        "--runs"
+      ],
+      "dest": "runs",
+      "default": 3,
+      "choices": null,
+      "type": "positive_int",
+      "metavar": null,
+      "nargs": null,
+      "required": false,
+      "help": "runs per case per side (default: 3)"
+    },
+    {
+      "flags": [
+        "--jobs"
+      ],
+      "dest": "jobs",
+      "default": 4,
+      "choices": null,
+      "type": "positive_int",
+      "metavar": null,
+      "nargs": null,
+      "required": false,
+      "help": "harness processes at once (default: 4)"
+    },
+    {
+      "flags": [
+        "--model"
+      ],
+      "dest": "model",
+      "default": null,
+      "choices": null,
+      "type": null,
+      "metavar": null,
+      "nargs": null,
+      "required": false,
+      "help": "model for every run (default: the config's)"
+    },
+    {
+      "flags": [
+        "--only"
+      ],
+      "dest": "only",
+      "default": null,
+      "choices": null,
+      "type": null,
+      "metavar": "GLOB",
+      "nargs": null,
+      "required": false,
+      "help": "run only the case ids matching GLOB"
+    },
+    {
+      "flags": [
+        "--out"
+      ],
+      "dest": "out",
+      "default": null,
+      "choices": null,
+      "type": null,
+      "metavar": "FILE",
+      "nargs": null,
+      "required": false,
+      "help": "write the report here, not to stdout"
+    },
+    {
+      "flags": [
+        "--findings"
+      ],
+      "dest": "findings",
+      "default": null,
+      "choices": null,
+      "type": null,
+      "metavar": "FILE",
+      "nargs": null,
+      "required": false,
+      "help": "also write the runs and evidence of each case that is neither PASS nor FIXED here, as JSON (directory created if needed)"
+    },
+    {
+      "flags": [
+        "--env-file"
+      ],
+      "dest": "env_file",
+      "default": null,
+      "choices": null,
+      "type": "Path",
+      "metavar": "FILE",
+      "nargs": null,
+      "required": false,
+      "help": "dotenv file holding the auth variable (default: <suite root>/.env)"
+    },
+    {
+      "flags": [
+        "--harness"
+      ],
+      "dest": "harness",
+      "default": "auto",
+      "choices": [
+        "auto",
+        "all",
+        "claude",
+        "codex"
+      ],
+      "type": null,
+      "metavar": null,
+      "nargs": null,
+      "required": false,
+      "help": null
+    },
+    {
+      "flags": [
+        "--claude-model"
+      ],
+      "dest": "claude_model",
+      "default": null,
+      "choices": null,
+      "type": null,
+      "metavar": null,
+      "nargs": null,
+      "required": false,
+      "help": null
+    },
+    {
+      "flags": [
+        "--codex-auth"
+      ],
+      "dest": "codex_auth",
+      "default": "subscription",
+      "choices": [
+        "subscription",
+        "api-key"
+      ],
+      "type": null,
+      "metavar": null,
+      "nargs": null,
+      "required": false,
+      "help": "use ChatGPT sign-in (default) or explicitly bill CODEX_API_KEY"
+    },
+    {
+      "flags": [
+        "--codex-model"
+      ],
+      "dest": "codex_model",
+      "default": null,
+      "choices": null,
+      "type": null,
+      "metavar": null,
+      "nargs": null,
+      "required": false,
+      "help": null
+    },
+    {
+      "flags": [
+        "--codex-effort"
+      ],
+      "dest": "codex_effort",
+      "default": null,
+      "choices": [
+        "none",
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ],
+      "type": null,
+      "metavar": null,
+      "nargs": null,
+      "required": false,
+      "help": null
+    },
+    {
+      "flags": [
+        "--dry-run"
+      ],
+      "dest": "dry_run",
+      "default": false,
+      "choices": null,
+      "type": null,
+      "metavar": null,
+      "nargs": 0,
+      "required": false,
+      "help": "show the plan without model calls"
+    }
+  ],
+  "defaults": {
+    "base": "main",
+    "runs": 3,
+    "jobs": 4,
+    "model": null,
+    "only": null,
+    "out": null,
+    "findings": null,
+    "env_file": null,
+    "harness": "auto",
+    "claude_model": null,
+    "codex_auth": "subscription",
+    "codex_model": null,
+    "codex_effort": null,
+    "dry_run": false
+  }
+}

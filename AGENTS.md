@@ -12,7 +12,7 @@ operating instructions; those live in `platforms/<harness>/`.
 |---|---|
 | `skills/` | The canonical skills, the single source of truth |
 | `platforms/<harness>/` | Each harness's view of the suite, described below |
-| `evals/` | Routing cases, behavior cases with their fixture repos, the CLI recordings the eval tests parse, and the prose samples that calibrate the scorer |
+| `evals/` | Routing cases, behavior cases with their fixture repos, the CLI recordings the eval tests parse, the runner's frozen characterization output, and the prose samples that calibrate the scorer |
 | `scripts/` | The validator, the eval runner and its tests, the prose scorer and its tests, the eval-report check, and the doctor audit |
 
 The top level is canonical. A platform directory holds that harness's **view**: an
@@ -277,6 +277,10 @@ without showing that real requests reach the target.
 plus the report check, against `evals/recordings/`. It makes no model calls and runs
 in CI alongside adapter, coverage, and selection tests. Run all offline eval
 tests with `for suite in scripts/test_eval*.py; do uv run "$suite" || break; done`.
+Its `Characterize*` tests compare the runner's verdicts, scoring, reports and
+findings with the goldens in `evals/characterization/`, frozen from the runner
+before its refactor; that directory's README names the revision and says when
+a golden may change.
 
 `scripts/test_prose_score.py` tests the scorer one metric at a time and checks its
 calibration: every human sample in `evals/prose/samples/` must pass and every slop
