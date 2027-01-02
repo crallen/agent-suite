@@ -724,7 +724,7 @@ recovery and independent operation. Pass installer, configuration and eval tests
 
 #### Phase 3B — Migration support (agent-suite)
 
-- [ ] **22. Recognize legacy ownership** (blocked by 8). Create `scripts/install_migration.py` for explicit root and legacy hop validation. Test folded-root refusal, existing and dangling intermediate links and ambiguous ownership in `scripts/test_install_migration.py`.
+- [x] **22. Recognize legacy ownership** (blocked by 8). Create `scripts/install_migration.py` for explicit root and legacy hop validation. Test folded-root refusal, existing and dangling intermediate links and ambiguous ownership in `scripts/test_install_migration.py`.
 - [ ] **23. Integrate migration** (blocked by 10, 20, 22). Connect adoption to `scripts/install.py`, `install_transaction.py` and `install_settings.py`. Test migration preview, skipped transitions, blocked multi-harness plans, manual relocation and retry with writable Claude data, private settings backup and recovery, repeated adoption and preservation of local work.
 
 **Pre-publication gate for task 24.** Require passing installer CI on both
@@ -762,7 +762,7 @@ looked up, in the same commit, so no offline test can reach a real harness.
 
 - [x] **30. Capture deterministic evidence.** Extend `test_evals.py` with sanitized original-runner expectations for recordings, CLI defaults, exits, verdicts, confirmation, reports and JSON. Inject synthetic credentials into result and error text and prove no sentinel reaches Markdown or either findings format. Record the actual pre-extraction revision for the final run.
 - [x] **31. Extract results and scoring** (blocked by 30). First extract `Outcome`, `RunEvidence`, `_call_subject()`, `SetupError`, `redact()` and shared constants into `eval_results.py`. Define `Results` in scoring and test that neither module imports the runner. Move `Rate`, `Row`, `status()`, `gap_p_value()`, `confirmed_status()`, `rows_of()` and `exit_code()` from `run-evals.py` into `eval_scoring.py`. Move corresponding tests into `test_eval_scoring.py`.
-- [ ] **32. Extract reporting** (blocked by 31). Move `Report`, `comparisons()`, `render_report()`, `findings_of()` and serialization helpers into `eval_reporting.py`. Pass the runner-built metadata and redaction context. Verify redaction, Markdown, JSON and markers in `test_eval_reporting.py`.
+- [x] **32. Extract reporting** (blocked by 31). Move `Report`, `comparisons()`, `render_report()`, `findings_of()` and serialization helpers into `eval_reporting.py`. Pass the runner-built metadata and redaction context. Verify redaction, Markdown, JSON and markers in `test_eval_reporting.py`.
 - [ ] **33. Extract execution** (blocked by 32). Move `live_process()`, `run_process()`, cancellation, cleanup, stop-handler state and shared scheduling into `eval_execution.py`. Verify concurrency, timeouts and interruption in `test_eval_execution.py`.
 - [ ] **34. Extract assertions** (blocked by 33). Move `assertion_problem()`, `check_assertion()`, `judge()`, matchers and assertion handlers into `eval_assertions.py`, importing process handling from `eval_execution.py`. Cover unsupported evidence and sandboxed checks in `test_eval_assertions.py`.
 - [ ] **35. Separate cases and fixtures** (blocked by 34). Move loaders, overrides and filtering into `eval_cases.py`. Move fixture validation, `prepare_fixture()` and `commit_overlay()` into `eval_fixtures.py`. Add `test_eval_cases.py` and `test_eval_fixtures.py`.
