@@ -7,14 +7,15 @@ Each test bootstraps `python3 scripts/install.py install` from a disposable
 clone, then drives the installed `agent-suite` launcher as a subprocess,
 with a disposable HOME, XDG roots and a PATH holding only Git and Python
 (`test_install_integration.Installation`). A local bare repository stands in
-for the approved upstream: the disposable HOME's Git configuration rewrites
-the approved URL to it with `insteadOf`, so the installer code runs unchanged
-and nothing touches the network. Deleting that repository makes the upstream
-unreachable.
+for the approved upstream: the installer reads no user Git configuration, so
+the test interpreter's `sitecustomize` points the revision store at it
+(`AGENT_SUITE_TEST_UPSTREAM`), and nothing touches the network. Deleting that
+repository makes the upstream unreachable.
 
 Interruptions are injected through a `sitecustomize` module in the
 site-packages of a throwaway virtual environment first on PATH, so every
-installer the launcher starts, isolated with `-E -s`, still loads it. It replaces
+installer the launcher starts, isolated with `-E -s`, still loads it. It
+replaces
 `install_transaction._checkpoint`, as the integration tests do, and also
 wraps CLI promotion, so a test can kill the running CLI after the candidate
 committed but before the `cli` link or the launcher moved.
@@ -35,9 +36,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import install_lock  # noqa: E402
 import install_state  # noqa: E402
-from test_install_integration import KILLED, CrashInterpreter, Installation, git, tearDownModule  # noqa: E402,F401
+from test_install_integration import (  # noqa: E402,F401
+    HOOK_FINDER, HOOK_PREAMBLE, KILLED, CrashInterpreter, Installation, git, tearDownModule)
 
-APPROVED = "https://github.com/crallen/agent-suite.git"
 SKILL = "---\nname: {name}\ndescription: test skill\n---\nBody.\n"
 INCOMPATIBLE_META = '{"min_state_schema": 2, "max_state_schema": 2}\n'
 # A skill and every platform link to it, so the commit stays exportable.
@@ -47,30 +48,7 @@ REMOVE_ARCHITECTURE = {"skills/architecture": None, "platforms/codex/skills/arch
 # Replaces install_transaction._checkpoint, and fails CLI promotion at named points:
 # "promote:before" on entry to install_launcher.promote_cli, "promote:launcher" after
 # the `cli` link moved and before the launcher is replaced.
-HOOK = textwrap.dedent('''\
-    """Test-only: fail one transaction stage or one step of CLI promotion."""
-    import errno
-    import importlib.abc
-    import importlib.machinery
-    import os
-    import sys
-
-    STAGE = os.environ.get("AGENT_SUITE_TEST_FAIL_AT")
-    MODE = os.environ.get("AGENT_SUITE_TEST_FAIL_MODE", "kill")
-
-
-    def fail(stage):
-        if stage != STAGE:
-            return
-        if MODE == "kill":
-            sys.stdout.flush()
-            sys.stderr.flush()
-            os._exit(137)
-        raise OSError(errno.EIO, "injected failure at " + stage)
-
-
-    def patch_transaction(module):
-        module._checkpoint = fail
+HOOK = HOOK_PREAMBLE + textwrap.dedent('''\
 
 
     def patch_launcher(module):
@@ -94,30 +72,8 @@ HOOK = textwrap.dedent('''\
 
 
     PATCHES = {"install_transaction": patch_transaction, "install_launcher": patch_launcher,
-               "install_bootstrap": patch_bootstrap}
-
-
-    class Finder(importlib.abc.MetaPathFinder):
-        def find_spec(self, name, path, target=None):
-            patch = PATCHES.get(name)
-            if patch is None:
-                return None
-            spec = importlib.machinery.PathFinder.find_spec(name, path)
-            if spec is None:
-                return None
-            execute = spec.loader.exec_module
-
-            def exec_module(module):
-                execute(module)
-                patch(module)
-
-            spec.loader.exec_module = exec_module
-            return spec
-
-
-    if STAGE:
-        sys.meta_path.insert(0, Finder())
-''')
+               "install_bootstrap": patch_bootstrap, "install_versions": patch_versions}
+''') + HOOK_FINDER
 
 
 class Versions(Installation):
@@ -129,7 +85,8 @@ class Versions(Installation):
         self.first = self.sha
         self.upstream = self.root / "upstream.git"
         git(self.root, "clone", "--quiet", "--bare", str(self.checkout), str(self.upstream))
-        (self.home / ".gitconfig").write_text(f'[url "{self.upstream.as_uri()}"]\n\tinsteadOf = {APPROVED}\n')
+        self.environ = {**self.environ, "PATH": f"{CrashInterpreter.get(HOOK)}:{self.environ['PATH']}",
+                        "AGENT_SUITE_TEST_UPSTREAM": self.upstream.as_uri()}
         (self.root / "dotfiles").mkdir()
         self.lock = self.root / "dotfiles/agent-suite.lock"
         self.install()
@@ -144,7 +101,7 @@ class Versions(Installation):
                               capture_output=True, text=True, check=False)
 
     def failing_at(self, stage: str, mode: str = "kill") -> dict:
-        return {**self.environ, "PATH": f"{CrashInterpreter.get(HOOK)}:{self.environ['PATH']}",
+        return {**self.environ,
                 "AGENT_SUITE_TEST_FAIL_AT": stage, "AGENT_SUITE_TEST_FAIL_MODE": mode}
 
     def update(self, *argv: str) -> subprocess.CompletedProcess:

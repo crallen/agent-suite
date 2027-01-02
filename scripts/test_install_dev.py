@@ -280,6 +280,31 @@ class Diagnose(Sandbox):
         self.assertEqual(found.checkout.changes, 2)
         self.assertTrue(found.to_json()["dirty"])
 
+    def test_status_in_the_checkout_never_runs_its_file_system_monitor(self):
+        self.enable()
+        marker = self.root / "monitor-ran"
+        monitor = self.root / "monitor.sh"
+        monitor.write_text(f"#!/bin/sh\ntouch '{marker}'\n")
+        monitor.chmod(0o755)
+        git(self.checkout, "config", "core.fsmonitor", str(monitor))
+        (self.checkout / "scratch.txt").write_text("new\n")
+        found = self.diagnosis()
+        self.assertFalse(marker.exists())
+        self.assertEqual(found.checkout.changes, 1)
+        dev.inspect_checkout(self.checkout)
+        self.assertFalse(marker.exists())
+
+    def test_a_checkout_with_a_clean_filter_is_not_inspected_for_changes(self):
+        self.enable()
+        marker = self.root / "filter-ran"
+        git(self.checkout, "config", "filter.mark.clean", f"touch '{marker}'; cat")
+        (self.checkout / ".gitattributes").write_text("*.md filter=mark\n")
+        (self.checkout / "skills/alpha/SKILL.md").write_text("edited\n")
+        found = self.diagnosis()
+        self.assertFalse(marker.exists())
+        self.assertIsNone(found.checkout.changes)
+        self.assertIsNone(found.to_json()["dirty"])
+
     def test_a_branch_switch_shows_drift_until_reconciled(self):
         self.enable()
         git(self.checkout, "switch", "--quiet", "-c", "feature")

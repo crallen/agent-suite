@@ -41,8 +41,12 @@ MODEL_CLIS = ("claude", "codex", "gemini", "antigravity")
 KILLED = 137
 PERSONAL = b"synthetic personal content 0123\n"
 
-CRASH_HOOK = textwrap.dedent('''\
-    """Test-only: replace install_transaction._checkpoint to fail at one stage."""
+# Test-only interpreter hooks, installed as `sitecustomize` in a throwaway virtual
+# environment (`CrashInterpreter`). AGENT_SUITE_TEST_FAIL_AT fails one transaction
+# stage; AGENT_SUITE_TEST_UPSTREAM points the revision store at a local repository,
+# since the installer reads no user Git configuration that could redirect it.
+HOOK_PREAMBLE = textwrap.dedent('''\
+    """Test-only: fail one installer stage, or point the revision store at a local upstream."""
     import errno
     import importlib.abc
     import importlib.machinery
@@ -51,9 +55,10 @@ CRASH_HOOK = textwrap.dedent('''\
 
     STAGE = os.environ.get("AGENT_SUITE_TEST_FAIL_AT")
     MODE = os.environ.get("AGENT_SUITE_TEST_FAIL_MODE", "kill")
+    UPSTREAM = os.environ.get("AGENT_SUITE_TEST_UPSTREAM")
 
 
-    def checkpoint(stage):
+    def fail(stage):
         if stage != STAGE:
             return
         if MODE == "kill":
@@ -63,9 +68,28 @@ CRASH_HOOK = textwrap.dedent('''\
         raise OSError(errno.EIO, "injected failure at " + stage)
 
 
+    def patch_transaction(module):
+        module._checkpoint = fail
+
+
+    def patch_versions(module):
+        if not UPSTREAM:
+            return
+        store = module.RevisionStore
+
+        class RevisionStore(store):
+            def __init__(self, paths, repository=UPSTREAM, *, approved=UPSTREAM):
+                super().__init__(paths, repository, approved=approved)
+
+        module.RevisionStore = RevisionStore
+''')
+HOOK_FINDER = textwrap.dedent('''\
+
+
     class Finder(importlib.abc.MetaPathFinder):
         def find_spec(self, name, path, target=None):
-            if name != "install_transaction":
+            patch = PATCHES.get(name)
+            if patch is None:
                 return None
             spec = importlib.machinery.PathFinder.find_spec(name, path)
             if spec is None:
@@ -74,15 +98,20 @@ CRASH_HOOK = textwrap.dedent('''\
 
             def exec_module(module):
                 execute(module)
-                module._checkpoint = checkpoint
+                patch(module)
 
             spec.loader.exec_module = exec_module
             return spec
 
 
-    if STAGE:
+    if STAGE or UPSTREAM:
         sys.meta_path.insert(0, Finder())
 ''')
+CRASH_HOOK = HOOK_PREAMBLE + textwrap.dedent('''\
+
+
+    PATCHES = {"install_transaction": patch_transaction, "install_versions": patch_versions}
+''') + HOOK_FINDER
 
 
 def git(cwd: Path, *args: str) -> str:

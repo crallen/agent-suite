@@ -5,9 +5,10 @@
 
 The end-to-end tests install this repository's installer from a disposable
 clone, then run the installed `agent-suite` launcher as a subprocess. A local
-bare repository stands in for the approved upstream: the disposable HOME's
-Git configuration rewrites the approved URL to it with `insteadOf`, so the
-installer code runs unchanged and nothing touches the network.
+bare repository stands in for the approved upstream: the installer reads no
+user Git configuration, so the test interpreter's `sitecustomize` points the
+revision store at it (`AGENT_SUITE_TEST_UPSTREAM`), and nothing touches the
+network.
 """
 
 from __future__ import annotations
@@ -31,7 +32,6 @@ import install_transaction as it  # noqa: E402
 from test_install_bootstrap import Template, git  # noqa: E402
 from test_install_integration import KILLED, CrashInterpreter  # noqa: E402
 
-APPROVED = "https://github.com/crallen/agent-suite.git"
 
 
 def tearDownModule() -> None:
@@ -114,8 +114,8 @@ class Installed(unittest.TestCase):
         self.first = git(self.checkout, "rev-parse", "HEAD")
         self.upstream = self.root / "upstream.git"
         git(self.root, "clone", "--quiet", "--bare", str(self.checkout), str(self.upstream))
-        (self.home / ".gitconfig").write_text(f'[url "{self.upstream.as_uri()}"]\n\tinsteadOf = {APPROVED}\n')
-        self.environ = {"PATH": os.environ.get("PATH", ""), "HOME": str(self.home)}
+        self.environ = {"PATH": f"{CrashInterpreter.get()}:{os.environ.get('PATH', '')}", "HOME": str(self.home),
+                        "AGENT_SUITE_TEST_UPSTREAM": self.upstream.as_uri()}
         self.paths = install_state.resolve_paths(self.environ)
         self.lock = self.root / "agent-suite.lock"
         self.assertExit(0, self.run_script(self.checkout / "scripts/install.py", "install"))
@@ -147,8 +147,7 @@ class Installed(unittest.TestCase):
         return git(self.checkout, "rev-parse", "HEAD")
 
     def failing_at(self, stage: str) -> dict:
-        return {**self.environ, "PATH": f"{CrashInterpreter.get()}:{self.environ['PATH']}",
-                "AGENT_SUITE_TEST_FAIL_AT": stage}
+        return {**self.environ, "AGENT_SUITE_TEST_FAIL_AT": stage}
 
     def manifest(self) -> install_state.Manifest:
         return install_state.read_manifest(self.paths)

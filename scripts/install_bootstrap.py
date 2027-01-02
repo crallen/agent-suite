@@ -57,6 +57,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 
 import install_cli
+import install_git
 import install_state
 import install_transaction as it
 from install_state import Paths
@@ -79,8 +80,6 @@ _INSTALLER_MODULE = re.compile(r"scripts/install_[a-z_]+\.py")
 # Written by Claude at runtime, or never meant to leave a machine.
 _EXCLUDED_SKILL_CHILDREN = frozenset({"synced", ".trash"})
 # Git runs with only these variables, so nothing in the caller's environment redirects its objects.
-_GIT_ENVIRONMENT = ("PATH", "HOME", "XDG_CONFIG_HOME", "LANG", "TMPDIR")
-_GIT_SETTINGS = ("-c", "core.useReplaceRefs=false", "-c", "core.fsmonitor=false")
 TREE_MODE = "40000"  # a subtree, as a raw tree object records it
 # Only these trees can hold runtime inputs, so the export reads no others.
 _RUNTIME_DIRECTORIES = ("skills", "platforms", "scripts")
@@ -796,13 +795,10 @@ def _require_checkout(checkout: Path) -> None:
 
 
 def _git(repository: Path, *args: str, stdin: bytes | None = None, check: bool = True) -> subprocess.CompletedProcess:
-    environ = {k: v for k, v in os.environ.items() if k in _GIT_ENVIRONMENT or k.startswith("LC_")}
-    environ["GIT_NO_REPLACE_OBJECTS"] = "1"
-    result = subprocess.run(["git", *_GIT_SETTINGS, "-C", str(repository), *args], input=stdin,
-                            capture_output=True, env=environ, check=False)
+    """Run a local Git command in `repository` under the installer's Git policy (`install_git`)."""
+    result = install_git.run(args, work_tree=repository, stdin=stdin)
     if check and result.returncode != 0:
-        detail = result.stderr.decode(errors="replace").strip()
-        raise BootstrapError(f"git {args[0]} failed in {repository}: {detail}")
+        raise BootstrapError(f"git {args[0]} failed in {repository}: {install_git.detail(result)}")
     return result
 
 

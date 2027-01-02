@@ -17,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -166,6 +167,83 @@ class Store(unittest.TestCase):
         for name in ("--upload-pack=touch x", "a..b", "HEAD~1"):
             with self.subTest(name=name), self.assertRaises(iv.VersionError):
                 self.store.retrieve(name)
+
+    # ------------------------------------------------------------ a hostile cache
+
+    def fork_in_cache(self) -> tuple[str, str]:
+        """A fork-only commit fetched into the cache beside the upstream tip, as an attacker could plant it."""
+        fork = self.push_fork_commit()
+        tip = self.store.refresh().sha
+        git(self.root, "--git-dir", str(self.store.cache), "fetch", "--quiet", self.url, "refs/pull/1/head")
+        return fork, tip
+
+    def test_a_planted_replace_ref_does_not_make_a_fork_commit_an_ancestor(self) -> None:
+        fork, tip = self.fork_in_cache()
+        git(self.root, "--git-dir", str(self.store.cache), "replace", "--graft", tip, fork)
+        with self.assertRaises(iv.RevisionRejected):
+            self.store.retrieve(fork)
+
+    def test_planted_grafts_do_not_make_a_fork_commit_an_ancestor(self) -> None:
+        fork, tip = self.fork_in_cache()
+        (self.store.cache / "info").mkdir(exist_ok=True)
+        (self.store.cache / "info/grafts").write_text(f"{tip} {fork}\n")
+        with self.assertRaises(iv.RevisionRejected):
+            self.store.retrieve(fork)
+
+    def test_cache_configuration_cannot_redirect_the_repository(self) -> None:
+        fork = self.push_fork_commit()
+        mirror = self.root / "mirror.git"
+        git(self.root, "clone", "--quiet", "--mirror", self.url, str(mirror))
+        git(mirror, "update-ref", "refs/heads/main", fork)
+        self.store.refresh()
+        git(self.store.cache, "config", f"url.{mirror.as_uri()}.insteadOf", self.url)
+        with self.assertRaises(iv.RevisionRejected):
+            self.store.retrieve(fork)
+
+    def test_global_configuration_cannot_redirect_the_repository(self) -> None:
+        fork = self.push_fork_commit()
+        mirror = self.root / "mirror.git"
+        git(self.root, "clone", "--quiet", "--mirror", self.url, str(mirror))
+        git(mirror, "update-ref", "refs/heads/main", fork)
+        home = self.root / "other-home"
+        home.mkdir()
+        (home / ".gitconfig").write_text(f'[url "{mirror.as_uri()}"]\n\tinsteadOf = {self.url}\n')
+        with unittest.mock.patch.dict(os.environ, {"HOME": str(home), "XDG_CONFIG_HOME": str(home)}):
+            with self.assertRaises(iv.RevisionRejected):
+                self.store.retrieve(fork)
+
+    def test_cache_hooks_never_run(self) -> None:
+        self.store.refresh()
+        hooks = self.root / "hooks"
+        hooks.mkdir()
+        marker = self.root / "hook-ran"
+        hook = hooks / "reference-transaction"
+        hook.write_text(f"#!/bin/sh\ntouch '{marker}'\n")
+        hook.chmod(0o755)
+        git(self.store.cache, "config", "core.hooksPath", str(hooks))
+        shutil.copy(hook, self.store.cache / "hooks/reference-transaction")
+        self.commit("third")
+        git(self.work, "push", "--quiet", "origin", "main")
+        self.store.refresh()
+        self.assertFalse(marker.exists())
+
+    def test_a_cache_with_unexpected_configuration_or_alternates_is_rebuilt(self) -> None:
+        self.store.refresh()
+        git(self.store.cache, "config", "core.sshCommand", "touch /nonexistent")
+        (self.store.cache / "objects/info/alternates").write_text(str(self.remote / "objects") + "\n")
+        self.store.refresh()
+        listing = git(self.store.cache, "config", "--file", str(self.store.cache / "config"), "--list")
+        self.assertNotIn("sshcommand", listing.lower())
+        self.assertFalse((self.store.cache / "objects/info/alternates").exists())
+
+    def test_the_cache_is_created_only_below_safe_storage(self) -> None:
+        elsewhere = self.root / "elsewhere"
+        elsewhere.mkdir()
+        self.paths.cache.parent.mkdir(parents=True, exist_ok=True)
+        os.symlink(elsewhere, self.paths.cache)
+        with self.assertRaises(ib.BootstrapError):
+            self.store.refresh()
+        self.assertEqual(list(elsewhere.iterdir()), [])
 
     # ------------------------------------------------------------ cache and reuse
 

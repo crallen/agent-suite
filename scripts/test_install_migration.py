@@ -390,6 +390,30 @@ class ClaudeChildrenTest(Sandbox):
         self.assertIs(self.link_of(found, ".claude/skills").children_verified, False)
         self.assertTrue(self.plan(found).blocked)
 
+    def test_a_hostile_partial_clone_runs_nothing_and_is_unverified(self):
+        self.legacy()
+        marker = self.root / "ssh-ran"
+        git(self.checkout, "config", "core.repositoryformatversion", "1")
+        git(self.checkout, "config", "extensions.partialclone", "origin")
+        git(self.checkout, "config", "remote.origin.url", "ssh://example.invalid/suite.git")
+        git(self.checkout, "config", "remote.origin.promisor", "true")
+        git(self.checkout, "config", "core.sshCommand", f"touch '{marker}'; false")
+        tree = subprocess.run(["git", "-C", str(self.checkout), "rev-parse", "HEAD:skills"], check=True,
+                              capture_output=True, text=True).stdout.strip()
+        (self.checkout / ".git/objects" / tree[:2] / tree[2:]).unlink()  # ls-tree would fetch it lazily
+        for selected in (("claude",), install_state.HARNESSES):
+            found = self.recognize(*selected)
+            self.assertIn(im.UNVERIFIED_CHILDREN, [b.kind for b in found.blockers])
+        self.assertFalse(marker.exists())
+
+    def test_a_checkout_whose_configuration_runs_programs_is_unverified(self):
+        self.legacy()
+        include = self.root / "included.gitconfig"
+        include.write_text("[core]\n\tpager = cat\n")
+        git(self.checkout, "config", "include.path", str(include))
+        found = self.recognize("claude")
+        self.assertEqual(sorted(b.kind for b in found.blockers), [im.UNVERIFIED_CHILDREN] * 2)
+
     def test_a_checkout_with_no_commit_is_unverified(self):
         self.legacy()
         shutil.rmtree(self.checkout / ".git")

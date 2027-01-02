@@ -42,16 +42,13 @@ from typing import Any
 
 import install_bootstrap as ib
 import install_cli
+import install_git
 import install_plan as ip
 import install_transaction as it
 from install_state import HARNESSES, HarnessRecord, Manifest, Paths
 
 REQUIRED = ("skills", "platforms/claude", "scripts/validate-config.py")
 CLONE_URL = "https://github.com/crallen/agent-suite.git"
-
-_GIT_ENVIRONMENT = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
-                    "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_CEILING_DIRECTORIES",
-                    "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT", "GIT_COMMON_DIR")
 
 # Health of one harness, as `diagnose` reports it.
 HEALTHY = "healthy"
@@ -133,12 +130,13 @@ class Checkout:
     git_dir: Path            # the resolved Git directory
     revision: str | None     # HEAD's commit, None before the first commit
     branch: str | None       # None when HEAD is detached
-    changes: int             # paths with uncommitted changes, untracked included
+    changes: int | None      # paths with uncommitted changes, untracked included; None when not inspected
     nested: NestedGitDir | None
 
     @property
-    def dirty(self) -> bool:
-        return self.changes > 0
+    def dirty(self) -> bool | None:
+        """Whether it has uncommitted changes; None when its configuration would run a program to tell."""
+        return None if self.changes is None else self.changes > 0
 
     def to_json(self) -> dict[str, Any]:
         return {"root": str(self.root), "git_dir": str(self.git_dir), "revision": self.revision,
@@ -169,10 +167,12 @@ def inspect_checkout(source: Path | str) -> Checkout:
     head = _git(root, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
     revision = head.stdout.decode().strip() if head.returncode == 0 else None
     branch = _git(root, "symbolic-ref", "--quiet", "--short", "HEAD")
-    status = _git(root, "status", "--porcelain=v1", "--untracked-files=normal")
-    if status.returncode != 0:
-        raise InvalidCheckout(root, f"git status failed: {_detail(status)}")
-    changes = len(status.stdout.splitlines())  # one line per path; names with newlines are quoted
+    changes = None  # a clean filter or an include would run with status, so such a checkout is not asked
+    if not install_git.unsafe_config(git_dir):
+        status = _git(root, "status", "--porcelain=v1", "--untracked-files=normal")
+        if status.returncode != 0:
+            raise InvalidCheckout(root, f"git status failed: {_detail(status)}")
+        changes = len(status.stdout.splitlines())  # one line per path; names with newlines are quoted
     return Checkout(root, git_dir, revision or None,
                     branch.stdout.decode().strip() if branch.returncode == 0 else None,
                     changes, nested_git_dir(root, git_dir))
@@ -373,11 +373,8 @@ def _planned(paths: Paths, manifest: Manifest, harness: str, record: HarnessReco
 
 
 def _git(work_tree: Path, *args: str) -> subprocess.CompletedProcess:
-    """Run a read-only Git command in `work_tree`, never taking optional locks or prompting."""
-    environ = {k: v for k, v in os.environ.items() if k not in _GIT_ENVIRONMENT}
-    environ.update(GIT_OPTIONAL_LOCKS="0", GIT_TERMINAL_PROMPT="0")
-    return subprocess.run(["git", "--no-optional-locks", "-C", str(work_tree), *args],
-                          capture_output=True, env=environ, check=False)
+    """Run a local, read-only Git command in `work_tree` under the installer's Git policy."""
+    return install_git.run(args, work_tree=work_tree)
 
 
 def _detail(result: subprocess.CompletedProcess) -> str:
