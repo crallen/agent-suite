@@ -330,7 +330,8 @@ class RunInstallerIsolationTest(unittest.TestCase):
     """Every installer another installer starts ignores the caller's Python environment."""
 
     def test_the_child_ignores_pythonpath_and_the_user_site_and_writes_no_bytecode(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory() as scratch:
+            tmp = os.path.realpath(scratch)  # macOS: /var is /private/var
             root, shadow, report = Path(tmp, "version"), Path(tmp, "shadow"), Path(tmp, "report.json")
             (root / "scripts").mkdir(parents=True)
             shadow.mkdir()
