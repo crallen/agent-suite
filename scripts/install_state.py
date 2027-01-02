@@ -32,7 +32,13 @@ from typing import Any, Literal
 STATE_SCHEMA_VERSION = 1
 
 HARNESSES = ("claude", "codex", "antigravity")
-ENTRY_TYPES = ("symlink", "directory")
+# A link's type records what its resolved target must be, so verification
+# checks the same thing the plan does; a directory is a real one the suite created.
+FILE_LINK = "file-link"
+DIRECTORY_LINK = "directory-link"
+DIRECTORY = "directory"
+LINK_TYPES = (FILE_LINK, DIRECTORY_LINK)
+ENTRY_TYPES = (*LINK_TYPES, DIRECTORY)
 ORIGINS = ("created", "adopted")
 PROVENANCES = ("upstream", "local")
 MODES = ("stable", "development")
@@ -175,7 +181,7 @@ class Entry:
 
     destination: str
     harness: str
-    entry_type: Literal["symlink", "directory"]
+    entry_type: Literal["file-link", "directory-link", "directory"]
     link_target: str | None  # the literal symlink text; None for a directory
     resolved_target: str | None  # the fully resolved path the link must reach
     source: Source
@@ -313,7 +319,7 @@ def _parse_manifest(data: dict[str, Any]) -> Manifest:
         seen.add(destination)
         entry_type = _choice(record["entry_type"], ENTRY_TYPES, f"{where}.entry_type")
         link_target, resolved = record["link_target"], record["resolved_target"]
-        if entry_type == "symlink":
+        if entry_type in LINK_TYPES:
             if not isinstance(link_target, str) or not link_target:
                 raise _Malformed(f"{where}.link_target must be a non-empty string")
             _absolute(resolved, f"{where}.resolved_target")

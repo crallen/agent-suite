@@ -25,13 +25,9 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
-CLAUDE = "claude"
-CODEX = "codex"
-ANTIGRAVITY = "antigravity"
-HARNESSES = (CLAUDE, CODEX, ANTIGRAVITY)
+from install_state import DIRECTORY_LINK, FILE_LINK, HARNESSES
 
-FILE_LINK = "file-link"
-DIRECTORY_LINK = "directory-link"
+CLAUDE, CODEX, ANTIGRAVITY = HARNESSES
 
 # Children of ~/.claude/skills that Claude writes itself. They belong to the
 # user, and a canonical directory of the same name is never installed.
