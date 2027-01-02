@@ -149,6 +149,34 @@ commit is left unchanged.
 | 3 | The operation failed and the previous state was restored |
 | 4 | Recovery needs manual intervention |
 
+### Versions and development overrides
+
+```sh
+agent-suite update --lock-file agent-suite.lock   # install the upstream default branch and pin it
+agent-suite rollback                              # return to the previous stable version, offline
+agent-suite rollback --revision <sha>             # or to a specific retained version
+agent-suite versions                              # installed versions and what keeps each one
+agent-suite prune                                 # remove versions nothing needs any more
+agent-suite dev enable codex --source "$PWD"      # run one harness from a suite checkout
+agent-suite dev status                            # each harness's mode, source and health
+agent-suite dev disable codex                     # back to the stable version
+```
+
+`update` fetches the upstream default branch once, verifies the candidate, and
+lets that candidate's own installer make the change; the launcher switches to the
+new installer only after it succeeded. `--dry-run` previews the plan without
+running any new code. With `--lock-file`, `update` and `rollback` rewrite the pin
+only after the new version verifies, inside the same transaction, and never stage
+or commit it. `install --lock-file <path>` installs exactly the pinned version and
+never moves the pin. The installer keeps the current version and the two before it;
+`prune --dry-run` shows what else would go. A development override changes only
+the named harness and never the pin; `agent-suite repair --harness <name>`
+picks up skills added to or removed from the checkout. `status` and `dev status`
+accept `--lock-file` to report pin drift. Besides `update`, only `--upstream` on
+`status` or `versions`, installing a version that is not retained, and pinning a
+version exported from a local checkout, which must first be found on the default
+branch, reach the network.
+
 ### Recovery
 
 Every change runs as a transaction. The installer takes a lock, writes a journal to
@@ -156,7 +184,10 @@ Every change runs as a transaction. The installer takes a lock, writes a journal
 backups of replaced entries under `backups/` in the same directory. If a step fails,
 it restores the previous links and exits 3. If the process is interrupted, `status`
 and `check` report the unfinished transaction, and the next `install` or `repair`
-recovers it before doing anything else. When recovery finds a path changed by
+recovers it before doing anything else; `agent-suite recover` does only that. An
+unfinished transaction is always recovered by the installer version that wrote it,
+after checking that version's files still match; if that version is gone or
+changed, the installer keeps the journal and exits 4. When recovery finds a path changed by
 something other than the installer, it leaves that path alone, keeps the journal,
 names the affected paths and exits 4; resolve those paths by hand, then run
 `agent-suite repair`.
