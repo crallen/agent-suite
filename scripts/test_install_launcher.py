@@ -326,6 +326,33 @@ class JournalDispatchTest(Installed):
         self.assertIn("no longer matches its recorded digest", result.stderr)
 
 
+class RunInstallerIsolationTest(unittest.TestCase):
+    """Every installer another installer starts ignores the caller's Python environment."""
+
+    def test_the_child_ignores_pythonpath_and_the_user_site_and_writes_no_bytecode(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, shadow, report = Path(tmp, "version"), Path(tmp, "shadow"), Path(tmp, "report.json")
+            (root / "scripts").mkdir(parents=True)
+            shadow.mkdir()
+            (shadow / "install_state.py").write_text("raise SystemExit('shadowed')\n")
+            (root / ib.ENTRY_SCRIPT).write_text(
+                "import json, os, sys\n"
+                "json.dump({'flags': [sys.flags.ignore_environment, sys.flags.no_user_site,\n"
+                "                     sys.flags.dont_write_bytecode],\n"
+                "           'path': sys.path, 'handoff': os.environ.get('AGENT_SUITE_BOOTSTRAP_REVISION'),\n"
+                "           'argv': sys.argv[1:]}, open(sys.argv[1], 'w'))\n")
+            environ = {**os.environ, "PYTHONPATH": str(shadow), ib.HANDOFF: "stale"}
+            self.assertEqual(il.run_installer(root, [str(report)], environ), 0)
+            seen = json.loads(report.read_text())
+            self.assertEqual(seen["flags"], [1, 1, 1])
+            self.assertNotIn(str(shadow), seen["path"])
+            self.assertEqual(seen["path"][0], str(root / "scripts"))
+            self.assertIsNone(seen["handoff"])
+            self.assertEqual(il.run_installer(root, [str(report)], environ, handoff="abc"), 0)
+            self.assertEqual(json.loads(report.read_text())["handoff"], "abc")
+            self.assertFalse(list(root.rglob("__pycache__")))
+
+
 class DispatchUnitTest(unittest.TestCase):
     def setUp(self) -> None:
         scratch = tempfile.TemporaryDirectory()
