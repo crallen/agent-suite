@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for install.py: the public commands against disposable homes.
+"""Tests for install_cli.py: the public commands against disposable homes.
 
     python3 scripts/test_install_cli.py
 """
@@ -19,12 +19,12 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import install  # noqa: E402
+import install_cli as install  # noqa: E402
 import install_state  # noqa: E402
 import install_transaction as it  # noqa: E402
 from test_install_harnesses import SETTINGS_EXAMPLE, make_suite  # noqa: E402
 
-SCRIPT = Path(__file__).resolve().parent / "install.py"
+SCRIPT = Path(__file__).resolve().parent / "install_cli.py"
 SHA_A = "a" * 40
 SHA_B = "b" * 40
 WRITER = it.Writer(revision="c" * 40, tree_digest="sha256:" + "d" * 64)
