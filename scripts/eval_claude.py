@@ -14,7 +14,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from eval_harness import (
-    Action, Capabilities, Case, Configuration, Invocation, Options, RoutingCase,
+    AGENT_TOOLS, Action, Capabilities, Case, Configuration, Invocation, Options, RoutingCase,
     RunResult, ToolCall, UnsupportedAssertion,
 )
 from eval_sandbox import check_sandbox, sandbox
@@ -34,10 +34,6 @@ BUILTIN_PLUGINS = (
     "cc-plugin-flag@builtin",
     "cc-plugin-flag-gate@builtin",
 )
-
-# The tool that spawns a subagent: `Task` in the init event's tool list,
-# `Agent` in tool_use blocks.
-AGENT_TOOLS = {"Agent", "Task"}
 
 # Marks a slash command the CLI could not expand, such as a `!` shell line
 # whose command the allowed tools do not cover. The run then ends without a

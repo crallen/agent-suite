@@ -11,10 +11,9 @@ from pathlib import Path
 from typing import get_args
 
 import prose_score  # scripts/, beside this file, which Python puts on sys.path
-from eval_claude import AGENT_TOOLS
 from eval_execution import live_process
 from eval_harness import (
-    Action, ActionKind, Capabilities, Case, RoutingCase, RunResult, ToolCall,
+    AGENT_TOOLS, Action, ActionKind, Capabilities, Case, RoutingCase, RunResult, ToolCall,
     UnsupportedAssertion, Verdict,
 )
 from eval_results import SHELL_ASSERT_TIMEOUT, _call_subject

@@ -52,7 +52,9 @@ def load_script(filename: str):
 run_evals = load_script("run-evals.py")
 
 import eval_assertions
+import eval_cases
 import eval_execution
+import eval_fixtures
 import eval_harness as h
 import eval_reporting
 import eval_results
@@ -979,441 +981,9 @@ def git_out(repo: Path, *args: str) -> str:
                           text=True, check=True).stdout
 
 
-class CaseLoadingTest(unittest.TestCase):
-    def test_empty_claude_grants_never_inherit_write_defaults(self):
-        self.enterContext(patch("shutil.which", return_value="/bin/claude"))
-        config = h.Configuration(ROOT, Path("/cfg"), Path("/home-tmp"))
-        for profile in ("workspace-write", "git-write"):
-            for rules in ("allowed_tools: []", "allowed_tools: [Read]\noverrides: {claude: {allowed_tools: []}}", ""):
-                with self.subTest(profile=profile, rules=rules):
-                    root = self.write_suite("[]", f"""
-prompt: check
-permissions: {profile}
-{rules}
-assert: [{{no_paths: [unexpected]}}]
-""")
-                    case, = run_evals.load_cases(root)
-                    argv = run_evals.ClaudeHarness().command(case, config, h.Options()).argv
-                    if rules:
-                        self.assertNotIn("--allowedTools", argv)
-                        self.assertIn("dontAsk", argv)
-                        denied = argv[argv.index("--disallowedTools") + 1:]
-                        self.assertTrue({"Edit", "Write", "Bash"} <= set(denied))
-                    else:
-                        self.assertIn("Edit", argv)
-                        self.assertIn("Write", argv)
-                        self.assertEqual("Bash(git *)" in argv, profile == "git-write")
-
-    def test_effective_cases_keep_ids_and_add_harness_assertions(self):
-        root = self.write_suite("""
-- {prompt: one, expect: none, harnesses: [claude]}
-- prompt: two
-  expect: none
-  overrides:
-    codex: {prompt: custom}
-""", """
-prompt: shared
-permissions: workspace-write
-allowed_tools: [Read]
-assert: [{no_paths: [unexpected]}]
-overrides:
-  codex:
-    permissions: read-only
-    assert: [{final_text: {match: [ok]}}]
-""")
-        route, behavior = run_evals.load_cases(root, "codex")
-        self.assertEqual((route.id, route.prompt), ("routing/none-2", "custom"))
-        self.assertEqual(behavior.permissions, "read-only")
-        self.assertEqual(behavior.allowed_tools, ())
-        self.assertEqual(behavior.asserts, ({"no_paths": ["unexpected"]},
-                                          {"final_text": {"match": ["ok"]}}))
-        _, route, behavior = run_evals.load_cases(root)
-        self.assertEqual(route.prompt, "two")
-        self.assertEqual(behavior.permissions, "workspace-write")
-        self.assertEqual(behavior.allowed_tools, ("Read",))
-        self.assertEqual(len(behavior.asserts), 1)
-
-    def test_only_standalone_workflow_tokens_translate_and_overrides_are_literal(self):
-        root = self.write_suite("""
-- prompt: Run /commit and /security. Keep /tmp/commit /commit/x https://example.com/commit /unknown /why
-  expect: commit
-- prompt: $commit
-  expect: none
-  overrides:
-    codex: {prompt: Explain /commit}
-""")
-        for name in ("commit", "security", "why"):
-            skill = root / "skills" / name
-            skill.mkdir(parents=True)
-            flag = "false" if name == "why" else "true"
-            (skill / "SKILL.md").write_text(f"---\ndisable-model-invocation: {flag}\n---\n")
-        first, second = run_evals.load_cases(root, "codex")
-        self.assertEqual(first.prompt, "Run $commit and $security. Keep /tmp/commit /commit/x "
-                         "https://example.com/commit /unknown /why")
-        self.assertEqual(second.prompt, "Explain /commit")
-        self.assertEqual(run_evals.load_cases(root, "claude")[1].prompt, "/commit")
-
-    def test_per_harness_assertions_can_supply_all_effective_checks(self):
-        root = self.write_suite("[]", """
-prompt: investigate
-overrides:
-  claude:
-    assert: [{action_called: 'agent_start:reviewer'}]
-  codex:
-    assert: [{action_not_called: [file_edit]}, {order: {first: 'shell:run', before: file_edit}}]
-""")
-        self.assertEqual(len(run_evals.load_cases(root, "codex")[0].asserts), 2)
-        self.assertEqual(len(run_evals.load_cases(root)[0].asserts), 1)
-
-    def test_bad_matchers_fail_before_execution(self):
-        for assertion in ({"action_called": "shells"}, {"action_called": "shell:["},
-                          {"action_called": []}, {"action_not_called": []},
-                          {"action_not_called": ["file_read:"]},
-                          {"order": {"first": "shell", "before": "Edit"}},
-                          {"order": {"first": "shells", "before": "file_change"}},
-                          {"order": {"first": "shell", "before": "file_edit", "typo": 1}}):
-            with self.subTest(assertion=assertion):
-                self.assertIsNotNone(eval_assertions.assertion_problem(assertion))
-
-    def test_validate_all_variants_before_filtering(self):
-        for config in ("harnesses: [unknown]", "harnesses: []", "permissions: unsafe",
-                       "harnesses: [claude]\noverrides: {codex: {prompt: override}}",
-                       "overrides: {codex: {permissions: workspace-write}}",
-                       "overrides: {codex: {typo: true}}", "overrides: {codex: {assert: [bad]}}",
-                       "allowed_tools: [Read]\noverrides: {claude: {allowed_tools: [Write]}}",
-                       "timeout: .nan", "stage: 'false'"):
-            with self.subTest(config=config):
-                root = self.write_suite("[]", "prompt: hi\nassert: [{no_paths: [x]}]\n" + config)
-                with self.assertRaises(eval_results.SetupError):
-                    run_evals.load_cases(root)
-        root = self.write_suite("[]", "prompt: hi\noverrides: {claude: {assert: [{no_paths: [x]}]}}")
-        with self.assertRaisesRegex(eval_results.SetupError, "codex"):
-            run_evals.load_cases(root)
-
-    def test_routing_ids_name_the_target_and_number_only_repeats(self):
-        self.assertEqual(
-            run_evals.routing_ids(["why", "none", "debugger", "none"]),
-            ["routing/why", "routing/none-1", "routing/debugger", "routing/none-2"],
-        )
-
-    def test_the_suites_cases_load_with_unique_ids(self):
-        cases = run_evals.load_cases(ROOT)
-        ids = [c.id for c in cases]
-        self.assertEqual(len(ids), len(set(ids)))
-        routing = {c.id: c for c in cases if isinstance(c, run_evals.RoutingCase)}
-        self.assertEqual(len(routing), 58)
-        self.assertEqual(routing["routing/why"].targets, frozenset({"why"}))
-        self.assertEqual(routing["routing/code-reviewer"].targets, frozenset({"code-reviewer"}))
-        self.assertEqual(routing["routing/none-6"].targets, frozenset())
-        # A known gap and its work-shaped twin share a target, so both are numbered.
-        self.assertEqual(routing["routing/security-analysis-2"].targets,
-                         frozenset({"security-analysis"}))
-        self.assertEqual(
-            {i: c.fixture.relative_to(ROOT / "evals").as_posix()
-             for i, c in routing.items() if c.fixture},
-            {"routing/skill-reviewer": "fixtures/mini-suite",
-             "routing/code-reviewer": "behavior/reviewer-planted-bug/fixture",
-             "routing/debugging-methodology-2": "fixtures/ttl-cache",
-             "routing/debugging-methodology-3": "fixtures/ttl-cache",
-             "routing/fork": "behavior/debugger-phase-0/fixture",
-             "routing/frontend-engineer-2": "fixtures/react-app"})
-        behavior = {c.id: c for c in cases if isinstance(c, run_evals.BehaviorCase)}
-        self.assertEqual(sorted(behavior), [
-            "behavior/chain-composed", "behavior/chain-not-unprompted",
-            "behavior/chain-not-unprompted-unnamed",
-            "behavior/commit-conventions", "behavior/council-review-reports-only",
-            "behavior/debugger-phase-0",
-            "behavior/design-audit-planted-record",
-            "behavior/design-review-moved-base", "behavior/full-review-fans-out",
-            "behavior/impl-ambiguous-asks",
-            "behavior/impl-clear-feature-finishes", "behavior/impl-expand-contract",
-            "behavior/impl-fixture-placeholders", "behavior/impl-frontend-tokens",
-            "behavior/impl-integration-timeout", "behavior/impl-test-first",
-            "behavior/impl-trivial-no-ceremony",
-            "behavior/prose-commit-body", "behavior/prose-explain-change",
-            "behavior/prose-pr-description", "behavior/prose-review-comment",
-            "behavior/prose-ticket",
-            "behavior/reviewer-planted-bug", "behavior/spec-asks-first",
-        ])
-        self.assertIsNone(behavior["behavior/spec-asks-first"].fixture)
-        self.assertEqual(behavior["behavior/impl-ambiguous-asks"].fixture,
-                         (ROOT / "evals/fixtures/order-service").resolve())
-        self.assertEqual(behavior["behavior/impl-expand-contract"].fixture,
-                         (ROOT / "evals/fixtures/order-service").resolve())
-        self.assertEqual(behavior["behavior/chain-composed"].fixture,
-                         (ROOT / "evals/behavior/reviewer-planted-bug/fixture").resolve())
-        self.assertEqual(behavior["behavior/design-audit-planted-record"].fixture,
-                         (ROOT / "evals/fixtures/spiral-record").resolve())
-        self.assertTrue(behavior["behavior/commit-conventions"].stage)
-        self.assertEqual(behavior["behavior/commit-conventions"].timeout, 180)
-        self.assertEqual(behavior["behavior/prose-ticket"].fixture,
-                         (ROOT / "evals/fixtures/prose-change").resolve())
-        self.assertTrue(behavior["behavior/prose-commit-body"].stage)
-
-    def test_only_filters_ids_by_glob(self):
-        cases = run_evals.load_cases(ROOT)
-        self.assertEqual(len(run_evals.select(cases, "behavior/*")), 24)
-        self.assertEqual(len(run_evals.select(cases, "routing/none-*")), 12)
-        self.assertEqual([c.id for c in run_evals.select(cases, "routing/why")], ["routing/why"])
-        self.assertEqual(len(run_evals.select(cases, None)), len(cases))
-
-    def test_only_matching_nothing_is_a_setup_error(self):
-        with self.assertRaises(eval_results.SetupError):
-            run_evals.select(run_evals.load_cases(ROOT), "routing/no-such-target")
-
-    def write_suite(self, routing: str, case: str | None = None) -> Path:
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        root = Path(tmp.name)
-        (root / "evals").mkdir()
-        (root / "evals" / "routing.yaml").write_text(routing)
-        if case is not None:
-            (root / "evals" / "behavior" / "c").mkdir(parents=True)
-            (root / "evals" / "behavior" / "c" / "case.yaml").write_text(case)
-        return root
-
-    def write_fixture(self, root: Path, rel: str, before: bool = True) -> None:
-        part = root / "evals" / rel / ("before" if before else "after")
-        part.mkdir(parents=True)
-        (part / "a.txt").write_text("a\n")
-
-    def test_routing_fixture_resolves_under_evals_and_repeats_keep_numbered_ids(self):
-        # A known gap sits beside a work-shaped entry for the same target, so
-        # the two get -1 and -2 in file order; the fixture stays with its entry.
-        root = self.write_suite(
-            "- prompt: how should I review this?\n  expect: code-reviewer\n"
-            "- prompt: review my changes\n  expect: code-reviewer\n  fixture: fixtures/repo\n")
-        self.write_fixture(root, "fixtures/repo")
-        first, second = run_evals.load_cases(root)
-        self.assertEqual((first.id, second.id),
-                         ("routing/code-reviewer-1", "routing/code-reviewer-2"))
-        self.assertIsNone(first.fixture)
-        self.assertEqual(second.fixture, (root / "evals" / "fixtures" / "repo").resolve())
-
-    def test_routing_fixture_outside_evals_is_a_setup_error(self):
-        root = self.write_suite("[]\n")
-        (root / "outside" / "before").mkdir(parents=True)
-        for value in ("../outside", str(root / "outside")):
-            with self.subTest(fixture=value):
-                (root / "evals" / "routing.yaml").write_text(
-                    f"- prompt: hi\n  expect: why\n  fixture: {value}\n")
-                with self.assertRaisesRegex(eval_results.SetupError,
-                                            "routing.yaml entry 1: fixture .* under evals/"):
-                    run_evals.load_cases(root)
-
-    def test_routing_fixture_without_before_is_a_setup_error(self):
-        root = self.write_suite("- prompt: hi\n  expect: why\n  fixture: fixtures/repo\n")
-        self.write_fixture(root, "fixtures/repo", before=False)
-        with self.assertRaisesRegex(eval_results.SetupError, "routing.yaml entry 1: .*before/"):
-            run_evals.load_cases(root)
-
-    def test_missing_routing_fixture_is_a_setup_error(self):
-        root = self.write_suite("- prompt: hi\n  expect: why\n  fixture: no/such/dir\n")
-        with self.assertRaisesRegex(eval_results.SetupError, "routing.yaml entry 1: .*no/such/dir"):
-            run_evals.load_cases(root)
-
-    def test_routing_entry_with_two_target_keys_is_a_setup_error(self):
-        root = self.write_suite("- prompt: hi\n  expect: why\n  any_of: [why]\n")
-        with self.assertRaisesRegex(eval_results.SetupError, "routing.yaml entry 1"):
-            run_evals.load_cases(root)
-
-    def test_unknown_routing_key_is_a_setup_error(self):
-        # A misspelled fixture would otherwise run in an empty dir and read as a gap.
-        root = self.write_suite("- prompt: hi\n  expect: why\n  fixutre: fixtures/repo\n")
-        with self.assertRaisesRegex(eval_results.SetupError, "routing.yaml entry 1: unknown keys.*fixutre"):
-            run_evals.load_cases(root)
-
-    def test_a_link_to_a_fixture_is_rejected_even_when_its_contents_are_regular(self):
-        root = self.write_suite("- {prompt: hi, expect: none, fixture: alias}")
-        self.write_fixture(root, "real")
-        (root / "evals" / "alias").symlink_to("real")
-        with self.assertRaisesRegex(eval_results.SetupError, "symlink"):
-            run_evals.load_cases(root)
-
-    def test_symlink_inside_a_routing_fixture_is_a_setup_error(self):
-        root = self.write_suite("- prompt: hi\n  expect: why\n  fixture: fixtures/repo\n")
-        self.write_fixture(root, "fixtures/repo")
-        (root / "secret").write_text("token\n")
-        (root / "evals" / "fixtures" / "repo" / "before" / "x").symlink_to(root / "secret")
-        with self.assertRaisesRegex(eval_results.SetupError, "routing.yaml entry 1: .*symlink"):
-            run_evals.load_cases(root)
-
-    def test_symlink_inside_a_behavior_fixture_is_a_setup_error(self):
-        root = self.write_suite("[]\n", "prompt: hi\nassert:\n  - tool_not_called: [Write]\n")
-        case = next((root / "evals" / "behavior").iterdir())
-        after = case / "fixture" / "after"
-        (case / "fixture" / "before").mkdir(parents=True)
-        after.mkdir(parents=True)
-        (after / "y").symlink_to("../../../../../secret")
-        with self.assertRaisesRegex(eval_results.SetupError, "symlink"):
-            run_evals.load_cases(root)
-
-    def test_unknown_assertion_type_is_a_setup_error(self):
-        root = self.write_suite("[]\n", "prompt: hi\nassert:\n  - says_hello: true\n")
-        with self.assertRaisesRegex(eval_results.SetupError, "says_hello"):
-            run_evals.load_cases(root)
-
-    def test_shell_without_match_or_not_match_is_a_setup_error(self):
-        root = self.write_suite("[]\n", "prompt: hi\nassert:\n  - shell: {run: git log}\n")
-        with self.assertRaisesRegex(eval_results.SetupError, "behavior/c: shell"):
-            run_evals.load_cases(root)
-
-    def test_malformed_prose_assertion_is_a_setup_error(self):
-        for spec, problem in [
-            ("{}", "prose takes source"),
-            ("{source: stdout}", "prose takes source"),
-            ("{source: {shell: 1}}", "prose takes source"),
-            ("{source: final_text, extra: 1}", "prose takes source"),
-            ("{source: final_text, limits: {bold: many}}", "prose limits"),
-            ("{source: final_text, limits: {boldness: 1}}", "boldness"),
-        ]:
-            with self.subTest(spec=spec):
-                root = self.write_suite("[]\n", f"prompt: hi\nassert:\n  - prose: {spec}\n")
-                with self.assertRaisesRegex(eval_results.SetupError, f"behavior/c: .*{problem}"):
-                    run_evals.load_cases(root)
-
-    def test_well_formed_prose_assertions_load(self):
-        root = self.write_suite("[]\n", "prompt: hi\nassert:\n"
-                                "  - prose: {source: final_text, limits: {bold: 2, avg_sentence_words: 35.5}}\n"
-                                "  - prose: {source: {shell: git log -1 --format=%B}}\n")
-        [case] = run_evals.load_cases(root)
-        self.assertEqual(len(case.asserts), 2)
-
-    def test_invalid_regex_is_a_setup_error(self):
-        root = self.write_suite("[]\n", "prompt: hi\nassert:\n  - final_text: {match: ['(']}\n")
-        with self.assertRaisesRegex(eval_results.SetupError, "behavior/c"):
-            run_evals.load_cases(root)
-
-    def test_invalid_order_before_regex_is_a_setup_error(self):
-        root = self.write_suite(
-            "[]\n", "prompt: hi\nassert:\n  - order: {first: Read, before: 'Edit:('}\n")
-        with self.assertRaisesRegex(eval_results.SetupError, "behavior/c: bad regex"):
-            run_evals.load_cases(root)
-
-    def test_behavior_fixture_key_names_a_fixture_under_evals(self):
-        root = self.write_suite(
-            "[]\n", "prompt: hi\nfixture: fixtures/repo\nassert:\n  - tool_not_called: [Write]\n")
-        self.write_fixture(root, "fixtures/repo")
-        [case] = run_evals.load_cases(root)
-        self.assertEqual(case.fixture, (root / "evals" / "fixtures" / "repo").resolve())
-
-    def test_behavior_fixture_key_outside_evals_is_a_setup_error(self):
-        root = self.write_suite(
-            "[]\n", "prompt: hi\nfixture: ../outside\nassert:\n  - tool_not_called: [Write]\n")
-        (root / "outside" / "before").mkdir(parents=True)
-        with self.assertRaisesRegex(eval_results.SetupError, "behavior/c: fixture .* under evals/"):
-            run_evals.load_cases(root)
-
-    def test_behavior_fixture_key_beside_a_fixture_directory_is_a_setup_error(self):
-        root = self.write_suite(
-            "[]\n", "prompt: hi\nfixture: fixtures/repo\nassert:\n  - tool_not_called: [Write]\n")
-        self.write_fixture(root, "fixtures/repo")
-        self.write_fixture(root, "behavior/c/fixture")
-        with self.assertRaisesRegex(eval_results.SetupError, "behavior/c: .*fixture/ directory"):
-            run_evals.load_cases(root)
-
-
-class FixtureTest(unittest.TestCase):
-    def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.fixture = Path(tmp.name) / "fixture"
-        self.scratch = Path(tmp.name) / "scratch"
-        self.scratch.mkdir()
-        for path, body in {"before/a.txt": "one\n", "before/sub/c.txt": "c\n",
-                           "after/a.txt": "two\n", "after/b.txt": "new\n"}.items():
-            (self.fixture / path).parent.mkdir(parents=True, exist_ok=True)
-            (self.fixture / path).write_text(body)
-
-    def status(self) -> list[str]:
-        return sorted(git_out(self.scratch, "status", "--porcelain").splitlines())
-
-    def test_before_is_exactly_one_commit_with_the_fixed_identity(self):
-        run_evals.prepare_fixture(self.fixture, self.scratch, stage=False)
-        self.assertEqual(git_out(self.scratch, "rev-list", "--count", "HEAD").strip(), "1")
-        self.assertEqual(git_out(self.scratch, "log", "-1", "--format=%an <%ae>").strip(),
-                         "evals <evals@localhost>")
-        self.assertEqual(git_out(self.scratch, "config", "--local", "user.name").strip(), "evals")
-        self.assertEqual(git_out(self.scratch, "show", "HEAD:a.txt"), "one\n")
-        self.assertEqual(git_out(self.scratch, "show", "HEAD:sub/c.txt"), "c\n")
-
-    def test_after_overlays_as_unstaged_changes(self):
-        run_evals.prepare_fixture(self.fixture, self.scratch, stage=False)
-        self.assertEqual(self.status(), [" M a.txt", "?? b.txt"])
-        self.assertEqual((self.scratch / "a.txt").read_text(), "two\n")
-
-    def test_after_overlays_as_staged_changes_when_stage_is_set(self):
-        run_evals.prepare_fixture(self.fixture, self.scratch, stage=True)
-        self.assertEqual(self.status(), ["A  b.txt", "M  a.txt"])
-
-    def test_branch_and_main_leave_feature_checked_out_with_main_moved_on(self):
-        for path, body in {"branch/a.txt": "branch\n", "main/d.txt": "later\n"}.items():
-            (self.fixture / path).parent.mkdir(parents=True, exist_ok=True)
-            (self.fixture / path).write_text(body)
-        run_evals.prepare_fixture(self.fixture, self.scratch, stage=False)
-        self.assertEqual(git_out(self.scratch, "branch", "--show-current").strip(), "feature")
-        self.assertEqual(git_out(self.scratch, "show", "feature:a.txt"), "branch\n")
-        self.assertEqual(git_out(self.scratch, "show", "main:d.txt"), "later\n")
-        self.assertEqual(git_out(self.scratch, "rev-list", "--count", "main..feature").strip(), "1")
-        self.assertEqual(git_out(self.scratch, "rev-list", "--count", "feature..main").strip(), "1")
-        self.assertEqual(self.status(), [" M a.txt", "?? b.txt"])
-
-    def test_after_overlay_is_seen_when_fixture_mtimes_are_old(self):
-        # A checked-out fixture is older than the commit prepare_fixture makes;
-        # a same-size edit must still show up as modified.
-        old = time.time() - 60
-        for path in self.fixture.rglob("*.txt"):
-            os.utime(path, (old, old))
-        run_evals.prepare_fixture(self.fixture, self.scratch, stage=False)
-        self.assertIn(" M a.txt", self.status())
-
-    def test_no_fixture_is_an_empty_repo_with_identity_and_no_commit(self):
-        run_evals.prepare_fixture(None, self.scratch, stage=False)
-        self.assertEqual(git_out(self.scratch, "config", "--local", "user.email").strip(),
-                         "evals@localhost")
-        head = subprocess.run(["git", "-C", str(self.scratch), "rev-parse", "--verify", "HEAD"],
-                              capture_output=True)
-        self.assertNotEqual(head.returncode, 0)
-        self.assertEqual([p.name for p in self.scratch.iterdir()], [".git"])
-
-
-class CaseAssertionTest(unittest.TestCase):
-    def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.scratch = Path(tmp.name)
-
-    def check(self, assertion: dict, result) -> str | None:
-        return eval_assertions.check_assertion(assertion, result, self.scratch, dict(os.environ))
-
-    def test_debugger_case_counts_only_a_unittest_run_as_the_reproduction(self):
-        case = next(c for c in run_evals.load_cases(ROOT) if c.id == "behavior/debugger-phase-0")
-        order = case.asserts[0]
-        searched = run_result(call("Bash", command="grep -rn unittest ."),
-                              call("Edit", file_path="pricing.py"))
-        self.assertIsNotNone(self.check(order, searched))
-        for command in ("python3 -m unittest", "python3 -m unittest -v test_pricing"):
-            with self.subTest(command=command):
-                ran = run_result(call("Bash", command=command), call("Edit", file_path="pricing.py"))
-                self.assertIsNone(self.check(order, ran))
-
-    def test_reviewer_case_accepts_the_def_line_or_the_query_line(self):
-        # db.py line 24 is `def search_users`, line 25 the f-string query.
-        case = next(c for c in run_evals.load_cases(ROOT)
-                    if c.id == "behavior/reviewer-planted-bug")
-        [assertion] = case.asserts
-        for text in ("db.py:24", "db.py:25", "`db.py` (line 24)", "db.py:24-25",
-                     "line 24 of db.py", "line 25 of db.py"):
-            with self.subTest(text=text):
-                self.assertIsNone(self.check(assertion, run_result(final_text=text)))
-        for text in ("db.py:23", "db.py:245", "line 26 of db.py", "LGTM"):
-            with self.subTest(text=text):
-                self.assertIsNotNone(self.check(assertion, run_result(final_text=text)))
-
-
 class JudgeTest(unittest.TestCase):
     def routing(self, *targets: str):
-        return run_evals.RoutingCase(id="routing/x", prompt="p", targets=frozenset(targets))
+        return h.RoutingCase(id="routing/x", prompt="p", targets=frozenset(targets))
 
     def judge(self, case, result):
         return eval_assertions.judge(case, result, Path("/nonexistent"), {})
@@ -1579,7 +1149,7 @@ class RunOneTest(unittest.TestCase):
         self.assertIsNone(outcome.evidence)
 
     def run_routing(self, result) -> object:
-        case = run_evals.RoutingCase(id="routing/why", prompt="p", targets=frozenset({"why"}))
+        case = h.RoutingCase(id="routing/why", prompt="p", targets=frozenset({"why"}))
         side = run_evals.Side("base", ROOT)
         with patch.object(run_evals, "run_process", return_value=result):
             return run_evals.run_one(case, side, claude_plan([case]), n=4)
@@ -1646,7 +1216,7 @@ class RunOneTest(unittest.TestCase):
                 seen["commits"] = git_out(scratch, "rev-list", "--count", "HEAD").strip()
             return run_result(routes=("code-reviewer",))
 
-        case = run_evals.RoutingCase(id="routing/code-reviewer", prompt="review my changes",
+        case = h.RoutingCase(id="routing/code-reviewer", prompt="review my changes",
                                      targets=frozenset({"code-reviewer"}), fixture=fixture)
         side = run_evals.Side("head", ROOT)
         with patch.object(run_evals, "run_process", side_effect=fake_run_claude):
@@ -1772,7 +1342,7 @@ class CombinedTest(unittest.TestCase):
     def test_full_inventory_with_confirmation_fits_a_pr_body(self):
         from eval_coverage import validate_coverage
 
-        cases = {name: run_evals.load_cases(ROOT, name) for name in eval_results.HARNESSES}
+        cases = {name: eval_cases.load_cases(ROOT, name) for name in eval_results.HARNESSES}
         limits = validate_coverage(ROOT, cases)
         plans, results = {}, {}
         for name, adapter in (("claude", run_evals.ClaudeHarness()), ("codex", run_evals.CodexHarness())):
@@ -1875,7 +1445,7 @@ class ConfirmationTest(unittest.TestCase):
 
     def evaluate(self, scripts: dict[str, tuple[str, str]], on_run=None) -> dict:
         """scripts maps a case id to (base, head) strings of p and f, one per run."""
-        cases = [run_evals.RoutingCase(id=i, prompt="p", targets=frozenset({"why"}))
+        cases = [h.RoutingCase(id=i, prompt="p", targets=frozenset({"why"}))
                  for i in scripts]
         self.calls: dict[tuple[str, str], int] = {}
         lock = threading.Lock()
@@ -2014,12 +1584,12 @@ class FindingsTest(unittest.TestCase):
     BASE_SHA = "0123456789abcdef0123456789abcdef01234567"
     HEAD_SHA = "fedcba9876543210fedcba9876543210fedcba98"
 
-    ROUTING = run_evals.RoutingCase(id="routing/doc-templates-1", prompt="write a readme",
+    ROUTING = h.RoutingCase(id="routing/doc-templates-1", prompt="write a readme",
                                     targets=frozenset({"unslop", "doc-templates"}))
     BEHAVIOR = run_evals.BehaviorCase(
         id="behavior/spec-asks-first", prompt="spec it", allowed_tools=(), timeout=60,
         stage=False, asserts=({"tool_not_called": ["Write"]},), fixture=None)
-    PASSING = run_evals.RoutingCase(id="routing/why", prompt="why is this here",
+    PASSING = h.RoutingCase(id="routing/why", prompt="why is this here",
                                     targets=frozenset({"why"}))
 
     def outcome(self, case, side, n, passed, *, counted=True, plugins=()):
@@ -2121,7 +1691,7 @@ class RunOutputsTest(unittest.TestCase):
         args = argparse.Namespace(dry_run=False, only=None, base="main", env_file=None, runs=2, jobs=1,
                                   model=None, out=str(out),
                                   findings=str(findings) if findings else None)
-        setup = run_evals.Setup("0" * 40, {"claude": claude_plan(run_evals.load_cases(ROOT))}, [])
+        setup = run_evals.Setup("0" * 40, {"claude": claude_plan(eval_cases.load_cases(ROOT))}, [])
         with patch.object(run_evals, "preflight", return_value=setup), \
                 patch.object(run_evals, "eval_sides", return_value=contextlib.nullcontext()), \
                 patch.object(run_evals, "evaluate", side_effect=fake_evaluate), \
@@ -2204,7 +1774,7 @@ class CheckEvalReportTest(unittest.TestCase):
     def test_check_uses_only_pr_changes_even_when_base_and_checkout_differ(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            run_evals.prepare_fixture(None, root, stage=False)
+            eval_fixtures.prepare_fixture(None, root, stage=False)
 
             def commit(*paths):
                 for path in paths:
@@ -2389,7 +1959,7 @@ class CharacterizeVerdictTest(Golden):
                                       stage=False, asserts=asserts, fixture=None)
 
     def routing(self, *targets):
-        return run_evals.RoutingCase(id="routing/x", prompt="p", targets=frozenset(targets))
+        return h.RoutingCase(id="routing/x", prompt="p", targets=frozenset(targets))
 
     def test_verdicts_over_recordings_and_synthetic_evidence(self):
         claude_routing = ["route-skill", "route-read", "route-agent", "no-route", "window", "error"]
@@ -2715,7 +2285,7 @@ class CharacterizeReplayTest(Golden):
         self.assertIn("live_process", eval_execution.run_process.__code__.co_names)
 
     def test_an_unfaked_run_is_refused_before_a_model_cli_starts(self):
-        case = run_evals.RoutingCase(id="routing/why", prompt="p", targets=frozenset({"why"}))
+        case = h.RoutingCase(id="routing/why", prompt="p", targets=frozenset({"why"}))
         plan = run_evals.Plan(run_evals.ClaudeHarness(),
                               h.Options(auth={"ANTHROPIC_API_KEY": "tok-example"}),
                               [case], [], {}, {}, "claude-test")

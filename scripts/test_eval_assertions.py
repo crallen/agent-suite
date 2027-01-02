@@ -54,9 +54,9 @@ def run_result(*calls, final_text: str = "", error_class: str = "none") -> h.Run
 
 
 class ImportDirectionTest(unittest.TestCase):
-    def test_assertions_never_import_the_runner_scoring_or_reporting(self):
+    def test_assertions_never_import_an_adapter_the_runner_scoring_or_reporting(self):
         self.assertEqual(loaded_suite_modules("eval_assertions"),
-                         ["eval_assertions", "eval_claude", "eval_execution", "eval_harness",
+                         ["eval_assertions", "eval_execution", "eval_harness",
                           "eval_results", "eval_sandbox", "prose_score"])
 
 
@@ -89,6 +89,17 @@ class AssertionShapeTest(unittest.TestCase):
         ]:
             with self.subTest(assertion=assertion):
                 self.assertIn(problem, eval_assertions.assertion_problem(assertion))
+
+
+    def test_bad_matchers_fail_before_execution(self):
+        for assertion in ({"action_called": "shells"}, {"action_called": "shell:["},
+                          {"action_called": []}, {"action_not_called": []},
+                          {"action_not_called": ["file_read:"]},
+                          {"order": {"first": "shell", "before": "Edit"}},
+                          {"order": {"first": "shells", "before": "file_change"}},
+                          {"order": {"first": "shell", "before": "file_edit", "typo": 1}}):
+            with self.subTest(assertion=assertion):
+                self.assertIsNotNone(eval_assertions.assertion_problem(assertion))
 
 
 class PortableAssertionTest(unittest.TestCase):
@@ -211,6 +222,12 @@ class AssertionTest(unittest.TestCase):
         )
         self.assertIsNone(self.check({"order": {"first": "Bash:unittest", "before": "Edit"}},
                                      result))
+
+    def test_order_treats_agent_and_task_as_one_native_tool(self):
+        result = run_result(call("Agent", subagent_type="debugger"), call("Edit", file_path="a.py"))
+        for tool in ("Agent", "Task"):
+            with self.subTest(tool=tool):
+                self.assertIsNone(self.check({"order": {"first": tool, "before": "Edit"}}, result))
 
     def test_order_regex_has_no_default_flags(self):
         result = run_result(call("Bash", command="python3 -m unittest"))
