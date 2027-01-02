@@ -6,10 +6,18 @@ and the shared skill symlinks.
 
 ## Discovery
 
-The dotfiles link each shared skill into `~/.codex/skills/<name>/SKILL.md`, one link
-per skill, beside Codex's bundled `.system` skills. Codex also scans
+The installer, or the dotfiles on a machine set up through them, links each skill
+in `platforms/codex/skills/` into `~/.codex/skills/<name>`, one link per skill,
+beside Codex's bundled `.system` skills and any personal ones. Codex also scans
 `$HOME/.agents/skills` and a repo's `.agents/skills`. It does not merge two skills
 that share a `name`; both appear in the selector.
+
+An installer link resolves into an installed, read-only version of the suite,
+which carries no Git metadata and none of the suite's scripts. A workflow skill
+that runs suite scripts or writes into the suite therefore works from a suite
+checkout: the working directory's Git root, when it holds `skills/`,
+`platforms/claude/` and `scripts/validate-config.py`. Anywhere else it stops
+before running a script or writing a file.
 
 ## Skill Frontmatter
 

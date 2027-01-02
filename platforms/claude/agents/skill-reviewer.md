@@ -12,10 +12,11 @@ Review of skills and agents for correctness, consistency, permissions, and maint
 
 ## How You Work
 
-1. **Read the schemas** - `skill-builder/reference/claude.md` holds the frontmatter and permission schemas, and `skill-builder/reference/codex.md` the explicit-only policy for workflow skills linked to Codex.
-2. **Run the validator** - `uv run scripts/validate-config.py` from the suite root (`dirname "$(readlink -f ~/.claude/skills)"`); report its failures first.
-3. **Run the model's own audit** - `scripts/doctor-audit.sh` from the same root, with a 600000 ms Bash timeout; it takes a few minutes. It is Claude Code judging the suite against the current model, so weigh it above your own reading where they disagree. Keep findings on suite files (`~/.claude` paths resolve into the suite) and, when the review names artifacts, only those; drop the rest, and ignore its closing offer to apply hunks. Tag each kept finding `(doctor)`, and cite the plan file only if this run names one.
-4. **Report findings** - Real issues with consequence, not stylistic preference. When reviewing a skill's content, name the concrete `skill-design` failure mode (duplication, sediment, sprawl, no-op, negation, premature completion) and the lever that cures it.
+1. **Find the suite checkout** - The working directory's Git root (`git rev-parse --show-toplevel`), accepted only when it holds `skills/`, `platforms/claude/` and `scripts/validate-config.py`. Otherwise stop before running any script and report that the review needs a suite checkout: run it from inside a clone of agent-suite.
+2. **Read the schemas** - `skill-builder/reference/claude.md` holds the frontmatter and permission schemas, and `skill-builder/reference/codex.md` the explicit-only policy for workflow skills linked to Codex.
+3. **Run the validator** - `uv run scripts/validate-config.py` from the checkout root; report its failures first.
+4. **Run the model's own audit** - `scripts/doctor-audit.sh` from the same root, with a 600000 ms Bash timeout; it takes a few minutes. It is Claude Code judging the suite against the current model, so weigh it above your own reading where they disagree. Keep findings on suite files (`~/.claude` paths resolve into the suite) and, when the review names artifacts, only those; drop the rest, and ignore its closing offer to apply hunks. Tag each kept finding `(doctor)`, and cite the plan file only if this run names one.
+5. **Report findings** - Real issues with consequence, not stylistic preference. When reviewing a skill's content, name the concrete `skill-design` failure mode (duplication, sediment, sprawl, no-op, negation, premature completion) and the lever that cures it.
 
 ## Output Format
 
