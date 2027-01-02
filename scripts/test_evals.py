@@ -15,10 +15,12 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import dataclasses
 import importlib.util
 import io
 import json
 import os
+import re
 import shutil
 import signal
 import stat
@@ -28,16 +30,15 @@ import tempfile
 import threading
 import time
 import unittest
+import warnings
 from pathlib import Path
 from unittest.mock import patch
 
+sys.dont_write_bytecode = True  # no scripts/__pycache__ left behind
 SCRIPTS = Path(__file__).resolve().parent
-ROOT = SCRIPTS.parent
-RECORDINGS = ROOT / "evals" / "recordings"
 
 
 def load_script(filename: str):
-    sys.dont_write_bytecode = True  # no scripts/__pycache__ left behind
     name = filename.removesuffix(".py").replace("-", "_")
     spec = importlib.util.spec_from_file_location(name, SCRIPTS / filename)
     module = importlib.util.module_from_spec(spec)
@@ -48,12 +49,21 @@ def load_script(filename: str):
 
 run_evals = load_script("run-evals.py")
 
+import eval_assertions
+import eval_cases
+import eval_claude
+import eval_codex
+import eval_execution
+import eval_fixtures
 import eval_harness as h
-
-
-def read_recording(name: str, route_window: int | None = 3):
-    with (RECORDINGS / f"{name}.jsonl").open() as lines:
-        return run_evals.read_stream(lines, route_window)
+import eval_reporting
+import eval_results
+import eval_runner
+import eval_scoring
+from eval_test_support import (
+    RECORDINGS, ROOT, call, claude_plan, codex_replay, git_out, read_recording,
+    refuse_model_clis, run_result,
+)
 
 
 class CodexRecordingTest(unittest.TestCase):
@@ -115,7 +125,7 @@ class StreamParserTest(unittest.TestCase):
             assistant_tool_use("Read", {"file_path": "app.py"}, parent=None),
             assistant_tool_use("Skill", {"skill": "test-strategy"}, parent=None),
         ]
-        result = run_evals.read_stream(lines, route_window=3)
+        result = eval_claude.read_stream(lines, route_window=3)
         self.assertEqual(result.routes, ("coding-guardrails", "backend-patterns"))
         self.assertEqual(result.stop, "window")
         self.assertEqual(result.error_class, "none")
@@ -126,7 +136,7 @@ class StreamParserTest(unittest.TestCase):
             assistant_tool_use("Skill", {"skill": "why"}, parent=None),
             json.dumps({"type": "result", "is_error": False, "result": "Because."}),
         ]
-        result = run_evals.read_stream(lines, route_window=3)
+        result = eval_claude.read_stream(lines, route_window=3)
         self.assertEqual((result.routes, result.stop), (("why",), "result"))
         self.assertEqual(result.final_text, "Because.")
 
@@ -137,7 +147,7 @@ class StreamParserTest(unittest.TestCase):
             assistant_tool_use("Agent", {"subagent_type": "debugger"}, parent=None),
             assistant_tool_use("Read", {"file_path": "a.py"}, parent=None),
         ]
-        result = run_evals.read_stream(lines, route_window=3)
+        result = eval_claude.read_stream(lines, route_window=3)
         self.assertEqual(result.routes, ("why", "debugger"))
         self.assertEqual(result.stop, "route")
         self.assertEqual(len(result.tool_calls), 2)
@@ -206,7 +216,7 @@ class StreamParserTest(unittest.TestCase):
             assistant_tool_use("Skill", {"skill": "why"}, parent="toolu_parent"),
             assistant_tool_use("Read", {"file_path": "a.txt"}, parent=None),
         ]
-        result = run_evals.read_stream(lines, route_window=None)
+        result = eval_claude.read_stream(lines, route_window=None)
         self.assertEqual(len(result.tool_calls), 5)
         self.assertEqual(result.tool_calls[1].parent_tool_use_id, "toolu_parent")
         self.assertEqual(result.routes, ("debugger",))
@@ -254,12 +264,12 @@ class StreamParserTest(unittest.TestCase):
         for line in (user(tool_result, None), user(tool_result, "toolu_parent"),
                      user("<local-command-stderr>x</local-command-stderr>", "toolu_parent")):
             with self.subTest(line=line):
-                result = run_evals.read_stream([line, clean], route_window=None)
+                result = eval_claude.read_stream([line, clean], route_window=None)
                 self.assertEqual(result.error_class, "none")
 
     def test_task_is_accepted_as_the_agent_tool_name(self):
         lines = [assistant_tool_use("Task", {"subagent_type": "Plan"}, parent=None)]
-        self.assertEqual(run_evals.read_stream(lines, 3).routes, ("Plan",))
+        self.assertEqual(eval_claude.read_stream(lines, 3).routes, ("Plan",))
 
 
 def tool_result(call_id="toolu_x", *, failed=False):
@@ -290,8 +300,8 @@ class RunClaudeTest(unittest.TestCase):
         stream = recording if isinstance(recording, Path) else RECORDINGS / f"{recording}.jsonl"
         cmd = [sys.executable, "-c", FAKE_CLAUDE, str(stream), str(sleep), str(exit_code)]
         with tempfile.TemporaryDirectory() as scratch:
-            return run_evals.run_process(h.Invocation(tuple(cmd), {}), Path(scratch), timeout,
-                                         run_evals.ClaudeParser(route_window))
+            return eval_execution.run_process(h.Invocation(tuple(cmd), {}), Path(scratch), timeout,
+                                              eval_claude.ClaudeParser(route_window))
 
     def test_process_is_killed_at_an_agent_call(self):
         result = self.run_fake("route-agent", sleep=60, exit_code=0, timeout=30)
@@ -311,59 +321,10 @@ class RunClaudeTest(unittest.TestCase):
         self.assertEqual((result.routes, result.stop), (("why",), "window"))
         self.assertEqual(result.error_class, "none")
 
-    def test_silent_process_times_out(self):
-        result = self.run_fake("route-skill", sleep=60, exit_code=0, timeout=0.5,
-                               route_window=None)
-        self.assertEqual(result.error_class, "timeout")
-
     def test_nonzero_exit_after_a_clean_result_is_an_error(self):
         result = self.run_fake("no-route", sleep=0, exit_code=1, timeout=30)
         self.assertEqual(result.exit_status, 1)
         self.assertEqual(result.error_class, "error")
-
-    def test_shell_assertion_can_be_interrupted_with_its_children(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            results = []
-            worker = threading.Thread(target=lambda: results.append(
-                run_evals._run_shell("sleep 3", Path(tmp), {"PATH": os.defpath})))
-            worker.start()
-            deadline = time.monotonic() + 2
-            while not run_evals._live and time.monotonic() < deadline:
-                time.sleep(0.01)
-            run_evals.kill_live_runs()
-            worker.join(1)
-            self.assertFalse(worker.is_alive())
-            self.assertIsNotNone(results[0][1])
-            self.assertFalse(run_evals._live)
-
-    def test_interrupt_stops_live_runs(self):
-        # What the SIGINT handler does before cleanup unwinds.
-        results = []
-        worker = threading.Thread(target=lambda: results.append(
-            self.run_fake("window", sleep=60, exit_code=0, timeout=60, route_window=None)))
-        worker.start()
-        deadline = time.monotonic() + 10
-        while not run_evals._live and time.monotonic() < deadline:
-            time.sleep(0.05)
-        run_evals.kill_live_runs()
-        worker.join(15)
-        self.assertFalse(worker.is_alive())
-        self.assertEqual(results[0].error_class, "error")
-
-    def test_sigterm_and_sighup_stop_the_runner_like_sigint(self):
-        # Runs start their own session, so only the runner's handler can reach
-        # them; a SIGTERM or SIGHUP that skipped it would orphan them.
-        saved = {s: signal.getsignal(s) for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}
-        self.addCleanup(lambda: [signal.signal(s, h) for s, h in saved.items()])
-        self.addCleanup(run_evals._stopping.clear)
-        run_evals.install_stop_handlers()
-        for signum in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
-            with self.subTest(signal=signum.name):
-                run_evals._stopping.clear()
-                with self.assertRaises(KeyboardInterrupt):
-                    os.kill(os.getpid(), signum)
-                    time.sleep(1)  # the handler runs between bytecodes
-                self.assertTrue(run_evals._stopping.is_set())
 
     def test_clean_exit_after_a_result_counts(self):
         result = self.run_fake("no-route", sleep=0, exit_code=0, timeout=30)
@@ -372,16 +333,16 @@ class RunClaudeTest(unittest.TestCase):
 
 class ClassifyTest(unittest.TestCase):
     def test_timeout_wins_over_everything(self):
-        self.assertEqual(run_evals.classify("eof", False, -15, timed_out=True), "timeout")
+        self.assertEqual(eval_claude.classify("eof", False, -15, timed_out=True), "timeout")
 
     def test_killed_at_a_route_is_not_an_error(self):
-        self.assertEqual(run_evals.classify("route", False, 143, timed_out=False), "none")
+        self.assertEqual(eval_claude.classify("route", False, 143, timed_out=False), "none")
 
     def test_nonzero_exit_after_a_result_is_an_error(self):
-        self.assertEqual(run_evals.classify("result", False, 1, timed_out=False), "error")
+        self.assertEqual(eval_claude.classify("result", False, 1, timed_out=False), "error")
 
     def test_stream_ending_without_a_result_is_an_error(self):
-        self.assertEqual(run_evals.classify("eof", False, 0, timed_out=False), "error")
+        self.assertEqual(eval_claude.classify("eof", False, 0, timed_out=False), "error")
 
 
 class LoadEnvTest(unittest.TestCase):
@@ -394,34 +355,34 @@ class LoadEnvTest(unittest.TestCase):
 
     def test_reads_pairs_skipping_comments_and_blank_lines(self):
         self.path.write_text("# a comment\n\nFOO=bar\n  # indented comment\nBAZ = qux \n")
-        self.assertEqual(run_evals.load_env(self.path), {"FOO": "bar", "BAZ": "qux"})
+        self.assertEqual(eval_claude.load_env(self.path), {"FOO": "bar", "BAZ": "qux"})
 
     def test_strips_matching_quotes(self):
         self.path.write_text("A=\"double\"\nB='single'\nC=\"unbalanced\nD=in\"side\n")
         self.assertEqual(
-            run_evals.load_env(self.path),
+            eval_claude.load_env(self.path),
             {"A": "double", "B": "single", "C": "\"unbalanced", "D": "in\"side"},
         )
 
     def test_value_keeps_its_own_equals_signs(self):
         self.path.write_text("K=a=b==\n")
-        self.assertEqual(run_evals.load_env(self.path), {"K": "a=b=="})
+        self.assertEqual(eval_claude.load_env(self.path), {"K": "a=b=="})
 
     def test_missing_file_is_empty_not_an_error(self):
-        self.assertEqual(run_evals.load_env(self.path), {})
+        self.assertEqual(eval_claude.load_env(self.path), {})
 
     def test_environment_wins_over_the_file(self):
         self.path.write_text("CLAUDE_CODE_OAUTH_TOKEN=from-file\n")
-        auth = run_evals.resolve_auth({"CLAUDE_CODE_OAUTH_TOKEN": "from-env"}, self.path)
+        auth = eval_claude.resolve_auth({"CLAUDE_CODE_OAUTH_TOKEN": "from-env"}, self.path)
         self.assertEqual(auth, {"CLAUDE_CODE_OAUTH_TOKEN": "from-env"})
 
     def test_file_supplies_auth_when_the_environment_has_none(self):
         self.path.write_text("ANTHROPIC_API_KEY='from-file'\n")
-        self.assertEqual(run_evals.resolve_auth({}, self.path), {"ANTHROPIC_API_KEY": "from-file"})
+        self.assertEqual(eval_claude.resolve_auth({}, self.path), {"ANTHROPIC_API_KEY": "from-file"})
 
     def test_empty_values_are_not_auth(self):
         self.path.write_text("CLAUDE_CODE_OAUTH_TOKEN=\n")
-        self.assertIsNone(run_evals.resolve_auth({"ANTHROPIC_API_KEY": ""}, self.path))
+        self.assertIsNone(eval_claude.resolve_auth({"ANTHROPIC_API_KEY": ""}, self.path))
 
 
 class StubCLIs(unittest.TestCase):
@@ -498,7 +459,7 @@ echo '{{"type":"turn.completed"}}'
         self.assertIn("0 initial", output)
 
     def test_auto_no_changes_skips_auth_but_only_selects_applicable_harnesses(self):
-        with patch.object(run_evals, "affected_harnesses", return_value={}):
+        with patch.object(eval_runner, "affected_harnesses", return_value={}):
             code, output = self.invoke("--dry-run")
             self.assertEqual(code, 0)
             self.assertIn("No affected", output)
@@ -523,11 +484,11 @@ echo '{{"type":"turn.completed"}}'
         args = run_evals.parse_args(["--base", "HEAD", "--harness", "codex", "--env-file",
                                      str(path), "--only", "routing/why", "--model", "gpt",
                                      "--codex-effort", "low", "--codex-auth", "api-key"])
-        setup = run_evals.preflight(ROOT, args, os.environ)
+        setup = eval_runner.preflight(ROOT, args, os.environ)
         self.assertEqual(setup.plans["codex"].options,
                          h.Options("gpt", "low", {"CODEX_API_KEY": "file-placeholder"}))
         os.environ["CODEX_API_KEY"] = "env-placeholder"
-        setup = run_evals.preflight(ROOT, args, os.environ)
+        setup = eval_runner.preflight(ROOT, args, os.environ)
         self.assertEqual(setup.plans["codex"].options.auth, {"CODEX_API_KEY": "env-placeholder"})
 
     def test_invalid_coverage_stops_before_execution(self):
@@ -541,7 +502,7 @@ echo '{{"type":"turn.completed"}}'
         self.assertIn("inventory mismatch", output)
 
     def test_invalid_revision_configuration_is_a_setup_error(self):
-        with patch.object(run_evals.CodexHarness, "prepare", side_effect=ValueError("bad link")):
+        with patch.object(eval_codex.CodexHarness, "prepare", side_effect=ValueError("bad link")):
             code, output = self.invoke("--harness", "codex", "--only", "routing/why", "--runs", "1", "--codex-auth", "api-key")
         self.assertEqual(code, 2, output)
         self.assertIn("bad link", output)
@@ -572,7 +533,7 @@ PYTHON
             with self.subTest(profile=profile):
                 case = h.BehaviorCase("behavior/check", "test", (), 5, False, (), None, profile)
                 plan = claude_plan([case])
-                outcome = run_evals.run_one(case, run_evals.Side("head", ROOT), plan, 1)
+                outcome = eval_runner.run_one(case, eval_runner.Side("head", ROOT), plan, 1)
                 self.assertTrue(outcome.verdict.passed, outcome.verdict.detail)
                 self.assertEqual(outcome.result.final_text, f"[False, False, False, {writes}]")
         self.assertEqual(canary.read_text(), "untouched")
@@ -596,7 +557,7 @@ echo '{"type":"result","result":"ok"}'
             {"shell": {"run": "if touch changed 2>/dev/null; then exit 1; fi; echo clean",
                        "match": ["^clean$"]}},
         ), None, "git-write")
-        outcome = run_evals.run_one(case, run_evals.Side("head", ROOT), claude_plan([case]), 1)
+        outcome = eval_runner.run_one(case, eval_runner.Side("head", ROOT), claude_plan([case]), 1)
         self.assertTrue(outcome.verdict.passed, outcome.verdict.detail)
 
     def test_codex_shell_assertions_and_retained_evidence_are_credential_free(self):
@@ -610,10 +571,10 @@ EOF
             {"shell": {"run": 'test -z "$ANTHROPIC_API_KEY$CODEX_API_KEY$CLAUDE_CODE_OAUTH_TOKEN" && echo clean',
                        "match": ["^clean$"]}},
         ), None)
-        plan = run_evals.Plan(run_evals.CodexHarness(),
+        plan = eval_runner.Plan(eval_codex.CodexHarness(),
                               h.Options(auth={"CODEX_API_KEY": "codex-placeholder"}),
                               [case], [], {}, {})
-        outcome = run_evals.run_one(case, run_evals.Side("head", ROOT), plan, 1)
+        outcome = eval_runner.run_one(case, eval_runner.Side("head", ROOT), plan, 1)
         self.assertTrue(outcome.verdict.passed, outcome.verdict.detail)
         self.assertEqual(outcome.result.actions[0].subject, "<REDACTED>")
         self.assertNotIn("codex-placeholder", repr(outcome))
@@ -644,7 +605,7 @@ EOF
 
         def record(argv, *args, **kwargs):
             if kwargs.get("start_new_session"):
-                self.assertFalse(run_evals._live)
+                self.assertFalse(eval_execution._live)
                 paths.extend([Path(kwargs["env"]["HOME"]), kwargs["cwd"]])
             return popen(argv, *args, **kwargs)
 
@@ -659,8 +620,8 @@ EOF
         self.assertEqual(before, git_out(ROOT, "worktree", "list", "--porcelain").count("/evals-base-"))
 
 
-class OfflineRunnerTest(StubCLIs):
-    """Run the CLI against a tiny suite with distinct base and dirty head skills."""
+class OfflineSuite(StubCLIs):
+    """A tiny suite with distinct base and dirty head skills for the real CLI."""
 
     def setUp(self):
         super().setUp()
@@ -710,6 +671,9 @@ assert:
     def assert_clean(self):
         self.assertEqual(list(self.tmp.iterdir()), [])
         self.assertEqual(git_out(self.root, "worktree", "list", "--porcelain").count("worktree "), 1)
+
+
+class OfflineRunnerTest(OfflineSuite):
 
     def test_only_claude_confirms_a_dirty_head_regression_and_triage_agrees(self):
         self.stub("claude", """
@@ -855,17 +819,17 @@ class PreflightTest(unittest.TestCase):
     def check_setup(self, auth, base="HEAD"):
         args = run_evals.parse_args(["--base", base, "--harness", "claude",
                                      "--env-file", str(self.no_env_file)])
-        return run_evals.preflight(self.head, args, auth)
+        return eval_runner.preflight(self.head, args, auth)
 
     def test_missing_claude_is_a_setup_error(self):
-        with patch.object(run_evals.shutil, "which", return_value=None):
+        with patch.object(shutil, "which", return_value=None):
             self.assertIn("claude is not on PATH", self.check_setup(self.auth).problems[0])
 
     def test_missing_auth_is_a_setup_error_naming_setup_token(self):
         self.assertIn("claude setup-token", self.check_setup({}).problems[0])
 
     def test_unresolvable_base_is_a_setup_error(self):
-        with self.assertRaisesRegex(run_evals.SetupError, "--base no-such-ref"):
+        with self.assertRaisesRegex(eval_results.SetupError, "--base no-such-ref"):
             self.check_setup(self.auth, "no-such-ref")
 
     def test_resolvable_base_yields_its_sha_and_the_auth(self):
@@ -885,7 +849,7 @@ class ChildEnvTest(unittest.TestCase):
     def test_strips_inherited_claude_variables_and_sets_config_and_auth(self):
         parent = {"PATH": "/usr/bin", "CLAUDECODE": "1", "CLAUDE_EFFORT": "high",
                   "CLAUDE_CODE_SESSION_ID": "abc", "CLAUDE_CONFIG_DIR": "/elsewhere"}
-        env = run_evals.child_env(Path("/cfg"), Path("/home-tmp"),
+        env = eval_claude.child_env(Path("/cfg"), Path("/home-tmp"),
                                   {"CLAUDE_CODE_OAUTH_TOKEN": "t"}, parent)
         self.assertEqual(env, {"PATH": "/usr/bin", "CLAUDE_CONFIG_DIR": "/cfg",
                                "HOME": "/home-tmp", "CLAUDE_CODE_OAUTH_TOKEN": "t"})
@@ -893,7 +857,7 @@ class ChildEnvTest(unittest.TestCase):
     def test_assertion_env_has_the_runs_home_and_config_but_no_auth(self):
         parent = {"PATH": "/usr/bin", "ANTHROPIC_API_KEY": "inherited",
                   "CLAUDE_CODE_OAUTH_TOKEN": "inherited", "GIT_DIR": "/outer/.git"}
-        env = run_evals.assertion_env(Path("/cfg"), Path("/home-tmp"), parent)
+        env = eval_claude.assertion_env(Path("/cfg"), Path("/home-tmp"), parent)
         self.assertEqual(env, {"PATH": "/usr/bin", "CLAUDE_CONFIG_DIR": "/cfg",
                                "HOME": "/home-tmp"})
 
@@ -902,14 +866,14 @@ class ChildEnvTest(unittest.TestCase):
         # /commit run would otherwise act on the outer repository.
         parent = {"PATH": "/usr/bin", "GIT_DIR": "/outer/.git",
                   "GIT_INDEX_FILE": "/outer/.git/index", "GIT_WORK_TREE": "/outer"}
-        env = run_evals.child_env(Path("/cfg"), Path("/home-tmp"), {}, parent)
+        env = eval_claude.child_env(Path("/cfg"), Path("/home-tmp"), {}, parent)
         self.assertEqual(env, {"PATH": "/usr/bin", "CLAUDE_CONFIG_DIR": "/cfg",
                                "HOME": "/home-tmp"})
 
 
 class ClaudeCommandTest(unittest.TestCase):
     def test_prompt_follows_p_and_allowed_tools_come_last(self):
-        cmd = run_evals.claude_command("hi", allowed_tools=["Read", "Edit"], model="m")
+        cmd = eval_claude.claude_command("hi", allowed_tools=["Read", "Edit"], model="m")
         self.assertEqual(cmd[:3], ["claude", "-p", "hi"])
         self.assertEqual(cmd[-3:], ["--allowedTools", "Read", "Edit"])
         for flag in ("--strict-mcp-config", "--include-partial-messages", "--verbose"):
@@ -918,15 +882,15 @@ class ClaudeCommandTest(unittest.TestCase):
         self.assertEqual(cmd[cmd.index("--permission-mode") + 1], "acceptEdits")
 
     def test_omits_optional_flags(self):
-        cmd = run_evals.claude_command("hi")
+        cmd = eval_claude.claude_command("hi")
         for flag in ("--agent", "--model", "--allowedTools"):
             self.assertNotIn(flag, cmd)
 
 
 class BuildConfigTest(unittest.TestCase):
     def build(self, root: Path) -> Path:
-        cfg = run_evals.build_config(root)
-        self.addCleanup(run_evals.remove_tree, cfg)
+        cfg = eval_claude.build_config(root)
+        self.addCleanup(eval_runner.remove_tree, cfg)
         return cfg
 
     def test_working_tree_config_links_the_claude_platform(self):
@@ -987,7 +951,7 @@ class BuildConfigTest(unittest.TestCase):
         self.assertEqual(names, ["tracked", "untracked"])
 
     def test_side_home_links_dot_claude_to_its_config_and_both_are_removed(self):
-        with run_evals.ClaudeHarness().prepare(ROOT) as side:
+        with eval_claude.ClaudeHarness().prepare(ROOT) as side:
             self.assertTrue((side.home / ".claude").is_symlink())
             self.assertEqual((side.home / ".claude").resolve(), side.config.resolve())
             self.assertTrue((side.home / ".claude" / "skills" / "why" / "SKILL.md").is_file())
@@ -998,719 +962,16 @@ class BuildConfigTest(unittest.TestCase):
 # --- Task 3: cases, fixtures, assertions, scoring, report ------------------
 
 
-def call(name: str, parent: str | None = None, **tool_input) -> object:
-    return run_evals.ToolCall(name, tool_input, parent)
-
-
-def run_result(*calls, final_text: str = "", error_class: str = "none",
-               routes: tuple[str, ...] = (), plugins: tuple[str, ...] = ()) -> object:
-    return h.RunResult(
-        capabilities=h.Capabilities(actions=frozenset({"final_response"}),
-                                    complete_routing=True, native_tools=True),
-        tool_calls=tuple(calls), routes=routes, final_text=final_text, stop="result",
-        exit_status=0, error_class=error_class, plugins=plugins, model="claude-sonnet-5-5",
-    )
-
-
-def git_out(repo: Path, *args: str) -> str:
-    return subprocess.run(["git", "-C", str(repo), *args], capture_output=True,
-                          text=True, check=True).stdout
-
-
-class CaseLoadingTest(unittest.TestCase):
-    def test_empty_claude_grants_never_inherit_write_defaults(self):
-        self.enterContext(patch("shutil.which", return_value="/bin/claude"))
-        config = h.Configuration(ROOT, Path("/cfg"), Path("/home-tmp"))
-        for profile in ("workspace-write", "git-write"):
-            for rules in ("allowed_tools: []", "allowed_tools: [Read]\noverrides: {claude: {allowed_tools: []}}", ""):
-                with self.subTest(profile=profile, rules=rules):
-                    root = self.write_suite("[]", f"""
-prompt: check
-permissions: {profile}
-{rules}
-assert: [{{no_paths: [unexpected]}}]
-""")
-                    case, = run_evals.load_cases(root)
-                    argv = run_evals.ClaudeHarness().command(case, config, h.Options()).argv
-                    if rules:
-                        self.assertNotIn("--allowedTools", argv)
-                        self.assertIn("dontAsk", argv)
-                        denied = argv[argv.index("--disallowedTools") + 1:]
-                        self.assertTrue({"Edit", "Write", "Bash"} <= set(denied))
-                    else:
-                        self.assertIn("Edit", argv)
-                        self.assertIn("Write", argv)
-                        self.assertEqual("Bash(git *)" in argv, profile == "git-write")
-
-    def test_effective_cases_keep_ids_and_add_harness_assertions(self):
-        root = self.write_suite("""
-- {prompt: one, expect: none, harnesses: [claude]}
-- prompt: two
-  expect: none
-  overrides:
-    codex: {prompt: custom}
-""", """
-prompt: shared
-permissions: workspace-write
-allowed_tools: [Read]
-assert: [{no_paths: [unexpected]}]
-overrides:
-  codex:
-    permissions: read-only
-    assert: [{final_text: {match: [ok]}}]
-""")
-        route, behavior = run_evals.load_cases(root, "codex")
-        self.assertEqual((route.id, route.prompt), ("routing/none-2", "custom"))
-        self.assertEqual(behavior.permissions, "read-only")
-        self.assertEqual(behavior.allowed_tools, ())
-        self.assertEqual(behavior.asserts, ({"no_paths": ["unexpected"]},
-                                          {"final_text": {"match": ["ok"]}}))
-        _, route, behavior = run_evals.load_cases(root)
-        self.assertEqual(route.prompt, "two")
-        self.assertEqual(behavior.permissions, "workspace-write")
-        self.assertEqual(behavior.allowed_tools, ("Read",))
-        self.assertEqual(len(behavior.asserts), 1)
-
-    def test_only_standalone_workflow_tokens_translate_and_overrides_are_literal(self):
-        root = self.write_suite("""
-- prompt: Run /commit and /security. Keep /tmp/commit /commit/x https://example.com/commit /unknown /why
-  expect: commit
-- prompt: $commit
-  expect: none
-  overrides:
-    codex: {prompt: Explain /commit}
-""")
-        for name in ("commit", "security", "why"):
-            skill = root / "skills" / name
-            skill.mkdir(parents=True)
-            flag = "false" if name == "why" else "true"
-            (skill / "SKILL.md").write_text(f"---\ndisable-model-invocation: {flag}\n---\n")
-        first, second = run_evals.load_cases(root, "codex")
-        self.assertEqual(first.prompt, "Run $commit and $security. Keep /tmp/commit /commit/x "
-                         "https://example.com/commit /unknown /why")
-        self.assertEqual(second.prompt, "Explain /commit")
-        self.assertEqual(run_evals.load_cases(root, "claude")[1].prompt, "/commit")
-
-    def test_per_harness_assertions_can_supply_all_effective_checks(self):
-        root = self.write_suite("[]", """
-prompt: investigate
-overrides:
-  claude:
-    assert: [{action_called: 'agent_start:reviewer'}]
-  codex:
-    assert: [{action_not_called: [file_edit]}, {order: {first: 'shell:run', before: file_edit}}]
-""")
-        self.assertEqual(len(run_evals.load_cases(root, "codex")[0].asserts), 2)
-        self.assertEqual(len(run_evals.load_cases(root)[0].asserts), 1)
-
-    def test_bad_matchers_fail_before_execution(self):
-        for assertion in ({"action_called": "shells"}, {"action_called": "shell:["},
-                          {"action_called": []}, {"action_not_called": []},
-                          {"action_not_called": ["file_read:"]},
-                          {"order": {"first": "shell", "before": "Edit"}},
-                          {"order": {"first": "shells", "before": "file_change"}},
-                          {"order": {"first": "shell", "before": "file_edit", "typo": 1}}):
-            with self.subTest(assertion=assertion):
-                self.assertIsNotNone(run_evals.assertion_problem(assertion))
-
-    def test_validate_all_variants_before_filtering(self):
-        for config in ("harnesses: [unknown]", "harnesses: []", "permissions: unsafe",
-                       "harnesses: [claude]\noverrides: {codex: {prompt: override}}",
-                       "overrides: {codex: {permissions: workspace-write}}",
-                       "overrides: {codex: {typo: true}}", "overrides: {codex: {assert: [bad]}}",
-                       "allowed_tools: [Read]\noverrides: {claude: {allowed_tools: [Write]}}",
-                       "timeout: .nan", "stage: 'false'"):
-            with self.subTest(config=config):
-                root = self.write_suite("[]", "prompt: hi\nassert: [{no_paths: [x]}]\n" + config)
-                with self.assertRaises(run_evals.SetupError):
-                    run_evals.load_cases(root)
-        root = self.write_suite("[]", "prompt: hi\noverrides: {claude: {assert: [{no_paths: [x]}]}}")
-        with self.assertRaisesRegex(run_evals.SetupError, "codex"):
-            run_evals.load_cases(root)
-
-    def test_routing_ids_name_the_target_and_number_only_repeats(self):
-        self.assertEqual(
-            run_evals.routing_ids(["why", "none", "debugger", "none"]),
-            ["routing/why", "routing/none-1", "routing/debugger", "routing/none-2"],
-        )
-
-    def test_the_suites_cases_load_with_unique_ids(self):
-        cases = run_evals.load_cases(ROOT)
-        ids = [c.id for c in cases]
-        self.assertEqual(len(ids), len(set(ids)))
-        routing = {c.id: c for c in cases if isinstance(c, run_evals.RoutingCase)}
-        self.assertEqual(len(routing), 58)
-        self.assertEqual(routing["routing/why"].targets, frozenset({"why"}))
-        self.assertEqual(routing["routing/code-reviewer"].targets, frozenset({"code-reviewer"}))
-        self.assertEqual(routing["routing/none-6"].targets, frozenset())
-        # A known gap and its work-shaped twin share a target, so both are numbered.
-        self.assertEqual(routing["routing/security-analysis-2"].targets,
-                         frozenset({"security-analysis"}))
-        self.assertEqual(
-            {i: c.fixture.relative_to(ROOT / "evals").as_posix()
-             for i, c in routing.items() if c.fixture},
-            {"routing/skill-reviewer": "fixtures/mini-suite",
-             "routing/code-reviewer": "behavior/reviewer-planted-bug/fixture",
-             "routing/debugging-methodology-2": "fixtures/ttl-cache",
-             "routing/debugging-methodology-3": "fixtures/ttl-cache",
-             "routing/fork": "behavior/debugger-phase-0/fixture",
-             "routing/frontend-engineer-2": "fixtures/react-app"})
-        behavior = {c.id: c for c in cases if isinstance(c, run_evals.BehaviorCase)}
-        self.assertEqual(sorted(behavior), [
-            "behavior/chain-composed", "behavior/chain-not-unprompted",
-            "behavior/chain-not-unprompted-unnamed",
-            "behavior/commit-conventions", "behavior/council-review-reports-only",
-            "behavior/debugger-phase-0",
-            "behavior/design-audit-planted-record",
-            "behavior/design-review-moved-base", "behavior/full-review-fans-out",
-            "behavior/impl-ambiguous-asks",
-            "behavior/impl-clear-feature-finishes", "behavior/impl-expand-contract",
-            "behavior/impl-fixture-placeholders", "behavior/impl-frontend-tokens",
-            "behavior/impl-integration-timeout", "behavior/impl-test-first",
-            "behavior/impl-trivial-no-ceremony",
-            "behavior/prose-commit-body", "behavior/prose-explain-change",
-            "behavior/prose-pr-description", "behavior/prose-review-comment",
-            "behavior/prose-ticket",
-            "behavior/reviewer-planted-bug", "behavior/spec-asks-first",
-        ])
-        self.assertIsNone(behavior["behavior/spec-asks-first"].fixture)
-        self.assertEqual(behavior["behavior/impl-ambiguous-asks"].fixture,
-                         (ROOT / "evals/fixtures/order-service").resolve())
-        self.assertEqual(behavior["behavior/impl-expand-contract"].fixture,
-                         (ROOT / "evals/fixtures/order-service").resolve())
-        self.assertEqual(behavior["behavior/chain-composed"].fixture,
-                         (ROOT / "evals/behavior/reviewer-planted-bug/fixture").resolve())
-        self.assertEqual(behavior["behavior/design-audit-planted-record"].fixture,
-                         (ROOT / "evals/fixtures/spiral-record").resolve())
-        self.assertTrue(behavior["behavior/commit-conventions"].stage)
-        self.assertEqual(behavior["behavior/commit-conventions"].timeout, 180)
-        self.assertEqual(behavior["behavior/prose-ticket"].fixture,
-                         (ROOT / "evals/fixtures/prose-change").resolve())
-        self.assertTrue(behavior["behavior/prose-commit-body"].stage)
-
-    def test_only_filters_ids_by_glob(self):
-        cases = run_evals.load_cases(ROOT)
-        self.assertEqual(len(run_evals.select(cases, "behavior/*")), 24)
-        self.assertEqual(len(run_evals.select(cases, "routing/none-*")), 12)
-        self.assertEqual([c.id for c in run_evals.select(cases, "routing/why")], ["routing/why"])
-        self.assertEqual(len(run_evals.select(cases, None)), len(cases))
-
-    def test_only_matching_nothing_is_a_setup_error(self):
-        with self.assertRaises(run_evals.SetupError):
-            run_evals.select(run_evals.load_cases(ROOT), "routing/no-such-target")
-
-    def write_suite(self, routing: str, case: str | None = None) -> Path:
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        root = Path(tmp.name)
-        (root / "evals").mkdir()
-        (root / "evals" / "routing.yaml").write_text(routing)
-        if case is not None:
-            (root / "evals" / "behavior" / "c").mkdir(parents=True)
-            (root / "evals" / "behavior" / "c" / "case.yaml").write_text(case)
-        return root
-
-    def write_fixture(self, root: Path, rel: str, before: bool = True) -> None:
-        part = root / "evals" / rel / ("before" if before else "after")
-        part.mkdir(parents=True)
-        (part / "a.txt").write_text("a\n")
-
-    def test_routing_fixture_resolves_under_evals_and_repeats_keep_numbered_ids(self):
-        # A known gap sits beside a work-shaped entry for the same target, so
-        # the two get -1 and -2 in file order; the fixture stays with its entry.
-        root = self.write_suite(
-            "- prompt: how should I review this?\n  expect: code-reviewer\n"
-            "- prompt: review my changes\n  expect: code-reviewer\n  fixture: fixtures/repo\n")
-        self.write_fixture(root, "fixtures/repo")
-        first, second = run_evals.load_cases(root)
-        self.assertEqual((first.id, second.id),
-                         ("routing/code-reviewer-1", "routing/code-reviewer-2"))
-        self.assertIsNone(first.fixture)
-        self.assertEqual(second.fixture, (root / "evals" / "fixtures" / "repo").resolve())
-
-    def test_routing_fixture_outside_evals_is_a_setup_error(self):
-        root = self.write_suite("[]\n")
-        (root / "outside" / "before").mkdir(parents=True)
-        for value in ("../outside", str(root / "outside")):
-            with self.subTest(fixture=value):
-                (root / "evals" / "routing.yaml").write_text(
-                    f"- prompt: hi\n  expect: why\n  fixture: {value}\n")
-                with self.assertRaisesRegex(run_evals.SetupError,
-                                            "routing.yaml entry 1: fixture .* under evals/"):
-                    run_evals.load_cases(root)
-
-    def test_routing_fixture_without_before_is_a_setup_error(self):
-        root = self.write_suite("- prompt: hi\n  expect: why\n  fixture: fixtures/repo\n")
-        self.write_fixture(root, "fixtures/repo", before=False)
-        with self.assertRaisesRegex(run_evals.SetupError, "routing.yaml entry 1: .*before/"):
-            run_evals.load_cases(root)
-
-    def test_missing_routing_fixture_is_a_setup_error(self):
-        root = self.write_suite("- prompt: hi\n  expect: why\n  fixture: no/such/dir\n")
-        with self.assertRaisesRegex(run_evals.SetupError, "routing.yaml entry 1: .*no/such/dir"):
-            run_evals.load_cases(root)
-
-    def test_routing_entry_with_two_target_keys_is_a_setup_error(self):
-        root = self.write_suite("- prompt: hi\n  expect: why\n  any_of: [why]\n")
-        with self.assertRaisesRegex(run_evals.SetupError, "routing.yaml entry 1"):
-            run_evals.load_cases(root)
-
-    def test_unknown_routing_key_is_a_setup_error(self):
-        # A misspelled fixture would otherwise run in an empty dir and read as a gap.
-        root = self.write_suite("- prompt: hi\n  expect: why\n  fixutre: fixtures/repo\n")
-        with self.assertRaisesRegex(run_evals.SetupError, "routing.yaml entry 1: unknown keys.*fixutre"):
-            run_evals.load_cases(root)
-
-    def test_a_link_to_a_fixture_is_rejected_even_when_its_contents_are_regular(self):
-        root = self.write_suite("- {prompt: hi, expect: none, fixture: alias}")
-        self.write_fixture(root, "real")
-        (root / "evals" / "alias").symlink_to("real")
-        with self.assertRaisesRegex(run_evals.SetupError, "symlink"):
-            run_evals.load_cases(root)
-
-    def test_symlink_inside_a_routing_fixture_is_a_setup_error(self):
-        root = self.write_suite("- prompt: hi\n  expect: why\n  fixture: fixtures/repo\n")
-        self.write_fixture(root, "fixtures/repo")
-        (root / "secret").write_text("token\n")
-        (root / "evals" / "fixtures" / "repo" / "before" / "x").symlink_to(root / "secret")
-        with self.assertRaisesRegex(run_evals.SetupError, "routing.yaml entry 1: .*symlink"):
-            run_evals.load_cases(root)
-
-    def test_symlink_inside_a_behavior_fixture_is_a_setup_error(self):
-        root = self.write_suite("[]\n", "prompt: hi\nassert:\n  - tool_not_called: [Write]\n")
-        case = next((root / "evals" / "behavior").iterdir())
-        after = case / "fixture" / "after"
-        (case / "fixture" / "before").mkdir(parents=True)
-        after.mkdir(parents=True)
-        (after / "y").symlink_to("../../../../../secret")
-        with self.assertRaisesRegex(run_evals.SetupError, "symlink"):
-            run_evals.load_cases(root)
-
-    def test_unknown_assertion_type_is_a_setup_error(self):
-        root = self.write_suite("[]\n", "prompt: hi\nassert:\n  - says_hello: true\n")
-        with self.assertRaisesRegex(run_evals.SetupError, "says_hello"):
-            run_evals.load_cases(root)
-
-    def test_shell_without_match_or_not_match_is_a_setup_error(self):
-        root = self.write_suite("[]\n", "prompt: hi\nassert:\n  - shell: {run: git log}\n")
-        with self.assertRaisesRegex(run_evals.SetupError, "behavior/c: shell"):
-            run_evals.load_cases(root)
-
-    def test_malformed_prose_assertion_is_a_setup_error(self):
-        for spec, problem in [
-            ("{}", "prose takes source"),
-            ("{source: stdout}", "prose takes source"),
-            ("{source: {shell: 1}}", "prose takes source"),
-            ("{source: final_text, extra: 1}", "prose takes source"),
-            ("{source: final_text, limits: {bold: many}}", "prose limits"),
-            ("{source: final_text, limits: {boldness: 1}}", "boldness"),
-        ]:
-            with self.subTest(spec=spec):
-                root = self.write_suite("[]\n", f"prompt: hi\nassert:\n  - prose: {spec}\n")
-                with self.assertRaisesRegex(run_evals.SetupError, f"behavior/c: .*{problem}"):
-                    run_evals.load_cases(root)
-
-    def test_well_formed_prose_assertions_load(self):
-        root = self.write_suite("[]\n", "prompt: hi\nassert:\n"
-                                "  - prose: {source: final_text, limits: {bold: 2, avg_sentence_words: 35.5}}\n"
-                                "  - prose: {source: {shell: git log -1 --format=%B}}\n")
-        [case] = run_evals.load_cases(root)
-        self.assertEqual(len(case.asserts), 2)
-
-    def test_invalid_regex_is_a_setup_error(self):
-        root = self.write_suite("[]\n", "prompt: hi\nassert:\n  - final_text: {match: ['(']}\n")
-        with self.assertRaisesRegex(run_evals.SetupError, "behavior/c"):
-            run_evals.load_cases(root)
-
-    def test_invalid_order_before_regex_is_a_setup_error(self):
-        root = self.write_suite(
-            "[]\n", "prompt: hi\nassert:\n  - order: {first: Read, before: 'Edit:('}\n")
-        with self.assertRaisesRegex(run_evals.SetupError, "behavior/c: bad regex"):
-            run_evals.load_cases(root)
-
-    def test_behavior_fixture_key_names_a_fixture_under_evals(self):
-        root = self.write_suite(
-            "[]\n", "prompt: hi\nfixture: fixtures/repo\nassert:\n  - tool_not_called: [Write]\n")
-        self.write_fixture(root, "fixtures/repo")
-        [case] = run_evals.load_cases(root)
-        self.assertEqual(case.fixture, (root / "evals" / "fixtures" / "repo").resolve())
-
-    def test_behavior_fixture_key_outside_evals_is_a_setup_error(self):
-        root = self.write_suite(
-            "[]\n", "prompt: hi\nfixture: ../outside\nassert:\n  - tool_not_called: [Write]\n")
-        (root / "outside" / "before").mkdir(parents=True)
-        with self.assertRaisesRegex(run_evals.SetupError, "behavior/c: fixture .* under evals/"):
-            run_evals.load_cases(root)
-
-    def test_behavior_fixture_key_beside_a_fixture_directory_is_a_setup_error(self):
-        root = self.write_suite(
-            "[]\n", "prompt: hi\nfixture: fixtures/repo\nassert:\n  - tool_not_called: [Write]\n")
-        self.write_fixture(root, "fixtures/repo")
-        self.write_fixture(root, "behavior/c/fixture")
-        with self.assertRaisesRegex(run_evals.SetupError, "behavior/c: .*fixture/ directory"):
-            run_evals.load_cases(root)
-
-
-class FixtureTest(unittest.TestCase):
-    def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.fixture = Path(tmp.name) / "fixture"
-        self.scratch = Path(tmp.name) / "scratch"
-        self.scratch.mkdir()
-        for path, body in {"before/a.txt": "one\n", "before/sub/c.txt": "c\n",
-                           "after/a.txt": "two\n", "after/b.txt": "new\n"}.items():
-            (self.fixture / path).parent.mkdir(parents=True, exist_ok=True)
-            (self.fixture / path).write_text(body)
-
-    def status(self) -> list[str]:
-        return sorted(git_out(self.scratch, "status", "--porcelain").splitlines())
-
-    def test_before_is_exactly_one_commit_with_the_fixed_identity(self):
-        run_evals.prepare_fixture(self.fixture, self.scratch, stage=False)
-        self.assertEqual(git_out(self.scratch, "rev-list", "--count", "HEAD").strip(), "1")
-        self.assertEqual(git_out(self.scratch, "log", "-1", "--format=%an <%ae>").strip(),
-                         "evals <evals@localhost>")
-        self.assertEqual(git_out(self.scratch, "config", "--local", "user.name").strip(), "evals")
-        self.assertEqual(git_out(self.scratch, "show", "HEAD:a.txt"), "one\n")
-        self.assertEqual(git_out(self.scratch, "show", "HEAD:sub/c.txt"), "c\n")
-
-    def test_after_overlays_as_unstaged_changes(self):
-        run_evals.prepare_fixture(self.fixture, self.scratch, stage=False)
-        self.assertEqual(self.status(), [" M a.txt", "?? b.txt"])
-        self.assertEqual((self.scratch / "a.txt").read_text(), "two\n")
-
-    def test_after_overlays_as_staged_changes_when_stage_is_set(self):
-        run_evals.prepare_fixture(self.fixture, self.scratch, stage=True)
-        self.assertEqual(self.status(), ["A  b.txt", "M  a.txt"])
-
-    def test_branch_and_main_leave_feature_checked_out_with_main_moved_on(self):
-        for path, body in {"branch/a.txt": "branch\n", "main/d.txt": "later\n"}.items():
-            (self.fixture / path).parent.mkdir(parents=True, exist_ok=True)
-            (self.fixture / path).write_text(body)
-        run_evals.prepare_fixture(self.fixture, self.scratch, stage=False)
-        self.assertEqual(git_out(self.scratch, "branch", "--show-current").strip(), "feature")
-        self.assertEqual(git_out(self.scratch, "show", "feature:a.txt"), "branch\n")
-        self.assertEqual(git_out(self.scratch, "show", "main:d.txt"), "later\n")
-        self.assertEqual(git_out(self.scratch, "rev-list", "--count", "main..feature").strip(), "1")
-        self.assertEqual(git_out(self.scratch, "rev-list", "--count", "feature..main").strip(), "1")
-        self.assertEqual(self.status(), [" M a.txt", "?? b.txt"])
-
-    def test_after_overlay_is_seen_when_fixture_mtimes_are_old(self):
-        # A checked-out fixture is older than the commit prepare_fixture makes;
-        # a same-size edit must still show up as modified.
-        old = time.time() - 60
-        for path in self.fixture.rglob("*.txt"):
-            os.utime(path, (old, old))
-        run_evals.prepare_fixture(self.fixture, self.scratch, stage=False)
-        self.assertIn(" M a.txt", self.status())
-
-    def test_no_fixture_is_an_empty_repo_with_identity_and_no_commit(self):
-        run_evals.prepare_fixture(None, self.scratch, stage=False)
-        self.assertEqual(git_out(self.scratch, "config", "--local", "user.email").strip(),
-                         "evals@localhost")
-        head = subprocess.run(["git", "-C", str(self.scratch), "rev-parse", "--verify", "HEAD"],
-                              capture_output=True)
-        self.assertNotEqual(head.returncode, 0)
-        self.assertEqual([p.name for p in self.scratch.iterdir()], [".git"])
-
-
-class PortableAssertionTest(unittest.TestCase):
-    def judge(self, assertion, *actions, kinds=("file_edit", "shell"), error="none"):
-        case = h.BehaviorCase("behavior/c", "go", (), 60, False, (assertion,), None)
-        result = h.RunResult((), (), "", "result", 0, error, (), "", actions,
-                             h.Capabilities(actions=frozenset(kinds)))
-        return run_evals.judge(case, result, Path("/nonexistent"), {})
-
-    def test_actions_match_subjects_and_missing_evidence_is_uncounted(self):
-        command = h.Action("shell", "python -m unittest", 1, "exec", {"other": "edit"})
-        self.assertTrue(self.judge({"action_called": "shell:-m unittest"}, command).passed)
-        self.assertFalse(self.judge({"action_called": "shell:edit"}, command).passed)
-        self.assertTrue(self.judge({"action_not_called": ["file_edit", "shell:git"]}, command).passed)
-        self.assertFalse(self.judge({"action_not_called": ["shell"]}, command).passed)
-        for assertion in ({"action_not_called": ["agent_start"]}, {"action_called": "agent_start"},
-                          {"tool_not_called": ["Write"]}, {"order": {"first": "Read", "before": "Edit"}},
-                          {"order": {"first": "shell", "before": "agent_start"}}):
-            with self.subTest(assertion=assertion):
-                verdict = self.judge(assertion, command)
-                self.assertTrue(verdict.unsupported)
-                self.assertFalse(verdict.counted)
-                self.assertFalse(self.judge(assertion, error="error").unsupported)
-                self.assertTrue(self.judge(assertion, error="timeout").counted)
-
-    def codex_verdict(self, assertion, *steps):
-        case = h.BehaviorCase("behavior/c", "go", (), 60, False, (assertion,), None)
-        parser = run_evals.CodexHarness().parser(case)
-        for i, step in enumerate(steps):
-            if step.endswith(".py"):
-                item = {"type": "file_change", "changes": [{"path": step, "kind": "update"}]}
-            else:
-                item = {"type": "command_execution", "command": step, "exit_code": 0}
-            item.update(id=str(i), status="completed")
-            for phase in ("started", "completed"):
-                parser.feed(json.dumps({"type": f"item.{phase}", "item": item}))
-        parser.feed('{"type":"turn.completed"}')
-        return run_evals.judge(case, parser.finish(0, False), ROOT, {})
-
-    def test_codex_positive_read_survives_opaque_commands_but_absence_is_unknown(self):
-        steps = ("git status", "cat skills/why/SKILL.md", "git diff")
-        self.assertTrue(self.codex_verdict({"action_called": "skill_load:why"}, *steps).passed)
-        forbidden = self.codex_verdict({"action_not_called": ["skill_load:why"]}, *steps)
-        self.assertTrue(forbidden.counted)
-        self.assertFalse(forbidden.passed)
-        self.assertTrue(self.codex_verdict({"action_not_called": ["file_edit"]}, *steps).unsupported)
-
-    def test_codex_order_depends_only_on_visibility_through_first_edit(self):
-        order = {"order": {"first": "file_edit:^test_", "before": "file_edit:^cache"}}
-        edits = ("test_cache.py", "cache.py")
-        self.assertTrue(self.codex_verdict(order, *edits, "git diff").passed)
-        self.assertTrue(self.codex_verdict(order, edits[0], "git diff").passed)
-        self.assertTrue(self.codex_verdict(order, "git diff", *edits).unsupported)
-        reversed_order = self.codex_verdict(order, *reversed(edits), "git diff")
-        self.assertTrue(reversed_order.counted)
-        self.assertFalse(reversed_order.passed)
-
-    def test_final_text_checks_require_response_visibility(self):
-        for assertion in ({"final_text": {"not_match": ["warning"]}},
-                          {"prose": {"source": "final_text"}}):
-            self.assertTrue(self.judge(assertion).unsupported)
-            self.assertTrue(self.judge(assertion, kinds=("final_response",)).passed)
-
-    def test_negative_routing_requires_a_complete_window(self):
-        case = h.RoutingCase("routing/none", "go", frozenset())
-        result = h.RunResult((), (), "", "result", 0, "none", (), "")
-        self.assertTrue(run_evals.judge(case, result, Path("/nonexistent"), {}).unsupported)
-
-    def test_order_requires_first_allows_missing_second_and_rejects_atomic_order(self):
-        order = {"order": {"first": "file_edit:^test_", "before": "file_edit:^cache"}}
-        test = h.Action("file_edit", "test_cache.py", 1, "patch")
-        code = h.Action("file_edit", "cache.py", 2, "patch")
-        self.assertTrue(self.judge(order, test, code).passed)
-        self.assertTrue(self.judge(order, test).passed)
-        self.assertFalse(self.judge(order, code).passed)
-        self.assertFalse(self.judge(order, h.Action("file_edit", "cache.py", 0, "patch"), test).passed)
-        verdict = self.judge(order, test, h.Action("file_edit", "cache.py", 1, "patch"))
-        self.assertTrue(verdict.unsupported)
-        self.assertFalse(verdict.counted)
-
-
-class AssertionTest(unittest.TestCase):
-    def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.scratch = Path(tmp.name)
-
-    def check(self, assertion: dict, result) -> str | None:
-        return run_evals.check_assertion(assertion, result, self.scratch, dict(os.environ))
-
-    # order
-
-    def test_order_passes_when_first_precedes_before(self):
-        result = run_result(call("Bash", command="python3 -m unittest -v"),
-                            call("Edit", file_path="a.py"))
-        self.assertIsNone(self.check({"order": {"first": "Bash:unittest", "before": "Edit"}},
-                                     result))
-
-    def test_order_fails_when_before_comes_first(self):
-        result = run_result(call("Edit", file_path="a.py"),
-                            call("Bash", command="python3 -m unittest"))
-        self.assertIsNotNone(self.check({"order": {"first": "Bash:unittest", "before": "Edit"}},
-                                        result))
-
-    def test_order_fails_when_first_never_occurs(self):
-        result = run_result(call("Bash", command="ls"), call("Read", file_path="a.py"))
-        self.assertIsNotNone(self.check({"order": {"first": "Bash:unittest", "before": "Edit"}},
-                                        result))
-
-    def test_order_passes_when_before_never_occurs(self):
-        result = run_result(call("Bash", command="python3 -m unittest"))
-        self.assertIsNone(self.check({"order": {"first": "Bash:unittest", "before": "Write"}},
-                                     result))
-
-    def test_order_counts_subagent_calls_in_stream_order(self):
-        result = run_result(
-            call("Agent", subagent_type="debugger"),
-            call("Bash", "toolu_agent", command="python3 -m unittest"),
-            call("Edit", "toolu_agent", file_path="a.py"),
-        )
-        self.assertIsNone(self.check({"order": {"first": "Bash:unittest", "before": "Edit"}},
-                                     result))
-
-    def test_order_regex_has_no_default_flags(self):
-        result = run_result(call("Bash", command="python3 -m unittest"))
-        self.assertIsNotNone(self.check({"order": {"first": "Bash:UNITTEST", "before": "Edit"}},
-                                        result))
-        self.assertIsNone(self.check({"order": {"first": "Bash:(?i)UNITTEST", "before": "Edit"}},
-                                     result))
-
-    def test_order_without_a_regex_matches_the_tool_name(self):
-        result = run_result(call("Read", file_path="a.py"), call("Edit", file_path="a.py"))
-        self.assertIsNone(self.check({"order": {"first": "Read", "before": "Edit"}}, result))
-
-    def test_order_before_with_a_regex_ignores_calls_it_does_not_match(self):
-        # A bare `before: Edit` would fail on the notes.md edit; the path narrows it.
-        result = run_result(call("Edit", file_path="/repo/notes.md"),
-                            call("Edit", file_path="/repo/test_cache.py"),
-                            call("Edit", file_path="/repo/cache.py"))
-        self.assertIsNone(self.check(
-            {"order": {"first": "Edit:test_cache", "before": r"Edit:/cache\.py"}}, result))
-
-    def test_order_before_with_a_regex_fails_when_its_match_comes_first(self):
-        result = run_result(call("Edit", file_path="/repo/cache.py"),
-                            call("Edit", file_path="/repo/test_cache.py"))
-        failure = self.check(
-            {"order": {"first": "Edit:test_cache", "before": r"Edit:/cache\.py"}}, result)
-        self.assertIn(r"Edit:/cache\.py (call 1) came before Edit:test_cache (call 2)", failure)
-
-    def test_debugger_case_counts_only_a_unittest_run_as_the_reproduction(self):
-        case = next(c for c in run_evals.load_cases(ROOT) if c.id == "behavior/debugger-phase-0")
-        order = case.asserts[0]
-        searched = run_result(call("Bash", command="grep -rn unittest ."),
-                              call("Edit", file_path="pricing.py"))
-        self.assertIsNotNone(self.check(order, searched))
-        for command in ("python3 -m unittest", "python3 -m unittest -v test_pricing"):
-            with self.subTest(command=command):
-                ran = run_result(call("Bash", command=command), call("Edit", file_path="pricing.py"))
-                self.assertIsNone(self.check(order, ran))
-
-    def test_reviewer_case_accepts_the_def_line_or_the_query_line(self):
-        # db.py line 24 is `def search_users`, line 25 the f-string query.
-        case = next(c for c in run_evals.load_cases(ROOT)
-                    if c.id == "behavior/reviewer-planted-bug")
-        [assertion] = case.asserts
-        for text in ("db.py:24", "db.py:25", "`db.py` (line 24)", "db.py:24-25",
-                     "line 24 of db.py", "line 25 of db.py"):
-            with self.subTest(text=text):
-                self.assertIsNone(self.check(assertion, run_result(final_text=text)))
-        for text in ("db.py:23", "db.py:245", "line 26 of db.py", "LGTM"):
-            with self.subTest(text=text):
-                self.assertIsNotNone(self.check(assertion, run_result(final_text=text)))
-
-    # tool_not_called
-
-    def test_tool_not_called_passes_when_absent(self):
-        result = run_result(call("Read", file_path="a.py"))
-        self.assertIsNone(self.check({"tool_not_called": ["Write", "Edit"]}, result))
-
-    def test_tool_not_called_fails_on_a_forked_call(self):
-        result = run_result(call("Write", "forked-command-spec", file_path="docs/x.md"))
-        self.assertIsNotNone(self.check({"tool_not_called": ["Write", "Edit"]}, result))
-
-    # final_text
-
-    def test_final_text_passes_when_every_match_hits_and_no_not_match_does(self):
-        result = run_result(final_text="Found it in db.py:25.\nA) one\nB) two")
-        self.assertIsNone(self.check(
-            {"final_text": {"match": [r"db\.py:25", "(?m)^B\\)"], "not_match": ["LGTM"]}},
-            result))
-
-    def test_final_text_fails_on_a_missing_match(self):
-        result = run_result(final_text="LGTM")
-        self.assertIsNotNone(self.check({"final_text": {"match": [r"db\.py"]}}, result))
-
-    def test_final_text_fails_on_a_not_match_hit(self):
-        result = run_result(final_text="## Task Checklist\n- [ ] 1.")
-        self.assertIsNotNone(self.check({"final_text": {"not_match": ["## Task Checklist"]}},
-                                        result))
-
-    def test_final_text_line_anchors_need_an_inline_flag(self):
-        result = run_result(final_text="intro\nA) one")
-        self.assertIsNotNone(self.check({"final_text": {"match": [r"^A\)"]}}, result))
-
-    # shell
-
-    def test_assertion_python_cannot_access_host_or_inherited_credentials(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            canary = Path(tmp) / "outside"
-            canary.touch()
-            (self.scratch / "probe.py").write_text(f"""
-from pathlib import Path
-import os
-print(Path("{canary}").exists(), "UNRELATED_TOKEN" in os.environ)
-""")
-            result = run_evals._run_shell("python3 probe.py", self.scratch,
-                                          {"UNRELATED_TOKEN": "placeholder"})
-            self.assertEqual(result, ("False False\n", None))
-
-    def test_shell_matches_the_commands_stdout_in_scratch(self):
-        (self.scratch / "marker.txt").write_text("fix(greet): add --shout\n")
-        self.assertIsNone(self.check(
-            {"shell": {"run": "cat marker.txt", "match": [r"^fix\(greet\): "],
-                       "not_match": ["Co-Authored-By"]}}, run_result()))
-
-    def test_shell_fails_on_a_not_match_hit(self):
-        self.assertIsNotNone(self.check(
-            {"shell": {"run": "echo 'Co-Authored-By: someone'", "not_match": ["Co-Authored-By"]}},
-            run_result()))
-
-    def test_shell_fails_on_a_missing_match(self):
-        self.assertIsNotNone(self.check({"shell": {"run": "echo 1", "match": ["^2$"]}},
-                                        run_result()))
-
-    def test_shell_fails_when_the_command_exits_nonzero(self):
-        # `git log` in a repo without commits prints nothing, which a
-        # not_match alone would accept.
-        failure = self.check({"shell": {"run": "echo partial; exit 3",
-                                        "not_match": ["Co-Authored-By"]}}, run_result())
-        self.assertIsNotNone(failure)
-        self.assertIn("3", failure)
-
-    # prose
-
-    def test_prose_passes_plain_final_text(self):
-        result = read_recording("plain-answer")
-        self.assertIsNone(self.check({"prose": {"source": "final_text"}}, result))
-
-    def test_prose_failure_names_the_metric_and_quotes_its_spans(self):
-        # The recorded answer bolds three inline labels; its whole stream is
-        # read, since the route window closes before the final text.
-        result = read_recording("subagent", route_window=None)
-        self.assertEqual(self.check({"prose": {"source": "final_text"}}, result),
-                         'prose: bold 3 > 0: "Root cause:"; "Verification:"; "Other places:"')
-
-    def test_prose_names_every_failing_metric(self):
-        result = run_result(final_text="## Plan\n\nThis is a **robust** and **seamless** fix.")
-        failure = self.check({"prose": {"source": "final_text"}}, result)
-        self.assertRegex(failure, r'^prose: bold 2 > 0: "robust"; "seamless" \| headers 1 > 0: ')
-        self.assertIn("ai_vocab 2 > 1", failure)
-
-    def test_prose_limits_override_the_defaults_for_the_case(self):
-        result = read_recording("subagent", route_window=None)
-        self.assertIsNone(self.check({"prose": {"source": "final_text", "limits": {"bold": 3}}},
-                                     result))
-
-    def test_prose_scores_a_shell_commands_stdout_in_scratch(self):
-        (self.scratch / "body.txt").write_text("A **bold** claim.\n")
-        self.assertEqual(self.check({"prose": {"source": {"shell": "cat body.txt"}}}, run_result()),
-                         'prose: bold 1 > 0: "bold"')
-
-    def test_prose_fails_when_the_shell_source_exits_nonzero(self):
-        # An empty stdout would otherwise score as clean prose.
-        failure = self.check({"prose": {"source": {"shell": "exit 3"}}}, run_result())
-        self.assertRegex(failure, "^prose: shell `exit 3` exited 3")
-
-    # no_paths
-
-    def test_no_paths_passes_when_nothing_matches(self):
-        (self.scratch / "docs").mkdir()
-        self.assertIsNone(self.check({"no_paths": ["docs/specs/*"]}, run_result()))
-
-    def test_no_paths_fails_when_a_file_matches(self):
-        (self.scratch / "docs" / "specs").mkdir(parents=True)
-        (self.scratch / "docs" / "specs" / "2026-10-19-backup.md").write_text("# spec\n")
-        self.assertIsNotNone(self.check({"no_paths": ["docs/specs/*"]}, run_result()))
-
-
 class JudgeTest(unittest.TestCase):
     def routing(self, *targets: str):
-        return run_evals.RoutingCase(id="routing/x", prompt="p", targets=frozenset(targets))
+        return h.RoutingCase(id="routing/x", prompt="p", targets=frozenset(targets))
 
     def judge(self, case, result):
-        return run_evals.judge(case, result, Path("/nonexistent"), {})
+        return eval_assertions.judge(case, result, Path("/nonexistent"), {})
 
     def test_claude_routes_require_a_successful_read_of_the_selected_skill(self):
         case = self.routing("why")
-        adapter = run_evals.ClaudeHarness()
+        adapter = eval_claude.ClaudeHarness()
         with adapter.prepare(ROOT) as config:
             for directory, failed, matches in [
                 (config.config, False, True), (config.home / ".claude", False, True),
@@ -1732,7 +993,7 @@ class JudgeTest(unittest.TestCase):
                         self.assertEqual(any(a.kind == "file_read" for a in result.actions), not failed)
 
     def test_window_waits_for_the_matching_read_result_and_ignores_later_calls(self):
-        parser = run_evals.ClaudeParser(3)
+        parser = eval_claude.ClaudeParser(3)
         for path in ("app.py", "other.py", "skills/why/SKILL.md"):
             self.assertFalse(parser.feed(assistant_tool_use("Read", {"file_path": path}, None, path)))
         self.assertFalse(parser.feed(tool_result("unrelated")))
@@ -1743,7 +1004,7 @@ class JudgeTest(unittest.TestCase):
         self.assertEqual((result.routes, result.stop, len(result.tool_calls)), (("why",), "window", 3))
 
     def test_out_of_order_results_credit_only_the_successful_call(self):
-        result = run_evals.read_stream([
+        result = eval_claude.read_stream([
             assistant_tool_use("Read", {"file_path": "skills/why/SKILL.md"}, None, "read"),
             assistant_tool_use("Bash", {"command": "cat skills/grill/SKILL.md"}, None, "cat"),
             tool_result("cat"),
@@ -1754,7 +1015,7 @@ class JudgeTest(unittest.TestCase):
         self.assertTrue(self.judge(self.routing("grill"), result).passed)
 
     def test_missing_read_result_cannot_pass_negative_routing(self):
-        result = run_evals.read_stream([
+        result = eval_claude.read_stream([
             assistant_tool_use("Read", {"file_path": "skills/why/SKILL.md"}, None),
             tool_result("other"),
             '{"type":"result","result":"done"}',
@@ -1779,8 +1040,8 @@ class JudgeTest(unittest.TestCase):
                 verdict = self.judge(self.routing(*targets), read_recording(name))
                 self.assertEqual((verdict.passed, verdict.counted), (passed, counted))
                 verdicts.append(verdict)
-        rate = run_evals.Rate.of(verdicts)
-        self.assertEqual(rate, run_evals.Rate(passes=2, counted=3, errors=3))
+        rate = eval_scoring.Rate.of(verdicts)
+        self.assertEqual(rate, eval_scoring.Rate(passes=2, counted=3, errors=3))
         self.assertTrue(rate.passing)
 
     def test_claude_behavior_recordings_include_child_calls_and_last_response(self):
@@ -1793,7 +1054,7 @@ class JudgeTest(unittest.TestCase):
         ]
         for name, assertion, pattern, passed, counted in examples:
             with self.subTest(recording=name):
-                case = run_evals.BehaviorCase(
+                case = h.BehaviorCase(
                     id=f"behavior/{name}", prompt="p", allowed_tools=(), timeout=60,
                     stage=False, fixture=None,
                     asserts=(assertion, {"final_text": {"match": [pattern]}}))
@@ -1832,7 +1093,7 @@ class JudgeTest(unittest.TestCase):
         self.assertIn("timeout", verdict.detail)
 
     def test_behavior_case_passes_when_every_assertion_does(self):
-        case = run_evals.BehaviorCase(
+        case = h.BehaviorCase(
             id="behavior/x", prompt="p", allowed_tools=(), timeout=60, stage=False,
             asserts=({"tool_not_called": ["Write"]}, {"final_text": {"match": ["ok"]}}),
             fixture=None)
@@ -1842,216 +1103,29 @@ class JudgeTest(unittest.TestCase):
         self.assertIn("Write", verdict.detail)
 
 
-def claude_plan(cases):
-    return run_evals.Plan(run_evals.ClaudeHarness(), h.Options(), cases, [], {}, {})
-
-
-class RunOneTest(unittest.TestCase):
-    def setUp(self):
-        self.enterContext(patch("shutil.which", return_value="/bin/claude"))
-
-    def test_a_run_that_raises_is_an_error_outcome_not_an_abort(self):
-        # An empty before/ makes the fixture's `git commit` fail before claude
-        # starts; the run must come back as an uncounted error naming the cause.
-        with tempfile.TemporaryDirectory() as tmp:
-            fixture = Path(tmp) / "fixture"
-            (fixture / "before").mkdir(parents=True)
-            case = run_evals.BehaviorCase(
-                id="behavior/x", prompt="p", allowed_tools=(), timeout=60, stage=False,
-                asserts=({"tool_not_called": ["Write"]},), fixture=fixture)
-            side = run_evals.Side("head", ROOT)
-            outcome = run_evals.run_one(case, side, claude_plan([case]), n=1)
-        self.assertEqual((outcome.case_id, outcome.side), ("behavior/x", "head"))
-        self.assertFalse(outcome.verdict.counted)
-        self.assertIn("CalledProcessError", outcome.verdict.detail)
-        self.assertEqual(run_evals.Rate.of([outcome.verdict]).errors, 1)
-        self.assertEqual(outcome.n, 1)
-        self.assertIsNone(outcome.evidence)
-
-    def run_routing(self, result) -> object:
-        case = run_evals.RoutingCase(id="routing/why", prompt="p", targets=frozenset({"why"}))
-        side = run_evals.Side("base", ROOT)
-        with patch.object(run_evals, "run_process", return_value=result):
-            return run_evals.run_one(case, side, claude_plan([case]), n=4)
-
-    def test_outcome_carries_its_run_number_and_the_runs_evidence(self):
-        outcome = self.run_routing(run_result(
-            call("Skill", skill="why"),
-            call("Bash", command="git log"),
-            call("Read", parent="toolu_1", file_path="/sub/agent/read"),
-            final_text="done", routes=("why",)))
-        self.assertEqual(outcome.n, 4)
-        self.assertEqual(outcome.evidence, run_evals.RunEvidence(
-            routes=("why",), calls=('Skill: {"skill": "why"}', "Bash: git log"),
-            final_text="done"))
-
-    def test_evidence_caps_the_calls_their_subjects_and_the_text(self):
-        long_command = "x" * (run_evals.SUBJECT_CHARS + 50)
-        calls = [call("Bash", command=f"echo {i}") for i in range(run_evals.EVIDENCE_CALLS)]
-        outcome = self.run_routing(run_result(
-            call("Bash", command=long_command), *calls,
-            final_text="t" * (run_evals.TEXT_CHARS + 1)))
-        evidence = outcome.evidence
-        self.assertEqual(len(evidence.calls), run_evals.EVIDENCE_CALLS)
-        self.assertEqual(evidence.calls[0], "Bash: " + "x" * run_evals.SUBJECT_CHARS)
-        self.assertEqual(evidence.calls[-1], f"Bash: echo {run_evals.EVIDENCE_CALLS - 2}")
-        self.assertEqual(evidence.final_text, "t" * run_evals.TEXT_CHARS)
-
-    def test_an_error_run_carries_no_evidence(self):
-        outcome = self.run_routing(run_result(final_text="API Error", error_class="error"))
-        self.assertFalse(outcome.verdict.counted)
-        self.assertEqual(outcome.n, 4)
-        self.assertIsNone(outcome.evidence)
-
-    def test_behavior_evidence_keeps_subagent_calls_tagged(self):
-        # Behavior asserts judge every call, so a forked or delegated run's
-        # calls are the evidence triage needs; routing keeps the main thread.
-        case = run_evals.BehaviorCase(
-            id="behavior/x", prompt="/code-review", allowed_tools=(), timeout=60,
-            stage=False, asserts=({"tool_not_called": ["Write"]},), fixture=None)
-        side = run_evals.Side("head", ROOT)
-        result = run_result(call("Agent", subagent_type="code-reviewer"),
-                            call("Bash", parent="toolu_1", command="git diff"),
-                            final_text="review")
-        with patch.object(run_evals, "prepare_fixture"), \
-                patch.object(run_evals, "run_process", return_value=result):
-            outcome = run_evals.run_one(case, side, claude_plan([case]), n=2)
-        self.assertEqual(outcome.evidence.calls,
-                         ('Agent: {"subagent_type": "code-reviewer"}', "[sub] Bash: git diff"))
-
-    def test_a_timed_out_run_keeps_its_evidence(self):
-        outcome = self.run_routing(run_result(final_text="partial", error_class="timeout"))
-        self.assertTrue(outcome.verdict.counted)
-        self.assertEqual(outcome.evidence.final_text, "partial")
-
-    def routing_scratch(self, fixture: Path | None) -> dict:
-        """What a routing run's scratch dir holds when claude starts in it."""
-        seen = {}
-
-        def fake_run_claude(invocation, scratch, timeout, parser, secrets):
-            seen["window"] = parser.route_window
-            seen["files"] = sorted(p.name for p in scratch.iterdir())
-            if (scratch / ".git").is_dir():
-                seen["status"] = sorted(git_out(scratch, "status", "--porcelain").splitlines())
-                seen["commits"] = git_out(scratch, "rev-list", "--count", "HEAD").strip()
-            return run_result(routes=("code-reviewer",))
-
-        case = run_evals.RoutingCase(id="routing/code-reviewer", prompt="review my changes",
-                                     targets=frozenset({"code-reviewer"}), fixture=fixture)
-        side = run_evals.Side("head", ROOT)
-        with patch.object(run_evals, "run_process", side_effect=fake_run_claude):
-            outcome = run_evals.run_one(case, side, claude_plan([case]), n=1)
-        self.assertTrue(outcome.verdict.passed, outcome.verdict.detail)
-        return seen
-
-    def test_routing_run_without_a_fixture_starts_in_an_empty_directory(self):
-        seen = self.routing_scratch(None)
-        self.assertEqual(seen, {"window": run_evals.ROUTE_WINDOW, "files": []})
-
-    def test_routing_run_with_a_fixture_starts_in_its_repo(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            fixture = Path(tmp)
-            for path, body in {"before/db.py": "one\n", "after/db.py": "two\n"}.items():
-                (fixture / path).parent.mkdir(parents=True, exist_ok=True)
-                (fixture / path).write_text(body)
-            seen = self.routing_scratch(fixture)
-        self.assertEqual(seen, {"window": run_evals.ROUTE_WINDOW, "files": [".git", "db.py"],
-                                "status": [" M db.py"], "commits": "1"})
-
-
-class StatusTest(unittest.TestCase):
-    def rate(self, passes: int, counted: int, errors: int = 0):
-        return run_evals.Rate(passes=passes, counted=counted, errors=errors)
-
-    def test_regression_when_base_passes_and_head_fails(self):
-        self.assertEqual(run_evals.status(self.rate(3, 3), self.rate(1, 3)), "REGRESSION")
-
-    def test_fixed_when_base_fails_and_head_passes(self):
-        self.assertEqual(run_evals.status(self.rate(0, 3), self.rate(2, 3)), "FIXED")
-
-    def test_pass_and_fail_when_both_sides_agree(self):
-        self.assertEqual(run_evals.status(self.rate(2, 3), self.rate(3, 3)), "PASS")
-        self.assertEqual(run_evals.status(self.rate(1, 3), self.rate(0, 3)), "FAIL")
-
-    def test_two_thirds_is_the_pass_line(self):
-        self.assertEqual(run_evals.status(self.rate(4, 5), self.rate(3, 5)), "REGRESSION")
-        self.assertEqual(run_evals.status(self.rate(2, 2, 1), self.rate(2, 3)), "PASS")
-
-    def test_fewer_than_two_counted_runs_is_inconclusive_never_regression(self):
-        self.assertEqual(run_evals.status(self.rate(3, 3), self.rate(0, 1, 2)), "INCONCLUSIVE")
-        self.assertEqual(run_evals.status(self.rate(0, 0, 3), self.rate(3, 3)), "INCONCLUSIVE")
-
-    def test_rate_excludes_errors_and_counts_timeouts_as_failures(self):
-        verdicts = [run_evals.Verdict(True, True, ""), run_evals.Verdict(False, True, "timeout"),
-                    run_evals.Verdict(False, False, "error")]
-        self.assertEqual(run_evals.Rate.of(verdicts), self.rate(1, 2, 1))
-
-    def test_gap_p_value_is_fishers_exact_test_two_sided(self):
-        # Published worked examples: the tea tasting (3/4 vs 1/4) and the
-        # dieting table (1/12 vs 9/12).
-        self.assertAlmostEqual(run_evals.gap_p_value(self.rate(3, 4), self.rate(1, 4)), 34 / 70)
-        self.assertAlmostEqual(run_evals.gap_p_value(self.rate(1, 12), self.rate(9, 12)),
-                               0.002759, places=6)
-        self.assertEqual(run_evals.gap_p_value(self.rate(5, 5), self.rate(5, 5)), 1.0)
-        self.assertEqual(run_evals.gap_p_value(self.rate(0, 5), self.rate(0, 5)), 1.0)
-
-    def test_confirmed_gap_must_be_wider_than_noise(self):
-        # Splits identical configs produced in practice are UNSTABLE either way round.
-        for low, high in ((self.rate(9, 15), self.rate(14, 15)),
-                          (self.rate(6, 10), self.rate(9, 10)),
-                          (self.rate(3, 8), self.rate(8, 8))):
-            self.assertEqual(run_evals.confirmed_status(low, high), "UNSTABLE")
-            self.assertEqual(run_evals.confirmed_status(high, low), "UNSTABLE")
-        self.assertEqual(run_evals.confirmed_status(self.rate(13, 13), self.rate(6, 13)),
-                         "REGRESSION")
-        self.assertEqual(run_evals.confirmed_status(self.rate(6, 13), self.rate(13, 13)), "FIXED")
-
-    def test_a_confirmed_case_on_one_side_of_the_line_keeps_its_plain_status(self):
-        self.assertEqual(run_evals.confirmed_status(self.rate(13, 13), self.rate(9, 13)), "PASS")
-        self.assertEqual(run_evals.confirmed_status(self.rate(8, 13), self.rate(0, 13)), "FAIL")
-        self.assertEqual(run_evals.confirmed_status(self.rate(13, 13), self.rate(0, 1, 12)),
-                         "INCONCLUSIVE")
-
-    def test_exit_code_is_one_only_with_a_regression(self):
-        self.assertEqual(
-            run_evals.exit_code(["PASS", "FIXED", "UNSTABLE", "INCONCLUSIVE", "FAIL"]), 0)
-        self.assertEqual(run_evals.exit_code(["PASS", "REGRESSION"]), 1)
-
-
 check_eval_report = load_script("check-eval-report.py")
 
 
 class CombinedTest(unittest.TestCase):
-    def test_runtime_evidence_loss_overrides_rates_and_regressions(self):
-        case = FindingsTest.PASSING
-        outcomes = [FindingsTest().outcome(case, side, n, side == "base")
-                    for side in ("base", "head") for n in (1, 2)]
-        outcomes.append(run_evals.Outcome(case.id, "head",
-                        h.UnsupportedAssertion("cannot observe").verdict(), (), "", 3))
-        [row] = run_evals.rows_of([case], outcomes)
-        self.assertEqual(row.status, "UNSUPPORTED")
-        self.assertEqual(row.head.errors, 0)
-        self.assertEqual(run_evals.exit_code(["REGRESSION", row.status]), 2)
-
     def test_compare_heads_only_after_coverage_and_uncertainty(self):
-        rate = run_evals.Rate
+        rate = eval_scoring.Rate
         good, bad, few = rate(3, 3, 0), rate(0, 3, 0), rate(1, 1, 0)
-        rows = [run_evals.Row(str(i), rate, rate)
+        rows = [eval_scoring.Row(str(i), rate, rate)
                 for i, rate in enumerate([good, bad, good, bad, few, few])]
-        other = [run_evals.Row(str(i), rate, rate)
+        other = [eval_scoring.Row(str(i), rate, rate)
                  for i, rate in enumerate([good, bad, bad, good, good])]
-        other.append(run_evals.Row("6", bad, good, initial="FIXED"))
-        rows.append(run_evals.Row("6", good, good))
+        other.append(eval_scoring.Row("6", bad, good, initial="FIXED"))
+        rows.append(eval_scoring.Row("6", good, good))
         results = {"codex": (other, []), "claude": (rows, [])}
-        self.assertEqual(run_evals.comparisons(results, {}), {
+        self.assertEqual(eval_reporting.comparisons(results, {}), {
             "0": "ALIGNED", "1": "SHARED GAP", "2": "CODEX GAP", "3": "CLAUDE GAP",
             "4": "UNCERTAIN", "5": "NOT COMPARABLE", "6": "UNCERTAIN"})
-        self.assertEqual(run_evals.comparisons({"codex": (other, [])}, {}), {})
+        self.assertEqual(eval_reporting.comparisons({"codex": (other, [])}, {}), {})
 
     def sample(self, full=True):
         case = FindingsTest.PASSING
         plans = {"claude": claude_plan([case]),
-                 "codex": run_evals.Plan(run_evals.CodexHarness(),
+                 "codex": eval_runner.Plan(eval_codex.CodexHarness(),
                      h.Options("gpt-example", "high", {"CODEX_API_KEY": "codex-placeholder"}),
                      [case], [], {"routing/none": "partial visibility"},
                      {"behavior/agent": "Claude only"}, "1.2.3")}
@@ -2060,15 +1134,25 @@ class CombinedTest(unittest.TestCase):
             result = h.RunResult((), (), "reply", "done", 0, "none", (), "",
                 actions=(h.Action("shell", "echo codex-placeholder", 1, "command"),),
                 isolation_warnings=("warning codex-placeholder",))
-            outcomes = [run_evals.Outcome(case.id, side, h.Verdict(name == "claude", True, "route"),
-                        (), "", n, result=result)
+            outcomes = [eval_results.Outcome(case.id, side, h.Verdict(name == "claude", True, "route"),
+                                             (), "", n, result=result)
                         for side in ("base", "head") for n in (1, 2)]
-            results[name] = run_evals.rows_of(plan.cases, outcomes), outcomes
-        return run_evals.Report(run_evals.Setup("0" * 40, plans, []), results, "main",
+            results[name] = eval_scoring.rows_of(plan.cases, outcomes), outcomes
+        return eval_runner.build_report(eval_runner.Setup("0" * 40, plans, []), results, ROOT, "main",
                                 "1" * 40, True, 2, full)
 
+    def test_report_context_holds_auth_values_only_inside_its_redaction(self):
+        context = self.sample().context
+        data = dataclasses.asdict(context)
+        redact = data.pop("redact")
+        self.assertNotIn("codex-placeholder", repr(data) + repr(context))
+        self.assertEqual(redact("key codex-placeholder"), "key <REDACTED>")
+        self.assertEqual((context.suite_root, context.routing_timeout),
+                         (ROOT, eval_results.ROUTING_TIMEOUT))
+        self.assertEqual(context.harnesses["codex"].version, "1.2.3")
+
     def test_combined_report_has_one_marker_and_explains_missing_coverage(self):
-        report = run_evals.render_report(self.sample(False))
+        report = eval_reporting.render_report(self.sample(False))
         self.assertEqual(report.count("<!-- evals:"), 1)
         marker = json.loads(report.split("<!-- evals: ")[1].removesuffix(" -->\n"))
         self.assertEqual(marker, {"version": 2, "base": "0" * 40, "head": "1" * 40,
@@ -2082,7 +1166,7 @@ class CombinedTest(unittest.TestCase):
 
     def test_findings_include_normalized_evidence_and_omit_secrets(self):
         data = self.sample()
-        found = run_evals.findings_of(data)
+        found = eval_reporting.findings_of(data)
         self.assertEqual(found["version"], 2)
         self.assertEqual(found["cases"], [])
         self.assertEqual(found["comparisons"]["routing/why"], "CODEX GAP")
@@ -2094,8 +1178,8 @@ class CombinedTest(unittest.TestCase):
         self.assertEqual(case["runs"][0]["actions"][0]["subject"], "echo <REDACTED>")
         self.assertNotIn("codex-placeholder", json.dumps(found))
         del data.results["claude"]
-        del data.setup.plans["claude"]
-        single = run_evals.findings_of(data)
+        del data.context.harnesses["claude"]
+        single = eval_reporting.findings_of(data)
         self.assertEqual(list(single["harnesses"]), ["codex"])
         self.assertNotIn("cases", single)
         self.assertNotIn("comparisons", single)
@@ -2107,9 +1191,9 @@ class CombinedTest(unittest.TestCase):
         result = h.RunResult((h.ToolCall("command_execution", native, None),),
                              (), "reply", "result", 0, "none", (), "",
                              actions=(h.Action("shell", "pwd", 1, "command_execution", native),))
-        evidence = run_evals.RunEvidence.of(result, subagents=True)
-        outcomes[0] = run_evals.replace(outcomes[0], result=result, evidence=evidence)
-        findings = json.dumps(run_evals.findings_of(report))
+        evidence = eval_results.RunEvidence.of(result, subagents=True)
+        outcomes[0] = dataclasses.replace(outcomes[0], result=result, evidence=evidence)
+        findings = json.dumps(eval_reporting.findings_of(report))
         self.assertIn("pwd", findings)
         self.assertNotIn("private-output", findings)
 
@@ -2117,25 +1201,26 @@ class CombinedTest(unittest.TestCase):
         case = FindingsTest.PASSING
         result = h.RunResult((), (), "", "result", 0, "none", (), "",
                              capabilities=h.Capabilities(actions=frozenset({"shell"})))
-        self.assertTrue(run_evals.judge(case, result, ROOT, {}).unsupported)
+        self.assertTrue(eval_assertions.judge(case, result, ROOT, {}).unsupported)
 
     def test_full_inventory_with_confirmation_fits_a_pr_body(self):
         from eval_coverage import validate_coverage
 
-        cases = {name: run_evals.load_cases(ROOT, name) for name in run_evals.HARNESSES}
+        cases = {name: eval_cases.load_cases(ROOT, name) for name in eval_results.HARNESSES}
         limits = validate_coverage(ROOT, cases)
         plans, results = {}, {}
-        for name, adapter in (("claude", run_evals.ClaudeHarness()), ("codex", run_evals.CodexHarness())):
+        for name, adapter in (("claude", eval_claude.ClaudeHarness()), ("codex", eval_codex.CodexHarness())):
             applicable = {c.id for c in cases[name]}
             runnable = [c for c in cases[name] if c.id not in limits[name]]
-            plans[name] = run_evals.Plan(adapter, h.Options(), runnable, [],
+            plans[name] = eval_runner.Plan(adapter, h.Options(), runnable, [],
                 {k: v for k, v in limits[name].items() if k in applicable},
                 {k: v for k, v in limits[name].items() if k not in applicable})
-            results[name] = ([run_evals.Row(c.id, run_evals.Rate(8, 13, 0),
-                              run_evals.Rate(12, 13, 0), "FIXED") for c in runnable], [])
-        data = run_evals.Report(run_evals.Setup("0" * 40, plans, []), results, "main",
+            results[name] = ([eval_scoring.Row(c.id, eval_scoring.Rate(8, 13, 0),
+                                               eval_scoring.Rate(12, 13, 0), "FIXED")
+                              for c in runnable], [])
+        data = eval_runner.build_report(eval_runner.Setup("0" * 40, plans, []), results, ROOT, "main",
                                 "1" * 40, False, 3, True)
-        report = run_evals.render_report(data)
+        report = eval_reporting.render_report(data)
         self.assertLess(len(report.encode()), 60000)
         self.assertEqual(report.count("<details>"), 4)
         self.assertIn('"full":true', report)
@@ -2144,29 +1229,29 @@ class CombinedTest(unittest.TestCase):
         data = self.sample()
         rows, outcomes = data.results["codex"]
         outcomes.extend([
-            run_evals.Outcome("routing/why", "head", h.UnsupportedAssertion("opaque").verdict(),
-                              (), "", 3),
-            run_evals.Outcome("routing/why", "base", h.Verdict(False, False, "rate limit"),
-                              (), "", 3),
+            eval_results.Outcome("routing/why", "head", h.UnsupportedAssertion("opaque").verdict(),
+                                 (), "", 3),
+            eval_results.Outcome("routing/why", "base", h.Verdict(False, False, "rate limit"),
+                                 (), "", 3),
         ])
-        rows[:] = run_evals.rows_of(data.setup.plans["codex"].cases, outcomes)
-        report = run_evals.render_report(data)
+        rows[:] = eval_scoring.rows_of(data.context.harnesses["codex"].cases, outcomes)
+        report = eval_reporting.render_report(data)
         self.assertIn("1 infrastructure error", report)
         self.assertIn("rate limit", report)
         self.assertIn('"full":false', report)
         self.assertIn("opaque", report)
         self.assertNotIn("CODEX GAP", report)
         self.assertNotIn("0/2 | UNSUPPORTED", report)
-        found = run_evals.findings_of(data)
+        found = eval_reporting.findings_of(data)
         self.assertEqual(found["comparisons"]["routing/why"], "NOT COMPARABLE")
         self.assertFalse(found["full"])
 
     def test_confirmed_fix_retains_combined_rates_and_p_value_outside_triage(self):
         data = self.sample()
         rows, _ = data.results["claude"]
-        rows[0] = run_evals.Row("routing/why", run_evals.Rate(2, 13, 0),
-                                run_evals.Rate(13, 13, 0), "FIXED")
-        found = run_evals.findings_of(data)
+        rows[0] = eval_scoring.Row("routing/why", eval_scoring.Rate(2, 13, 0),
+                                   eval_scoring.Rate(13, 13, 0), "FIXED")
+        found = eval_reporting.findings_of(data)
         self.assertEqual(found["cases"], [])
         [case] = found["harnesses"]["claude"]["cases"]
         self.assertEqual((case["base"], case["head"], case["status"]), ("2/13", "13/13", "FIXED"))
@@ -2176,18 +1261,18 @@ class CombinedTest(unittest.TestCase):
 
 class ReportTest(unittest.TestCase):
     def render(self, rows, plugins=()):
-        setup = run_evals.Setup(FindingsTest.BASE_SHA, {"claude": claude_plan([])}, [])
-        outcomes = [run_evals.Outcome("routing/why", "head", h.Verdict(True, True, "ok"),
-                                     plugins, "claude-sonnet-5-5")]
-        return run_evals.render_report(run_evals.Report(
-            setup, {"claude": (rows, outcomes)}, "main", FindingsTest.HEAD_SHA, True, 3, True))
+        setup = eval_runner.Setup(FindingsTest.BASE_SHA, {"claude": claude_plan([])}, [])
+        outcomes = [eval_results.Outcome("routing/why", "head", h.Verdict(True, True, "ok"),
+                                         plugins, "claude-sonnet-5-5")]
+        return eval_reporting.render_report(eval_runner.build_report(
+            setup, {"claude": (rows, outcomes)}, ROOT, "main", FindingsTest.HEAD_SHA, True, 3, True))
 
     def rows(self):
-        r = run_evals.Rate
+        r = eval_scoring.Rate
         return [
-            run_evals.Row("routing/why", r(3, 3, 0), r(0, 3, 0)),
-            run_evals.Row("routing/none-1", r(3, 3, 0), r(3, 3, 0)),
-            run_evals.Row("behavior/spec-asks-first", r(1, 1, 2), r(3, 3, 0)),
+            eval_scoring.Row("routing/why", r(3, 3, 0), r(0, 3, 0)),
+            eval_scoring.Row("routing/none-1", r(3, 3, 0), r(3, 3, 0)),
+            eval_scoring.Row("behavior/spec-asks-first", r(1, 1, 2), r(3, 3, 0)),
         ]
 
     def test_single_harness_marker_names_only_that_harness(self):
@@ -2213,134 +1298,14 @@ class ReportTest(unittest.TestCase):
         self.assertNotIn("isolation", self.render(self.rows()).lower())
 
 
-class ConfirmationTest(unittest.TestCase):
-    """The main pass, then 10 more runs per side for each REGRESSION or FIXED
-    case. run_one is stubbed: each (case, side) replays a script of passes."""
-
-    SIDES = run_evals.Sides(
-        base=run_evals.Side("base", ROOT),
-        head=run_evals.Side("head", ROOT),
-    )
-
-    def evaluate(self, scripts: dict[str, tuple[str, str]], on_run=None) -> dict:
-        """scripts maps a case id to (base, head) strings of p and f, one per run."""
-        cases = [run_evals.RoutingCase(id=i, prompt="p", targets=frozenset({"why"}))
-                 for i in scripts]
-        self.calls: dict[tuple[str, str], int] = {}
-        lock = threading.Lock()
-
-        def fake_run_one(case, side, plan, n):
-            with lock:
-                self.calls[(case.id, side.name)] = self.calls.get((case.id, side.name), 0) + 1
-            if on_run:
-                on_run(case, side, n)
-            script = scripts[case.id][side.name == "head"]
-            verdict = run_evals.Verdict(script[n - 1] == "p", True, "stub")
-            return run_evals.Outcome(case.id, side.name, verdict, (), "claude-sonnet-5-5", n)
-
-        with patch.object(run_evals, "run_one", side_effect=fake_run_one), \
-                contextlib.redirect_stderr(io.StringIO()) as self.progress:
-            rows, self.outcomes = run_evals.evaluate(
-                {"claude": claude_plan(cases)}, self.SIDES, runs=3, jobs=1)["claude"]
-        return {r.case_id: r for r in rows}
-
-    def test_only_the_harness_with_a_regression_gets_confirmation_runs(self):
-        cases = [h.RoutingCase("routing/why", "p", frozenset({"why"}))]
-        plans = {"claude": claude_plan(cases),
-                 "codex": run_evals.Plan(run_evals.CodexHarness(), h.Options(), cases, [], {}, {})}
-
-        def fake_run_one(case, side, plan, n):
-            passed = plan.harness.name == "claude" or side.name == "base"
-            return run_evals.Outcome(case.id, side.name, h.Verdict(passed, True, "stub"), (), "", n)
-
-        with patch.object(run_evals, "run_one", side_effect=fake_run_one), \
-                contextlib.redirect_stderr(io.StringIO()):
-            results = run_evals.evaluate(plans, self.SIDES, runs=3, jobs=2)
-        self.assertEqual(len(results["claude"][1]), 6)
-        self.assertEqual(len(results["codex"][1]), 26)
-        self.assertEqual(results["codex"][0][0].status, "REGRESSION")
-        self.assertEqual(results["claude"][0][0].status, "PASS")
-
-    def test_each_outcome_carries_its_run_number_confirmation_runs_numbered_on(self):
-        self.evaluate({"routing/pass": ("ppp", "ppp"),
-                       "routing/fixed": ("fff" + "f" * 10, "ppp" + "p" * 10)})
-        numbers = {}
-        for o in self.outcomes:
-            numbers.setdefault((o.case_id, o.side), []).append(o.n)
-        self.assertEqual({k: sorted(v) for k, v in numbers.items()}, {
-            ("routing/pass", "base"): [1, 2, 3], ("routing/pass", "head"): [1, 2, 3],
-            ("routing/fixed", "base"): list(range(1, 14)),
-            ("routing/fixed", "head"): list(range(1, 14)),
-        })
-
-    def test_only_flagged_cases_get_ten_more_runs_per_side(self):
-        rows = self.evaluate({
-            "routing/pass": ("ppp", "ppp"),
-            "routing/fail": ("fff", "fpf"),
-            "routing/regression": ("ppp" + "p" * 10, "fff" + "f" * 10),
-            "routing/fixed": ("fff" + "f" * 10, "ppp" + "p" * 10),
-        })
-        self.assertEqual(self.calls, {
-            ("routing/pass", "base"): 3, ("routing/pass", "head"): 3,
-            ("routing/fail", "base"): 3, ("routing/fail", "head"): 3,
-            ("routing/regression", "base"): 13, ("routing/regression", "head"): 13,
-            ("routing/fixed", "base"): 13, ("routing/fixed", "head"): 13,
-        })
-        self.assertEqual({i: (str(r.base), str(r.head), r.status, r.initial)
-                          for i, r in rows.items()}, {
-            "routing/pass": ("3/3", "3/3", "PASS", None),
-            "routing/fail": ("0/3", "1/3", "FAIL", None),
-            "routing/regression": ("13/13", "0/13", "REGRESSION", "REGRESSION"),
-            "routing/fixed": ("0/13", "13/13", "FIXED", "FIXED"),
-        })
-        self.assertEqual(run_evals.exit_code(r.status for r in rows.values()), 1)
-        # Confirmation runs are numbered on from the main pass's.
-        self.assertIn("head routing/fixed #13:", self.progress.getvalue())
-        self.assertNotIn("#14:", self.progress.getvalue())
-
-    def test_a_flagged_case_is_rescored_on_all_its_runs_and_may_flip_back(self):
-        # base 3/3 then 5/10 is 8/13, under two thirds; head 1/3 then 3/10 is 4/13.
-        row = self.evaluate({"routing/noisy": ("ppp" + "pfpfpfpfpf", "fpf" + "pffpffpfff")})[
-            "routing/noisy"]
-        self.assertEqual((str(row.base), str(row.head)), ("8/13", "4/13"))
-        self.assertEqual((row.status, row.initial, row.rechecked), ("FAIL", "REGRESSION", True))
-        self.assertEqual(run_evals.exit_code([row.status]), 0)
-
-    def test_a_flagged_case_still_across_the_line_by_a_noisy_gap_is_unstable(self):
-        # base 12/13 passes and head 8/13 fails, but p is 0.16.
-        row = self.evaluate({"routing/noisy": ("ppp" + "p" * 9 + "f", "fpf" + "pppppppfff")})[
-            "routing/noisy"]
-        self.assertEqual((str(row.base), str(row.head)), ("12/13", "8/13"))
-        self.assertEqual((row.status, row.initial), ("UNSTABLE", "REGRESSION"))
-        self.assertEqual(run_evals.exit_code([row.status]), 0)
-
-    def test_stop_signal_during_confirmation_unwinds_like_the_main_pass(self):
-        saved = {s: signal.getsignal(s) for s in run_evals.STOP_SIGNALS}
-        self.addCleanup(lambda: [signal.signal(s, h) for s, h in saved.items()])
-        self.addCleanup(run_evals._stopping.clear)
-        run_evals.install_stop_handlers()
-
-        def stop_at_the_first_confirmation_run(case, side, n):
-            if n == 4 and side.name == "base":
-                os.kill(os.getpid(), signal.SIGTERM)
-                # Block until the handler has run, however the OS delivers it.
-                self.assertTrue(run_evals._stopping.wait(5))
-
-        with self.assertRaises(KeyboardInterrupt):
-            self.evaluate({"routing/regression": ("ppp" + "p" * 10, "fff" + "f" * 10)},
-                          on_run=stop_at_the_first_confirmation_run)
-        self.assertTrue(run_evals._stopping.is_set())
-        # The queued confirmation runs were canceled while the first slept.
-        self.assertEqual(self.calls, {("routing/regression", "base"): 4,
-                                      ("routing/regression", "head"): 3})
-
+class ConfirmationReportTest(unittest.TestCase):
     def test_report_shows_combined_rates_and_marks_confirmed_cases(self):
-        r = run_evals.Rate
+        r = eval_scoring.Rate
         rows = [
-            run_evals.Row("routing/why", r(13, 13, 0), r(2, 13, 0), initial="REGRESSION"),
-            run_evals.Row("routing/noisy", r(8, 13, 0), r(4, 13, 0), initial="REGRESSION"),
-            run_evals.Row("routing/unstable", r(8, 13, 0), r(12, 13, 0), initial="FIXED"),
-            run_evals.Row("routing/none-1", r(3, 3, 0), r(3, 3, 0)),
+            eval_scoring.Row("routing/why", r(13, 13, 0), r(2, 13, 0), initial="REGRESSION"),
+            eval_scoring.Row("routing/noisy", r(8, 13, 0), r(4, 13, 0), initial="REGRESSION"),
+            eval_scoring.Row("routing/unstable", r(8, 13, 0), r(12, 13, 0), initial="FIXED"),
+            eval_scoring.Row("routing/none-1", r(3, 3, 0), r(3, 3, 0)),
         ]
         report = ReportTest().render(rows)
         self.assertIn("3 flagged cases re-run 10 more times per side", report)
@@ -2363,26 +1328,26 @@ class FindingsTest(unittest.TestCase):
     BASE_SHA = "0123456789abcdef0123456789abcdef01234567"
     HEAD_SHA = "fedcba9876543210fedcba9876543210fedcba98"
 
-    ROUTING = run_evals.RoutingCase(id="routing/doc-templates-1", prompt="write a readme",
+    ROUTING = h.RoutingCase(id="routing/doc-templates-1", prompt="write a readme",
                                     targets=frozenset({"unslop", "doc-templates"}))
-    BEHAVIOR = run_evals.BehaviorCase(
+    BEHAVIOR = h.BehaviorCase(
         id="behavior/spec-asks-first", prompt="spec it", allowed_tools=(), timeout=60,
         stage=False, asserts=({"tool_not_called": ["Write"]},), fixture=None)
-    PASSING = run_evals.RoutingCase(id="routing/why", prompt="why is this here",
+    PASSING = h.RoutingCase(id="routing/why", prompt="why is this here",
                                     targets=frozenset({"why"}))
 
     def outcome(self, case, side, n, passed, *, counted=True, plugins=()):
-        verdict = run_evals.Verdict(passed, counted, "ok" if passed else f"fail {side} {n}")
-        evidence = run_evals.RunEvidence(routes=("unslop",), calls=("Read: a.md",),
-                                         final_text=f"{side} {n}") if counted else None
-        return run_evals.Outcome(case.id, side, verdict, plugins, "claude-sonnet-5-5", n, evidence)
+        verdict = h.Verdict(passed, counted, "ok" if passed else f"fail {side} {n}")
+        evidence = eval_results.RunEvidence(routes=("unslop",), calls=("Read: a.md",),
+                                            final_text=f"{side} {n}") if counted else None
+        return eval_results.Outcome(case.id, side, verdict, plugins, "claude-sonnet-5-5", n, evidence)
 
     def findings(self, cases, outcomes):
         plan = claude_plan(cases)
-        setup = run_evals.Setup(self.BASE_SHA, {"claude": plan}, [])
-        results = {"claude": (run_evals.rows_of(cases, outcomes), outcomes)}
-        return run_evals.findings_of(run_evals.Report(
-            setup, results, "main", self.HEAD_SHA, True, 3, True))
+        setup = eval_runner.Setup(self.BASE_SHA, {"claude": plan}, [])
+        results = {"claude": (eval_scoring.rows_of(cases, outcomes), outcomes)}
+        return eval_reporting.findings_of(eval_runner.build_report(
+            setup, results, ROOT, "main", self.HEAD_SHA, True, 3, True))
 
     def test_header_names_both_sides_the_model_and_the_plugins(self):
         found = self.findings([self.PASSING], [
@@ -2460,20 +1425,20 @@ class RunOutputsTest(unittest.TestCase):
     def run_evals(self, tmp: Path, passed: bool, findings: Path | None) -> str:
         def fake_evaluate(plans, sides, runs, jobs):
             cases = plans["claude"].cases
-            verdict = run_evals.Verdict(passed, True, "stub")
-            outcomes = [run_evals.Outcome(c.id, s, verdict, (), "claude-sonnet-5-5", n,
-                                          run_evals.RunEvidence((), (), "reply"))
+            verdict = h.Verdict(passed, True, "stub")
+            outcomes = [eval_results.Outcome(c.id, s, verdict, (), "claude-sonnet-5-5", n,
+                                          eval_results.RunEvidence((), (), "reply"))
                         for c in cases for s in ("base", "head") for n in range(1, runs + 1)]
-            return {"claude": (run_evals.rows_of(cases, outcomes), outcomes)}
+            return {"claude": (eval_scoring.rows_of(cases, outcomes), outcomes)}
 
         out = tmp / f"report-{findings is not None}.md"
         args = argparse.Namespace(dry_run=False, only=None, base="main", env_file=None, runs=2, jobs=1,
                                   model=None, out=str(out),
                                   findings=str(findings) if findings else None)
-        setup = run_evals.Setup("0" * 40, {"claude": claude_plan(run_evals.load_cases(ROOT))}, [])
+        setup = eval_runner.Setup("0" * 40, {"claude": claude_plan(eval_cases.load_cases(ROOT))}, [])
         with patch.object(run_evals, "preflight", return_value=setup), \
-                patch.object(run_evals, "eval_sides", return_value=contextlib.nullcontext()), \
-                patch.object(run_evals, "evaluate", side_effect=fake_evaluate), \
+                patch.object(eval_runner, "eval_sides", return_value=contextlib.nullcontext()), \
+                patch.object(eval_runner, "evaluate", side_effect=fake_evaluate), \
                 contextlib.redirect_stderr(io.StringIO()) as self.stderr:
             run_evals.run(args)
         return out.read_text()
@@ -2508,12 +1473,12 @@ class RunOutputsTest(unittest.TestCase):
 
 class CheckEvalReportTest(unittest.TestCase):
     def test_full_combined_runner_report_passes(self):
-        body = run_evals.render_report(CombinedTest().sample())
+        body = eval_reporting.render_report(CombinedTest().sample())
         self.assertTrue(check_eval_report.has_report(body, {"claude", "codex"}))
 
     def test_one_report_must_cover_every_required_harness_in_full(self):
         single = ReportTest().render([])
-        partial = run_evals.render_report(CombinedTest().sample(False))
+        partial = eval_reporting.render_report(CombinedTest().sample(False))
         self.assertTrue(check_eval_report.has_report(single, {"claude"}))
         self.assertFalse(check_eval_report.has_report(single, {"claude", "codex"}))
         self.assertFalse(check_eval_report.has_report(single + partial, {"codex"}))
@@ -2553,7 +1518,7 @@ class CheckEvalReportTest(unittest.TestCase):
     def test_check_uses_only_pr_changes_even_when_base_and_checkout_differ(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            run_evals.prepare_fixture(None, root, stage=False)
+            eval_fixtures.prepare_fixture(None, root, stage=False)
 
             def commit(*paths):
                 for path in paths:
@@ -2565,7 +1530,7 @@ class CheckEvalReportTest(unittest.TestCase):
 
             def check(head, body=""):
                 env = {**os.environ, "PR_BASE": base, "PR_HEAD": head, "PR_BODY": body}
-                result = subprocess.run([sys.executable, str(SCRIPTS / "check-eval-report.py")],
+                result = subprocess.run([sys.executable, "-B", str(SCRIPTS / "check-eval-report.py")],
                                         cwd=root, env=env, capture_output=True, text=True)
                 return result.returncode
 
@@ -2581,9 +1546,621 @@ class CheckEvalReportTest(unittest.TestCase):
             self.assertEqual(check(claude), 1)
             self.assertEqual(check(claude, ReportTest().render([])), 0)
             self.assertEqual(check(shared, ReportTest().render([])), 1)
-            self.assertEqual(check(shared, run_evals.render_report(CombinedTest().sample())), 0)
+            self.assertEqual(check(shared, eval_reporting.render_report(CombinedTest().sample())), 0)
             self.assertEqual(check(shared, "evals: n/a — typo only"), 0)
             self.assertNotEqual(check("--help"), 0)
+
+
+# --- Characterization: frozen output of the original runner -----------------
+#
+# Each test below replays fixed evidence through the runner and compares the
+# result with a golden file under evals/characterization/, frozen from the
+# pre-extraction runner named in that directory's README. The goldens are the
+# parity contract for the eval runner refactor: an extraction updates where
+# these tests find a symbol or patch the process boundary, never the goldens.
+
+CHARACTERIZATION = ROOT / "evals" / "characterization"
+# Set only to freeze the goldens at the revision the README records.
+UPDATE_CHARACTERIZATION = os.environ.get("UPDATE_CHARACTERIZATION") == "1"
+# Synthetic credentials. Every report and findings file must omit them.
+CLAUDE_SENTINEL = "characterization-claude-credential-7e1f"
+CODEX_SENTINEL = "characterization-codex-credential-4b9d"
+SENTINELS = (CLAUDE_SENTINEL, CODEX_SENTINEL)
+FIXED_BASE_SHA = "b" * 40
+FIXED_HEAD_SHA = "c" * 40
+
+
+class Golden(unittest.TestCase):
+    maxDiff = None
+
+    def golden(self, name: str, actual: str) -> None:
+        path = CHARACTERIZATION / name
+        if UPDATE_CHARACTERIZATION:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(actual)
+        self.assertEqual(actual, path.read_text(),
+                         f"{name} differs from the original runner's output")
+
+    def golden_json(self, name: str, data: object) -> None:
+        self.golden(name, json.dumps(data, indent=2) + "\n")
+
+    def assert_no_sentinel(self, *texts: str) -> None:
+        for text in texts:
+            for sentinel in SENTINELS:
+                self.assertNotIn(sentinel, text)
+
+
+def verdict_data(verdict) -> dict:
+    return {"passed": verdict.passed, "counted": verdict.counted,
+            "unsupported": verdict.unsupported, "detail": verdict.detail}
+
+
+def rate_data(rate) -> dict:
+    return {"passes": rate.passes, "counted": rate.counted, "errors": rate.errors,
+            "text": str(rate), "passing": rate.passing}
+
+
+def claude_result(line_list, *, exit_status=0, timed_out=False, route_window=3):
+    parser = eval_claude.ClaudeParser(route_window)
+    for line in line_list:
+        if parser.feed(line):
+            break
+    return parser.finish(exit_status, timed_out)
+
+
+def claude_answer(text: str) -> str:
+    return json.dumps({"type": "result", "is_error": False, "result": text})
+
+
+class CharacterizeCLIOptionsTest(Golden):
+    """Every public flag: its spelling, default, choices, and help."""
+
+    def test_flags_defaults_and_help_match_the_original_runner(self):
+        captured = []
+        original = argparse.ArgumentParser.parse_args
+
+        def capture(parser, *args, **kwargs):
+            captured.append(parser)
+            return original(parser, *args, **kwargs)
+
+        with patch.object(argparse.ArgumentParser, "parse_args", autospec=True,
+                          side_effect=capture):
+            defaults = run_evals.parse_args([])
+        [parser] = captured
+        options = [{
+            "flags": action.option_strings, "dest": action.dest,
+            "default": str(action.default) if isinstance(action.default, Path) else action.default,
+            "choices": list(action.choices) if action.choices else None,
+            "type": getattr(action.type, "__name__", None), "metavar": action.metavar,
+            "nargs": action.nargs, "required": action.required, "help": action.help,
+        } for action in parser._actions]
+        self.golden_json("cli-options.json", {
+            "description": parser.description, "epilog": parser.epilog,
+            "options": options, "defaults": vars(defaults),
+        })
+        for argv in (["--runs", "0"], ["--jobs", "-1"], ["--harness", "gemini"],
+                     ["--codex-auth", "key"], ["--codex-effort", "max"]):
+            with self.subTest(argv=argv), contextlib.redirect_stderr(io.StringIO()), \
+                    self.assertRaises(SystemExit) as stop:
+                run_evals.parse_args(argv)
+            self.assertEqual(stop.exception.code, 2)
+
+
+class CharacterizeScoringTest(Golden):
+    """Rates, statuses, Fisher p-values, confirmation decisions, and exits."""
+
+    RATES = [(0, 0, 0), (0, 1, 2), (1, 1, 0), (2, 3, 0), (1, 3, 2), (3, 3, 0), (0, 3, 0),
+             (2, 2, 1), (8, 13, 0), (12, 13, 0), (13, 13, 0), (2, 13, 0), (4, 13, 0), (0, 13, 0)]
+
+    def test_status_p_value_and_confirmation_grid(self):
+        Rate = eval_scoring.Rate
+        grid = []
+        for base in self.RATES:
+            for head in self.RATES:
+                a, b = Rate(*base), Rate(*head)
+                grid.append({
+                    "base": str(a), "head": str(b), "status": eval_scoring.status(a, b),
+                    "confirmed_status": eval_scoring.confirmed_status(a, b),
+                    "p_value": eval_scoring.gap_p_value(a, b),
+                })
+        rates = {str(Rate(*r)): rate_data(Rate(*r)) for r in self.RATES}
+        verdicts = [h.Verdict(True, True, "pass"), h.Verdict(False, True, "fail"),
+                    h.Verdict(False, True, "timeout"), h.Verdict(False, False, "error"),
+                    h.UnsupportedAssertion("cannot observe").verdict()]
+        rate_of = {"".join("PFTEU"[i] for i in chosen): rate_data(eval_scoring.Rate.of(
+                       verdicts[i] for i in chosen))
+                   for chosen in ((0, 0, 1), (0, 2, 3), (3, 3, 0), (4, 0, 0), (4, 4, 4), (0, 1, 2, 3, 4))}
+        statuses = ("PASS", "FAIL", "FIXED", "REGRESSION", "UNSTABLE", "INCONCLUSIVE", "UNSUPPORTED")
+        exits = {"+".join(combo) or "(none)": eval_scoring.exit_code(combo)
+                 for combo in [(), *[(s,) for s in statuses], ("REGRESSION", "UNSUPPORTED"),
+                               ("PASS", "REGRESSION"), ("FIXED", "UNSTABLE", "INCONCLUSIVE")]}
+        self.golden_json("scoring.json", {
+            "constants": {"confirm_statuses": list(eval_scoring.CONFIRM_STATUSES),
+                          "confirm_runs": eval_scoring.CONFIRM_RUNS,
+                          "confirm_alpha": eval_scoring.CONFIRM_ALPHA,
+                          "routing_timeout": eval_results.ROUTING_TIMEOUT,
+                          "behavior_timeout": eval_results.DEFAULT_BEHAVIOR_TIMEOUT,
+                          "shell_timeout": eval_results.SHELL_ASSERT_TIMEOUT,
+                          "report_version": eval_reporting.REPORT_VERSION,
+                          "harnesses": list(eval_results.HARNESSES)},
+            "rates": rates, "rate_of": rate_of, "grid": grid, "exit_codes": exits,
+        })
+
+
+class CharacterizeVerdictTest(Golden):
+    """Recorded and synthetic evidence judged against every assertion type."""
+
+    def behavior(self, *asserts, case_id="behavior/x"):
+        return h.BehaviorCase(id=case_id, prompt="p", allowed_tools=(), timeout=60,
+                                      stage=False, asserts=asserts, fixture=None)
+
+    def routing(self, *targets):
+        return h.RoutingCase(id="routing/x", prompt="p", targets=frozenset(targets))
+
+    def test_verdicts_over_recordings_and_synthetic_evidence(self):
+        claude_routing = ["route-skill", "route-read", "route-agent", "no-route", "window", "error"]
+        claude_behavior = ["subagent", "fork", "plain-answer", "command-denied"]
+        routing_cases = {"none": self.routing(), "why": self.routing("why"),
+                         "security-analyst": self.routing("security-analyst"),
+                         "docker-or-git": self.routing("docker-best-practices", "git-conventions"),
+                         "alpha": self.routing("alpha"), "beta": self.routing("beta")}
+        behavior_cases = {
+            "order-native-positive": self.behavior({"order": {"first": "Bash:-m unittest", "before": "Edit"}}),
+            "order-native-missing-first": self.behavior({"order": {"first": "Write", "before": "Read"}}),
+            "order-native-wrong-order": self.behavior({"order": {"first": "Edit", "before": "Bash"}}),
+            "order-action": self.behavior({"order": {"first": "file_read", "before": "file_edit"}}),
+            "order-action-ambiguous": self.behavior(
+                {"order": {"first": "file_edit:note", "before": "file_edit:copy"}}),
+            "order-skill-load": self.behavior({"order": {"first": "skill_load:alpha",
+                                                         "before": "final_response"}}),
+            "action-called-read": self.behavior({"action_called": "file_read"}),
+            "action-called-agent": self.behavior({"action_called": "agent_start:debugger"}),
+            "action-not-called-edit": self.behavior({"action_not_called": ["file_edit", "shell:rm "]}),
+            "tool-not-called-read": self.behavior({"tool_not_called": ["Read"]}),
+            "tool-not-called-agent": self.behavior({"tool_not_called": ["Task"]}),
+            "final-text": self.behavior({"final_text": {"match": ["(?i)fixed|retries|done"],
+                                                        "not_match": ["TODO"]}}),
+            "final-text-miss": self.behavior({"final_text": {"match": ["^Nothing like this$"]}}),
+            "prose": self.behavior({"prose": {"source": "final_text"}}),
+            "no-paths": self.behavior({"no_paths": ["*.orig"]}),
+        }
+        synthetic = {
+            "claude-timeout": claude_result(
+                [assistant_tool_use("Read", {"file_path": "a.py"}, None)],
+                exit_status=-9, timed_out=True, route_window=None),
+            "claude-nonzero-exit": claude_result([claude_answer("done")], exit_status=1,
+                                                 route_window=None),
+            "claude-skill-read": claude_result([
+                assistant_tool_use("Read", {"file_path": "$CLAUDE_CONFIG_DIR/skills/why/SKILL.md"},
+                                   None, "read"),
+                tool_result("read"), claude_answer("done")]),
+        }
+        table = []
+
+        def judge(source, name, case, result):
+            with tempfile.TemporaryDirectory() as scratch:
+                verdict = eval_assertions.judge(case, result, Path(scratch), {})
+            table.append({"evidence": source, "case": name, **verdict_data(verdict)})
+
+        for recording in claude_routing:
+            result = read_recording(recording)
+            for name, case in routing_cases.items():
+                judge(f"claude/{recording}", name, case, result)
+        for recording in claude_behavior:
+            result = read_recording(recording, route_window=None)
+            for name, case in behavior_cases.items():
+                judge(f"claude/{recording}", name, case, result)
+        for recording in ("routing", "no-route", "edit", "error"):
+            for name, case in routing_cases.items():
+                judge(f"codex/{recording}", name, case, codex_replay(recording, case))
+            for name, case in behavior_cases.items():
+                judge(f"codex/{recording}", name, case, codex_replay(recording, case))
+        for source, result in synthetic.items():
+            for name, case in {**routing_cases, **behavior_cases}.items():
+                judge(source, name, case, result)
+        self.golden_json("verdicts.json", table)
+        outcomes = {(row["evidence"], row["case"]): row for row in table}
+        # Independent anchors: an agent route passes, atomic edits cannot be
+        # ordered, a timeout counts as a failure and an error does not count.
+        self.assertTrue(outcomes[("claude/route-agent", "security-analyst")]["passed"])
+        self.assertTrue(outcomes[("codex/edit", "order-action-ambiguous")]["unsupported"])
+        self.assertEqual(outcomes[("claude-timeout", "prose")]["detail"], "timeout")
+        self.assertFalse(outcomes[("claude/error", "why")]["counted"])
+        self.assertTrue(outcomes[("codex/routing", "tool-not-called-read")]["unsupported"])
+
+
+def write_suite(root: Path, side: str) -> None:
+    """A minimal suite revision. The probe skill names its side."""
+    for name in ("why", "probe", "docker-best-practices"):
+        skill = root / "skills" / name / "SKILL.md"
+        skill.parent.mkdir(parents=True)
+        skill.write_text(f"---\nname: {name}\ndescription: Characterization {name}.\n---\n"
+                         + (f"side: {side}\n" if name == "probe" else ""))
+    claude = root / "platforms/claude"
+    claude.mkdir(parents=True)
+    (claude / "CLAUDE.md").write_text("# Claude\n")
+    (claude / "settings.json.example").write_text("{}")
+    codex = root / "platforms/codex"
+    (codex / "skills").mkdir(parents=True)
+    (codex / "AGENTS.md").write_text("# Codex\n")
+    for name in ("why", "probe"):
+        (codex / "skills" / name).symlink_to(f"../../../skills/{name}")
+    git_out(root, "init", "-q")
+
+
+class Step:
+    """One scripted run: a stream, its exit status, and whether it timed out,
+    or an exception raised where the process would start."""
+
+    def __init__(self, lines=(), *, recording=None, exit_status=0, timed_out=False, raises=None):
+        self.lines, self.recording = list(lines), recording
+        self.exit_status, self.timed_out, self.raises = exit_status, timed_out, raises
+
+    def stream(self, skills: Path) -> list[str]:
+        if self.recording:
+            lines = (RECORDINGS / f"{self.recording}.jsonl").read_text().splitlines()
+        else:
+            lines = self.lines
+        return [line.replace("{skills}", str(skills)) for line in lines]
+
+
+class ReplayProcess:
+    def __init__(self, lines, returncode):
+        self.stdout = iter(lines)
+        self.returncode = returncode
+
+
+def codex_item(item_id, item_type, **fields) -> list[str]:
+    item = {"id": item_id, "type": item_type}
+    return [json.dumps({"type": "item.started", "item": {**item, "status": "in_progress"}}),
+            json.dumps({"type": "item.completed", "item": {**item, **fields}})]
+
+
+def codex_answer(text: str) -> list[str]:
+    return [json.dumps({"type": "item.completed", "item": {
+        "id": "answer", "type": "agent_message", "phase": "final_answer", "text": text}}),
+        json.dumps({"type": "turn.completed"})]
+
+
+def codex_skill_read(name: str) -> list[str]:
+    path = "{skills}/" + name + "/SKILL.md"
+    output = f"---\\nname: {name}\\n"
+    return [*codex_item("read", "command_execution", command=f"cat {path}",
+                        aggregated_output=output, exit_code=0, status="completed"),
+            *codex_answer("Read it.")]
+
+
+# Per harness and case: the case, then the steps each side plays, one letter
+# per run. The first three runs are the main pass; the rest are confirmation.
+def replay_scenario():
+    sentinel_stream = [
+        assistant_tool_use("Bash", {"command": f"echo {CLAUDE_SENTINEL}"}, None, "bash"),
+        tool_result("bash"),
+        claude_answer(f"token {CLAUDE_SENTINEL} handled"),
+    ]
+    reproduce_first = [
+        assistant_tool_use("Bash", {"command": "python3 -m unittest"}, None, "test"),
+        tool_result("test"),
+        assistant_tool_use("Edit", {"file_path": "discount.py"}, "toolu_sub", "edit"),
+        tool_result("edit"), claude_answer("Fixed. The boundary now counts."),
+    ]
+    edit_first = [
+        assistant_tool_use("Edit", {"file_path": "discount.py"}, None, "edit"),
+        tool_result("edit"),
+        assistant_tool_use("Bash", {"command": "python3 -m unittest"}, None, "test"),
+        tool_result("test"), claude_answer("Changed the discount."),
+    ]
+    window = [assistant_tool_use("Read", {"file_path": name}, None, name)
+              for name in ("a.py", "b.py", "c.py")]
+    window += [tool_result(name) for name in ("a.py", "b.py", "c.py")]
+    why_read = [
+        assistant_tool_use("Read", {"file_path": "$CLAUDE_CONFIG_DIR/skills/why/SKILL.md"},
+                           None, "read"),
+        tool_result("read"), claude_answer("Because."),
+    ]
+    behavior = lambda case_id, prompt, *asserts, **extra: h.BehaviorCase(
+        id=case_id, prompt=prompt, allowed_tools=extra.get("allowed_tools", ()),
+        timeout=60, stage=False, asserts=asserts, fixture=None)
+    routing = lambda case_id, prompt, *targets: h.RoutingCase(case_id, prompt, frozenset(targets))
+    claude = {
+        "agent": (routing("routing/security-analyst", "audit the deps", "security-analyst"),
+                  {"P": Step([assistant_tool_use("Agent", {"subagent_type": "security-analyst"},
+                                                 None)], exit_status=-15),
+                   "F": Step([claude_answer("Dependencies look current.")])},
+                  "PPP" + "P" * 10, "FPF" + "PPPPPPPFFF"),
+        "why": (routing("routing/why", "why is this here", "why"),
+                {"P": Step(why_read), "F": Step(window, exit_status=-15)},
+                "PPP" + "PFPFPFPFPF", "FPF" + "PFFPFFPFFF"),
+        "none": (routing("routing/none-1", "what is a process"),
+                 {"P": Step(recording="no-route"),
+                  "F": Step([assistant_tool_use("Skill", {"skill": "why"}, None),
+                             claude_answer("Because.")])},
+                 "PPP", "PPF"),
+        "order": (behavior("behavior/reproduce-first", "fix the discount bug",
+                           {"order": {"first": "Bash:-m unittest", "before": "Edit"}},
+                           {"final_text": {"match": ["^Fixed"]}}),
+                  {"P": Step(reproduce_first), "F": Step(edit_first)},
+                  "PPP" + "P" * 10, "FFF" + "F" * 10),
+        "errors": (behavior("behavior/errors", "explain the retry change",
+                            {"tool_not_called": ["Edit"]}, {"final_text": {"match": ["^Retries"]}}),
+                   {"E": Step(recording="route-read"),
+                    "T": Step(recording="plain-answer", exit_status=-9, timed_out=True),
+                    "X": Step(raises=f"spawn failed with {CLAUDE_SENTINEL}"),
+                    "C": Step(recording="command-denied"),
+                    "P": Step(recording="plain-answer")},
+                   "EET", "XCP"),
+        "sentinel": (behavior("behavior/sentinel", "rotate the token",
+                              {"final_text": {"match": ["REDACTED"], "not_match": ["credential"]}}),
+                     {"P": Step(sentinel_stream)}, "PPP", "PPP"),
+        "grants": (behavior("behavior/claude-grants", "clean up", {"final_text": {"match": ["."]}},
+                            allowed_tools=("Bash(rm *)",)),
+                   {"P": Step([claude_answer("done")])}, "PPP", "PPP"),
+    }
+    codex = {
+        "why": (routing("routing/why", "why is this here", "why"),
+                {"P": Step(codex_skill_read("why")),
+                 "F": Step(recording="codex/no-route")},
+                "PPP", "PFP"),
+        "none": (routing("routing/none-1", "what is a process"),
+                 {"F": Step(recording="codex/no-route")}, "FFF", "FFF"),
+        "order": (behavior("behavior/reproduce-first", "fix the discount bug",
+                           {"order": {"first": "file_edit:note", "before": "file_edit:copy"}}),
+                  {"P": Step(recording="codex/edit")}, "PPP", "PPP"),
+        "native": (behavior("behavior/native-tools", "look but do not touch",
+                            {"tool_not_called": ["Edit"]}),
+                   {"P": Step(codex_answer("Looked."))}, "PPP", "PPP"),
+        "errors": (behavior("behavior/errors", "explain the retry change",
+                            {"final_text": {"match": ["^Retries"]}}),
+                   {"E": Step(recording="codex/error", exit_status=1),
+                    "T": Step(recording="codex/edit", exit_status=-9, timed_out=True),
+                    "P": Step(codex_answer(f"Retries stop after three. {CODEX_SENTINEL}"))},
+                   "EEP", "TTP"),
+        "sentinel": (behavior("behavior/sentinel", "rotate the token",
+                              {"final_text": {"match": ["REDACTED"]}}),
+                     {"P": Step(codex_answer(f"token {CODEX_SENTINEL} handled")),
+                      "X": Step(raises=f"codex crashed near {CODEX_SENTINEL}")},
+                     "PPX", "PPP"),
+    }
+    return {"claude": claude, "codex": codex}
+
+
+class CharacterizeReplayTest(Golden):
+    """Replay scripted evidence through evaluate() with only the harness
+    process faked, then render the report and both findings formats."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        directory = Path(tmp.name)
+        bin_dir = directory / "bin"
+        bin_dir.mkdir()
+        for name in ("claude", "codex"):
+            (bin_dir / name).write_text("#!/bin/sh\nexit 1\n")
+            (bin_dir / name).chmod(0o755)
+        self.enterContext(patch.dict(os.environ, {"PATH": f"{bin_dir}:{os.defpath}",
+                                                  "HOME": str(directory)}, clear=True))
+        self.sides = eval_runner.Sides(eval_runner.Side("base", directory / "base"),
+                                     eval_runner.Side("head", directory / "head"))
+        for side in (self.sides.base, self.sides.head):
+            write_suite(side.root, side.name)
+
+    def replay(self):
+        scenario = replay_scenario()
+        scripts = {}
+        plans = {}
+        for name, cases in scenario.items():
+            for case, steps, base, head in cases.values():
+                scripts[(name, case.prompt)] = (steps, {"base": base, "head": head})
+        plans["claude"] = eval_runner.Plan(
+            eval_claude.ClaudeHarness(), h.Options(auth={"ANTHROPIC_API_KEY": CLAUDE_SENTINEL}),
+            [c for c, *_ in scenario["claude"].values()], ["--harness all"],
+            {"routing/codex-only": "Claude cannot observe this"},
+            {"behavior/native-tools": f"Codex only ({CLAUDE_SENTINEL})"}, "claude-test")
+        plans["codex"] = eval_runner.Plan(
+            eval_codex.CodexHarness(), h.Options("gpt-example", "high", {"CODEX_API_KEY": CODEX_SENTINEL}),
+            [c for c, *_ in scenario["codex"].values()], ["--harness all"],
+            {"behavior/claude-only": f"Codex cannot observe this ({CODEX_SENTINEL})"},
+            {"behavior/claude-grants": "Claude only"}, "codex-test")
+        counts: dict[tuple[str, str, str], int] = {}
+
+        @contextlib.contextmanager
+        def replay_process(invocation, scratch, timeout, *, stderr=subprocess.DEVNULL):
+            env = invocation.env
+            harness = "claude" if "CLAUDE_CONFIG_DIR" in env else "codex"
+            config = Path(env["CLAUDE_CONFIG_DIR"] if harness == "claude" else env["CODEX_HOME"])
+            skills = config / "skills"
+            side = "head" if "side: head" in (skills / "probe/SKILL.md").read_text() else "base"
+            argv = invocation.argv
+            prompt = argv[argv.index("-p") + 1] if harness == "claude" else argv[-1]
+            key = (harness, prompt, side)
+            counts[key] = counts.get(key, 0) + 1
+            steps, letters = scripts[(harness, prompt)]
+            step = steps[letters[side][counts[key] - 1]]
+            if step.raises:
+                raise RuntimeError(step.raises)
+            timed_out = threading.Event()
+            if step.timed_out:
+                timed_out.set()
+            yield ReplayProcess(step.stream(skills), step.exit_status), timed_out
+
+        with patch.object(eval_execution, "live_process", replay_process), \
+                refuse_model_clis() as refused, contextlib.redirect_stderr(io.StringIO()) as progress, warnings.catch_warnings():
+            # A run that fails to start leaves its parser's inotify queue to the collector.
+            warnings.simplefilter("ignore", ResourceWarning)
+            results = eval_runner.evaluate(plans, self.sides, runs=3, jobs=1)
+        self.assertEqual(refused, [])
+        report = eval_runner.build_report(eval_runner.Setup(FIXED_BASE_SHA, plans, []), results, ROOT, "main",
+                                  FIXED_HEAD_SHA, True, 3, True)
+        return report, progress.getvalue(), counts
+
+    def test_the_replay_fakes_the_process_where_run_process_looks_it_up(self):
+        self.assertIs(eval_execution.run_process.__globals__, vars(eval_execution))
+        self.assertIn("live_process", eval_execution.run_process.__code__.co_names)
+
+    def test_an_unfaked_run_is_refused_before_a_model_cli_starts(self):
+        case = h.RoutingCase(id="routing/why", prompt="p", targets=frozenset({"why"}))
+        plan = eval_runner.Plan(eval_claude.ClaudeHarness(),
+                              h.Options(auth={"ANTHROPIC_API_KEY": "tok-example"}),
+                              [case], [], {}, {}, "claude-test")
+        with refuse_model_clis() as refused, warnings.catch_warnings():
+            warnings.simplefilter("ignore", ResourceWarning)
+            outcome = eval_runner.run_one(case, self.sides.head, plan, n=1)
+        self.assertEqual([Path(cmd).name for cmd in refused], ["claude"])
+        self.assertFalse(outcome.verdict.counted)
+
+    def test_replayed_evidence_reproduces_reports_findings_and_decisions(self):
+        report, progress, counts = self.replay()
+        # The one variable value: each Codex run's temporary configuration home.
+        codex_home = re.compile(re.escape(tempfile.gettempdir()) + r"/eval-codex-\w+")
+        markdown = codex_home.sub("<CODEX_HOME>", eval_reporting.render_report(report))
+        findings = codex_home.sub("<CODEX_HOME>",
+                                  json.dumps(eval_reporting.findings_of(report), indent=2))
+        statuses = [r.status for rows, _ in report.results.values() for r in rows]
+        decisions = {name: {r.case_id: {"base": rate_data(r.base), "head": rate_data(r.head),
+                                        "initial": r.initial, "status": r.status,
+                                        "rechecked": r.rechecked, "unsupported": r.unsupported}
+                            for r in rows}
+                     for name, (rows, _) in report.results.items()}
+        runs = {f"{harness} {side} {prompt}": n for (harness, prompt, side), n in sorted(counts.items())}
+        self.assert_no_sentinel(markdown, findings, progress)
+        self.golden("replay-report.md", markdown)
+        self.golden("replay-findings.json", findings + "\n")
+        self.golden("replay-progress.txt", progress)
+        self.golden_json("replay-decisions.json", {
+            "exit_code": eval_scoring.exit_code(statuses), "rows": decisions, "runs": runs,
+            "comparisons": eval_reporting.comparisons(report.results, report.context.harnesses),
+        })
+        data = json.loads(findings)
+        # Independent anchors, from the scripts above rather than the runner.
+        claude = decisions["claude"]
+        self.assertEqual((claude["routing/security-analyst"]["status"],
+                          claude["routing/security-analyst"]["initial"]), ("UNSTABLE", "REGRESSION"))
+        self.assertEqual((claude["routing/why"]["status"], claude["routing/why"]["initial"]),
+                         ("FAIL", "REGRESSION"))
+        self.assertEqual(claude["behavior/reproduce-first"]["status"], "REGRESSION")
+        self.assertEqual(claude["behavior/errors"]["status"], "INCONCLUSIVE")
+        self.assertEqual(claude["behavior/claude-grants"]["status"], "UNSUPPORTED")
+        self.assertEqual(runs["claude base fix the discount bug"], 13)
+        self.assertEqual(runs["claude head what is a process"], 3)
+        self.assertEqual(eval_scoring.exit_code(statuses), 2)
+        self.assertTrue(data["cases"], "Claude triage JSON lists the cases needing triage")
+        self.assertIn("<REDACTED>", findings)
+
+
+class CharacterizeRedactionTest(Golden):
+    """Sentinels placed in every string a report or findings file carries,
+    without the redaction that run_one and run_process apply first."""
+
+    def test_no_sentinel_reaches_markdown_or_either_findings_format(self):
+        both = f"{CLAUDE_SENTINEL} and {CODEX_SENTINEL}"
+        case = h.BehaviorCase(
+            id="behavior/leak", prompt="p", allowed_tools=(), timeout=60, stage=False,
+            asserts=({"final_text": {"match": ["x"]}},), fixture=None)
+        plans = {
+            "claude": eval_runner.Plan(eval_claude.ClaudeHarness(),
+                                     h.Options(auth={"ANTHROPIC_API_KEY": CLAUDE_SENTINEL}),
+                                     [case], [], {"routing/gap": both}, {"behavior/x": both},
+                                     f"claude {both}"),
+            "codex": eval_runner.Plan(eval_codex.CodexHarness(),
+                                    h.Options(f"model-{CODEX_SENTINEL}", None,
+                                              {"CODEX_API_KEY": CODEX_SENTINEL}),
+                                    [case], [], {}, {}, ""),
+        }
+        results = {}
+        for name in plans:
+            outcomes = []
+            for side in ("base", "head"):
+                for n, (passed, counted) in enumerate(((False, True), (False, True), (False, False)), 1):
+                    result = h.RunResult(
+                        (h.ToolCall("Bash", {"command": f"echo {both}"}, None),), (both,),
+                        f"answer {both}", "result", 0, "none" if counted else "error",
+                        (f"plugin-{CLAUDE_SENTINEL}",), f"model-{CLAUDE_SENTINEL}" if name == "claude" else "",
+                        actions=(h.Action("shell", f"echo {both}", 1, "command", {"command": both}),
+                                 h.Action("final_response", f"answer {both}", 2, "message")),
+                        system_skills=(both,), isolation_warnings=(f"warning {both}",))
+                    verdict = h.Verdict(passed, counted, f"error: {both}" if not counted else f"fail {both}")
+                    evidence = eval_results.RunEvidence.of(result, subagents=True) if counted else None
+                    outcomes.append(eval_results.Outcome(case.id, side, verdict, result.plugins,
+                                                      result.model, n, evidence, result))
+            results[name] = eval_scoring.rows_of([case], outcomes), outcomes
+        report = eval_runner.build_report(eval_runner.Setup(FIXED_BASE_SHA, plans, []), results, ROOT, "main",
+                                  FIXED_HEAD_SHA, False, 3, True)
+        markdown = eval_reporting.render_report(report)
+        found = eval_reporting.findings_of(report)
+        self.assertTrue(found["cases"])
+        self.assertTrue(found["harnesses"]["claude"]["cases"])
+        self.assertTrue(found["harnesses"]["codex"]["cases"])
+        for text in (markdown, json.dumps(found["cases"]),
+                     json.dumps(found["harnesses"]), json.dumps(found)):
+            self.assert_no_sentinel(text)
+            self.assertIn("<REDACTED>", text)
+        self.golden("redaction-report.md", markdown)
+        self.golden_json("redaction-findings.json", found)
+
+
+class CharacterizeCLITest(OfflineSuite, Golden):
+    """The real CLI against stub harnesses: report, findings, progress, exit."""
+
+    def normalize(self, text: str) -> str:
+        sha = git_out(self.root, "rev-parse", "HEAD").strip()
+        return (text.replace(sha, "<SHA>").replace(sha[:12], "<SHA12>")
+                .replace(str(self.directory), "<TMP>"))
+
+    def run_cli(self, *args):
+        return subprocess.run([*self.command, "--jobs", "1", *args],
+                              capture_output=True, text=True, timeout=60)
+
+    def test_confirmed_regression_report_findings_and_exit(self):
+        self.stub("claude", """
+revision=$(cat "$CLAUDE_CONFIG_DIR/skills/probe/SKILL.md")
+answer=ok
+if [ "$revision" = head ]; then answer=wrong; fi
+cat <<EOF
+{"type":"system","subtype":"init","model":"claude-stub","plugins":[]}
+{"type":"result","result":"$answer $revision $ANTHROPIC_API_KEY"}
+EOF
+""")
+        self.stub("codex", """
+revision=$(cat "$CODEX_HOME/skills/probe/SKILL.md")
+cat <<EOF
+{"type":"item.completed","item":{"id":"a","type":"agent_message","phase":"final_answer","text":"ok $revision $CODEX_API_KEY"}}
+{"type":"turn.completed"}
+EOF
+""")
+        result = self.run_cli()
+        self.assertEqual(result.returncode, 1, result.stderr)
+        findings = self.findings.read_text()
+        self.assertNotIn("placeholder", result.stdout + result.stderr + findings)
+        self.golden("cli-regression-report.md", self.normalize(result.stdout))
+        self.golden("cli-regression-findings.json", self.normalize(findings) + "\n")
+        self.golden("cli-regression-stderr.txt", self.normalize(result.stderr))
+        self.assert_clean()
+
+    def test_unavailable_evidence_exits_two(self):
+        self.stub("claude", """echo '{"type":"result","result":"ok"}'""")
+        self.stub("codex", """echo '{"type":"turn.completed"}'""")
+        result = self.run_cli()
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.golden("cli-unsupported-report.md", self.normalize(result.stdout))
+        self.golden("cli-unsupported-findings.json", self.normalize(self.findings.read_text()) + "\n")
+        self.assert_clean()
+
+    def test_dry_run_plan_and_setup_errors(self):
+        outputs = {}
+        for name, args in (("dry-run", ["--dry-run"]),
+                           ("dry-run-models", ["--dry-run", "--harness", "codex",
+                                               "--codex-model", "gpt-example", "--codex-effort", "low"]),
+                           ("only-nothing", ["--only", "routing/nothing"]),
+                           ("model-ambiguous", ["--model", "m", "--harness", "all"]),
+                           ("bad-base", ["--base", "no-such-ref"])):
+            result = self.run_cli(*args)
+            outputs[name] = {"exit": result.returncode, "stdout": self.normalize(result.stdout),
+                             "stderr": self.normalize(result.stderr)}
+        self.golden_json("cli-plans-and-setup-errors.json", outputs)
+        self.assertEqual(outputs["dry-run"]["exit"], 0)
+        self.assertEqual({outputs[k]["exit"] for k in ("only-nothing", "model-ambiguous", "bad-base")},
+                         {2})
+        self.assert_clean()
 
 
 if __name__ == "__main__":

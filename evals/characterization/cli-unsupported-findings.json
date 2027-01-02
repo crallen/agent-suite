@@ -1,0 +1,613 @@
+{
+  "version": 2,
+  "base": {
+    "ref": "HEAD",
+    "sha": "<SHA>"
+  },
+  "head": {
+    "sha": "<SHA>",
+    "dirty": true
+  },
+  "runs": 3,
+  "full": false,
+  "harnesses": {
+    "claude": {
+      "model": "default",
+      "effort": "default",
+      "version": "claude-test",
+      "plugins": [],
+      "warnings": [],
+      "excluded": {},
+      "unsupported": {},
+      "cases": [
+        {
+          "id": "behavior/probe",
+          "tier": "behavior",
+          "status": "PASS",
+          "base": "3/3",
+          "head": "3/3",
+          "prompt": "Check the probe.",
+          "targets": null,
+          "asserts": [
+            {
+              "final_text": {
+                "match": [
+                  "^ok"
+                ]
+              }
+            },
+            {
+              "shell": {
+                "run": "test -z \"$ANTHROPIC_API_KEY$CLAUDE_CODE_OAUTH_TOKEN$CODEX_API_KEY\" && echo clean",
+                "match": [
+                  "^clean$"
+                ]
+              }
+            }
+          ],
+          "case_file": "evals/behavior/probe/case.yaml",
+          "runs": [
+            {
+              "side": "base",
+              "n": 1,
+              "passed": true,
+              "counted": true,
+              "detail": "every assertion holds",
+              "plugins": [],
+              "evidence": {
+                "routes": [],
+                "calls": [],
+                "final_text": "ok"
+              },
+              "unsupported": false,
+              "actions": [
+                {
+                  "kind": "final_response",
+                  "subject": "ok",
+                  "sequence": 1,
+                  "native_type": "result",
+                  "parent_tool_use_id": null
+                }
+              ],
+              "routes": [],
+              "final_text": "ok",
+              "error_class": "none",
+              "stop": "result",
+              "exit_status": 0,
+              "system_skills": [],
+              "isolation_warnings": [],
+              "capabilities": {
+                "actions": [
+                  "agent_start",
+                  "file_edit",
+                  "file_read",
+                  "final_response",
+                  "shell",
+                  "skill_load"
+                ],
+                "gaps": {},
+                "unopened": [],
+                "complete_routing": true,
+                "native_tools": true,
+                "permissions": [
+                  "git-write",
+                  "read-only",
+                  "workspace-write"
+                ]
+              }
+            },
+            {
+              "side": "base",
+              "n": 2,
+              "passed": true,
+              "counted": true,
+              "detail": "every assertion holds",
+              "plugins": [],
+              "evidence": {
+                "routes": [],
+                "calls": [],
+                "final_text": "ok"
+              },
+              "unsupported": false,
+              "actions": [
+                {
+                  "kind": "final_response",
+                  "subject": "ok",
+                  "sequence": 1,
+                  "native_type": "result",
+                  "parent_tool_use_id": null
+                }
+              ],
+              "routes": [],
+              "final_text": "ok",
+              "error_class": "none",
+              "stop": "result",
+              "exit_status": 0,
+              "system_skills": [],
+              "isolation_warnings": [],
+              "capabilities": {
+                "actions": [
+                  "agent_start",
+                  "file_edit",
+                  "file_read",
+                  "final_response",
+                  "shell",
+                  "skill_load"
+                ],
+                "gaps": {},
+                "unopened": [],
+                "complete_routing": true,
+                "native_tools": true,
+                "permissions": [
+                  "git-write",
+                  "read-only",
+                  "workspace-write"
+                ]
+              }
+            },
+            {
+              "side": "base",
+              "n": 3,
+              "passed": true,
+              "counted": true,
+              "detail": "every assertion holds",
+              "plugins": [],
+              "evidence": {
+                "routes": [],
+                "calls": [],
+                "final_text": "ok"
+              },
+              "unsupported": false,
+              "actions": [
+                {
+                  "kind": "final_response",
+                  "subject": "ok",
+                  "sequence": 1,
+                  "native_type": "result",
+                  "parent_tool_use_id": null
+                }
+              ],
+              "routes": [],
+              "final_text": "ok",
+              "error_class": "none",
+              "stop": "result",
+              "exit_status": 0,
+              "system_skills": [],
+              "isolation_warnings": [],
+              "capabilities": {
+                "actions": [
+                  "agent_start",
+                  "file_edit",
+                  "file_read",
+                  "final_response",
+                  "shell",
+                  "skill_load"
+                ],
+                "gaps": {},
+                "unopened": [],
+                "complete_routing": true,
+                "native_tools": true,
+                "permissions": [
+                  "git-write",
+                  "read-only",
+                  "workspace-write"
+                ]
+              }
+            },
+            {
+              "side": "head",
+              "n": 1,
+              "passed": true,
+              "counted": true,
+              "detail": "every assertion holds",
+              "plugins": [],
+              "evidence": {
+                "routes": [],
+                "calls": [],
+                "final_text": "ok"
+              },
+              "unsupported": false,
+              "actions": [
+                {
+                  "kind": "final_response",
+                  "subject": "ok",
+                  "sequence": 1,
+                  "native_type": "result",
+                  "parent_tool_use_id": null
+                }
+              ],
+              "routes": [],
+              "final_text": "ok",
+              "error_class": "none",
+              "stop": "result",
+              "exit_status": 0,
+              "system_skills": [],
+              "isolation_warnings": [],
+              "capabilities": {
+                "actions": [
+                  "agent_start",
+                  "file_edit",
+                  "file_read",
+                  "final_response",
+                  "shell",
+                  "skill_load"
+                ],
+                "gaps": {},
+                "unopened": [],
+                "complete_routing": true,
+                "native_tools": true,
+                "permissions": [
+                  "git-write",
+                  "read-only",
+                  "workspace-write"
+                ]
+              }
+            },
+            {
+              "side": "head",
+              "n": 2,
+              "passed": true,
+              "counted": true,
+              "detail": "every assertion holds",
+              "plugins": [],
+              "evidence": {
+                "routes": [],
+                "calls": [],
+                "final_text": "ok"
+              },
+              "unsupported": false,
+              "actions": [
+                {
+                  "kind": "final_response",
+                  "subject": "ok",
+                  "sequence": 1,
+                  "native_type": "result",
+                  "parent_tool_use_id": null
+                }
+              ],
+              "routes": [],
+              "final_text": "ok",
+              "error_class": "none",
+              "stop": "result",
+              "exit_status": 0,
+              "system_skills": [],
+              "isolation_warnings": [],
+              "capabilities": {
+                "actions": [
+                  "agent_start",
+                  "file_edit",
+                  "file_read",
+                  "final_response",
+                  "shell",
+                  "skill_load"
+                ],
+                "gaps": {},
+                "unopened": [],
+                "complete_routing": true,
+                "native_tools": true,
+                "permissions": [
+                  "git-write",
+                  "read-only",
+                  "workspace-write"
+                ]
+              }
+            },
+            {
+              "side": "head",
+              "n": 3,
+              "passed": true,
+              "counted": true,
+              "detail": "every assertion holds",
+              "plugins": [],
+              "evidence": {
+                "routes": [],
+                "calls": [],
+                "final_text": "ok"
+              },
+              "unsupported": false,
+              "actions": [
+                {
+                  "kind": "final_response",
+                  "subject": "ok",
+                  "sequence": 1,
+                  "native_type": "result",
+                  "parent_tool_use_id": null
+                }
+              ],
+              "routes": [],
+              "final_text": "ok",
+              "error_class": "none",
+              "stop": "result",
+              "exit_status": 0,
+              "system_skills": [],
+              "isolation_warnings": [],
+              "capabilities": {
+                "actions": [
+                  "agent_start",
+                  "file_edit",
+                  "file_read",
+                  "final_response",
+                  "shell",
+                  "skill_load"
+                ],
+                "gaps": {},
+                "unopened": [],
+                "complete_routing": true,
+                "native_tools": true,
+                "permissions": [
+                  "git-write",
+                  "read-only",
+                  "workspace-write"
+                ]
+              }
+            }
+          ],
+          "permissions": "read-only",
+          "fixture": null,
+          "timeout": 300.0,
+          "stage": false,
+          "allowed_tools": [],
+          "unsupported": null,
+          "confirmation": null
+        }
+      ]
+    },
+    "codex": {
+      "model": "default",
+      "effort": "default",
+      "version": "codex-test",
+      "plugins": [],
+      "warnings": [],
+      "excluded": {},
+      "unsupported": {},
+      "cases": [
+        {
+          "id": "behavior/probe",
+          "tier": "behavior",
+          "status": "UNSUPPORTED",
+          "base": null,
+          "head": null,
+          "prompt": "Check the probe.",
+          "targets": null,
+          "asserts": [
+            {
+              "final_text": {
+                "match": [
+                  "^ok"
+                ]
+              }
+            },
+            {
+              "shell": {
+                "run": "test -z \"$ANTHROPIC_API_KEY$CLAUDE_CODE_OAUTH_TOKEN$CODEX_API_KEY\" && echo clean",
+                "match": [
+                  "^clean$"
+                ]
+              }
+            }
+          ],
+          "case_file": "evals/behavior/probe/case.yaml",
+          "runs": [
+            {
+              "side": "base",
+              "n": 1,
+              "passed": false,
+              "counted": false,
+              "detail": "Cannot observe final_response",
+              "plugins": [],
+              "evidence": null,
+              "unsupported": true,
+              "actions": [],
+              "routes": [],
+              "final_text": "",
+              "error_class": "none",
+              "stop": "result",
+              "exit_status": 0,
+              "system_skills": [],
+              "isolation_warnings": [],
+              "capabilities": {
+                "actions": [
+                  "file_edit",
+                  "file_read",
+                  "shell",
+                  "skill_load"
+                ],
+                "gaps": {},
+                "unopened": [],
+                "complete_routing": false,
+                "native_tools": false,
+                "permissions": [
+                  "read-only",
+                  "workspace-write"
+                ]
+              }
+            },
+            {
+              "side": "base",
+              "n": 2,
+              "passed": false,
+              "counted": false,
+              "detail": "Cannot observe final_response",
+              "plugins": [],
+              "evidence": null,
+              "unsupported": true,
+              "actions": [],
+              "routes": [],
+              "final_text": "",
+              "error_class": "none",
+              "stop": "result",
+              "exit_status": 0,
+              "system_skills": [],
+              "isolation_warnings": [],
+              "capabilities": {
+                "actions": [
+                  "file_edit",
+                  "file_read",
+                  "shell",
+                  "skill_load"
+                ],
+                "gaps": {},
+                "unopened": [],
+                "complete_routing": false,
+                "native_tools": false,
+                "permissions": [
+                  "read-only",
+                  "workspace-write"
+                ]
+              }
+            },
+            {
+              "side": "base",
+              "n": 3,
+              "passed": false,
+              "counted": false,
+              "detail": "Cannot observe final_response",
+              "plugins": [],
+              "evidence": null,
+              "unsupported": true,
+              "actions": [],
+              "routes": [],
+              "final_text": "",
+              "error_class": "none",
+              "stop": "result",
+              "exit_status": 0,
+              "system_skills": [],
+              "isolation_warnings": [],
+              "capabilities": {
+                "actions": [
+                  "file_edit",
+                  "file_read",
+                  "shell",
+                  "skill_load"
+                ],
+                "gaps": {},
+                "unopened": [],
+                "complete_routing": false,
+                "native_tools": false,
+                "permissions": [
+                  "read-only",
+                  "workspace-write"
+                ]
+              }
+            },
+            {
+              "side": "head",
+              "n": 1,
+              "passed": false,
+              "counted": false,
+              "detail": "Cannot observe final_response",
+              "plugins": [],
+              "evidence": null,
+              "unsupported": true,
+              "actions": [],
+              "routes": [],
+              "final_text": "",
+              "error_class": "none",
+              "stop": "result",
+              "exit_status": 0,
+              "system_skills": [],
+              "isolation_warnings": [],
+              "capabilities": {
+                "actions": [
+                  "file_edit",
+                  "file_read",
+                  "shell",
+                  "skill_load"
+                ],
+                "gaps": {},
+                "unopened": [],
+                "complete_routing": false,
+                "native_tools": false,
+                "permissions": [
+                  "read-only",
+                  "workspace-write"
+                ]
+              }
+            },
+            {
+              "side": "head",
+              "n": 2,
+              "passed": false,
+              "counted": false,
+              "detail": "Cannot observe final_response",
+              "plugins": [],
+              "evidence": null,
+              "unsupported": true,
+              "actions": [],
+              "routes": [],
+              "final_text": "",
+              "error_class": "none",
+              "stop": "result",
+              "exit_status": 0,
+              "system_skills": [],
+              "isolation_warnings": [],
+              "capabilities": {
+                "actions": [
+                  "file_edit",
+                  "file_read",
+                  "shell",
+                  "skill_load"
+                ],
+                "gaps": {},
+                "unopened": [],
+                "complete_routing": false,
+                "native_tools": false,
+                "permissions": [
+                  "read-only",
+                  "workspace-write"
+                ]
+              }
+            },
+            {
+              "side": "head",
+              "n": 3,
+              "passed": false,
+              "counted": false,
+              "detail": "Cannot observe final_response",
+              "plugins": [],
+              "evidence": null,
+              "unsupported": true,
+              "actions": [],
+              "routes": [],
+              "final_text": "",
+              "error_class": "none",
+              "stop": "result",
+              "exit_status": 0,
+              "system_skills": [],
+              "isolation_warnings": [],
+              "capabilities": {
+                "actions": [
+                  "file_edit",
+                  "file_read",
+                  "shell",
+                  "skill_load"
+                ],
+                "gaps": {},
+                "unopened": [],
+                "complete_routing": false,
+                "native_tools": false,
+                "permissions": [
+                  "read-only",
+                  "workspace-write"
+                ]
+              }
+            }
+          ],
+          "permissions": "read-only",
+          "fixture": null,
+          "timeout": 300.0,
+          "stage": false,
+          "allowed_tools": [],
+          "unsupported": "Cannot observe final_response",
+          "confirmation": null
+        }
+      ]
+    }
+  },
+  "comparisons": {
+    "behavior/probe": "NOT COMPARABLE"
+  },
+  "model": "default",
+  "plugins": [],
+  "cases": []
+}

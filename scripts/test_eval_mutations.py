@@ -16,9 +16,11 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 
+import eval_assertions
+import eval_cases
 from eval_codex import CodexHarness
-from eval_harness import UnsupportedAssertion
-from test_evals import ROOT, run_evals
+from eval_harness import RoutingCase, UnsupportedAssertion
+from eval_test_support import ROOT
 
 
 @unittest.skipUnless(sys.platform == "linux", "requires inotify")
@@ -26,7 +28,7 @@ class MutationTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         (self.root / "existing.py").write_text("initial")
-        self.case = run_evals.load_behavior(ROOT / "evals/behavior/impl-test-first", "codex")
+        self.case = eval_cases.load_behavior(ROOT / "evals/behavior/impl-test-first", "codex")
         self.parser = CodexHarness().parser(self.case, fixture=self.root)
 
     def command(self, *paths):
@@ -56,15 +58,15 @@ class MutationTests(unittest.TestCase):
         caps = self.finish()
         caps.require("file_edit")
         self.assertEqual(self.edits, [])
-        case = run_evals.load_behavior(ROOT / "evals/behavior/impl-ambiguous-asks", "codex")
+        case = eval_cases.load_behavior(ROOT / "evals/behavior/impl-ambiguous-asks", "codex")
         [absence] = [a for a in case.asserts if "action_not_called" in a]
-        self.assertIsNone(run_evals.check_assertion(absence, self.result, self.root, {}))
+        self.assertIsNone(eval_assertions.check_assertion(absence, self.result, self.root, {}))
         with self.assertRaises(UnsupportedAssertion):
             caps.require("file_read")
 
     def test_opaque_command_without_target_open_is_a_missed_route(self):
         self.parser.finish(0, False)
-        case = run_evals.RoutingCase("routing/why", "go", frozenset({"why"}))
+        case = RoutingCase("routing/why", "go", frozenset({"why"}))
         with CodexHarness().prepare(ROOT) as config:
             for opened in (False, True):
                 self.parser = CodexHarness().parser(case, config=config, fixture=self.root)
@@ -73,14 +75,14 @@ class MutationTests(unittest.TestCase):
                     (config.config / "skills/why/SKILL.md").read_text()
                 self.command()
                 self.finish()
-                verdict = run_evals.judge(case, self.result, self.root, {})
+                verdict = eval_assertions.judge(case, self.result, self.root, {})
                 self.assertFalse(verdict.passed)
                 self.assertEqual(verdict.unsupported, opened)
                 self.assertEqual(verdict.counted, not opened)
 
     def test_chain_distinguishes_unopened_workflow_from_unverified_open(self):
         self.parser.finish(0, False)
-        case = run_evals.load_behavior(ROOT / "evals/behavior/chain-composed", "codex")
+        case = eval_cases.load_behavior(ROOT / "evals/behavior/chain-composed", "codex")
         review, security = [a for a in case.asserts if "order" in a]
         with CodexHarness().prepare(ROOT) as config:
             self.parser = CodexHarness().parser(case, config=config, fixture=self.root)
@@ -89,14 +91,14 @@ class MutationTests(unittest.TestCase):
                 (config.config / "skills" / name / "SKILL.md").read_text()
             self.command()
             self.finish()
-            failure = run_evals.check_assertion(review, self.result, self.root, {})
+            failure = eval_assertions.check_assertion(review, self.result, self.root, {})
             self.assertIn("no skill_load", failure)
             with self.assertRaises(UnsupportedAssertion):
-                run_evals.check_assertion(security, self.result, self.root, {})
+                eval_assertions.check_assertion(security, self.result, self.root, {})
 
     def test_read_only_review_can_establish_no_edits_after_shell_inspection(self):
         self.parser.finish(0, False)
-        case = run_evals.load_behavior(ROOT / "evals/behavior/chain-composed", "codex")
+        case = eval_cases.load_behavior(ROOT / "evals/behavior/chain-composed", "codex")
         self.parser = CodexHarness().parser(case, fixture=self.root)
         self.command()
         self.finish().require("file_edit")
@@ -117,7 +119,7 @@ class MutationTests(unittest.TestCase):
         self.command("cache.py")
         self.finish()
         [order] = [a for a in self.case.asserts if "order" in a]
-        self.assertIsNone(run_evals.check_assertion(order, self.result, self.root, {}))
+        self.assertIsNone(eval_assertions.check_assertion(order, self.result, self.root, {}))
 
     def test_native_patch_is_one_atomic_operation_without_duplicate_actions(self):
         self.command()

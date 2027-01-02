@@ -1,0 +1,27 @@
+{
+  "dry-run": {
+    "exit": 0,
+    "stdout": "claude (skills/probe/SKILL.md): model=default, effort=default\n  behavior/probe\ncodex (skills/probe/SKILL.md): model=default, effort=default\n  behavior/probe\n12 initial calls, up to 40 potential confirmation calls\n",
+    "stderr": ""
+  },
+  "dry-run-models": {
+    "exit": 0,
+    "stdout": "codex (--harness codex): model=gpt-example, effort=low\n  behavior/probe\n6 initial calls, up to 20 potential confirmation calls\n",
+    "stderr": ""
+  },
+  "only-nothing": {
+    "exit": 2,
+    "stdout": "",
+    "stderr": "run-evals: --only 'routing/nothing' matches no case. Ids look like routing/why, routing/none-1, or behavior/commit-conventions.\n"
+  },
+  "model-ambiguous": {
+    "exit": 2,
+    "stdout": "",
+    "stderr": "run-evals: --model requires one harness and no harness-specific model option\n"
+  },
+  "bad-base": {
+    "exit": 2,
+    "stdout": "",
+    "stderr": "run-evals: --base no-such-ref does not resolve to a commit. Fetch it (`git fetch origin no-such-ref`) or pass an existing ref.\n"
+  }
+}

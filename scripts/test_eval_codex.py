@@ -18,18 +18,14 @@ sys.dont_write_bytecode = True
 
 from eval_codex import CodexHarness
 from eval_harness import BehaviorCase, Options, RoutingCase, UnsupportedAssertion
+from eval_test_support import RECORDINGS, codex_replay
 
-RECORDINGS = Path(__file__).resolve().parents[1] / "evals/recordings/codex"
 ROUTE = RoutingCase("route", "test", frozenset({"alpha"}))
 BEHAVIOR = BehaviorCase("test", "test", (), 10, False, (), None)
 
 
 def replay(name, case=BEHAVIOR):
-    parser = CodexHarness().parser(case)
-    for line in (RECORDINGS / f"{name}.jsonl").read_text().splitlines():
-        if parser.feed(line):
-            break
-    return parser.finish(None, False)
+    return codex_replay(name, case)
 
 
 class StreamTests(unittest.TestCase):
@@ -74,7 +70,7 @@ class StreamTests(unittest.TestCase):
         self.assertEqual(failed.error_class, "error")
         self.assertIn("no-such-model", failed.final_text)
         parser = CodexHarness().parser(BEHAVIOR)
-        for line in (RECORDINGS / "edit.jsonl").read_text().splitlines()[:-1]:
+        for line in (RECORDINGS / "codex" / "edit.jsonl").read_text().splitlines()[:-1]:
             parser.feed(line)
         self.assertEqual(parser.finish(0, False).error_class, "error")
         self.assertEqual(parser.finish(-15, True).error_class, "timeout")
