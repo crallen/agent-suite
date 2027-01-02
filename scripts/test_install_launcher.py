@@ -180,6 +180,21 @@ class UpdateHandoffTest(Installed):
         self.assertIn("up to date", result.stdout)
         self.assertEqual((self.paths.manifest.read_bytes(), self.lock.read_bytes()), state)
 
+    def test_an_update_with_nothing_to_activate_finishes_an_interrupted_cli_promotion(self):
+        newer = self.publish("skills/architecture/SKILL.md", "newer\n")
+        self.assertExit(0, self.launcher("update"))
+        ib.point_cli(self.paths, self.first)  # as if killed after the transaction, before promotion
+
+        preview = self.launcher("update", "--dry-run")
+        self.assertExit(0, preview)
+        self.assertEqual(self.cli_version(), self.first)
+        result = self.launcher("update")
+
+        self.assertExit(0, result)
+        self.assertIn(f"the CLI now runs the installer of {newer}", result.stdout)
+        self.assertEqual(self.cli_version(), newer)
+        self.assertEqual(self.manifest().history[-1].revision, newer)
+
     def test_a_dry_run_never_runs_the_candidate_and_a_failed_candidate_keeps_the_cli(self):
         marker = self.home / "candidate-ran"
         candidate = self.publish("scripts/install.py",

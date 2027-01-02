@@ -508,7 +508,9 @@ def _update(outcome: Outcome, args: argparse.Namespace, ctx: Context) -> None:
     pin_moves = outcome.pin is not None and outcome.pin["changes"]
     if (candidate.sha == manifest.current and _linked_version(paths, paths.current) == manifest.current
             and not plan.changes and not pin_moves and outcome.pending_recovery is None):
-        outcome.messages.append(f"up to date: {candidate.sha} is installed and healthy; nothing was changed")
+        promoted = not args.dry_run and ctx.writer is not None and _finish_promotion(outcome, ctx, candidate.sha)
+        rest = "only the CLI promotion was finished" if promoted else "nothing was changed"
+        outcome.messages.append(f"up to date: {candidate.sha} is installed and healthy; {rest}")
         return
     if args.dry_run:
         outcome.messages.append(f"dry run: {len(plan.changes)} changes planned to activate {candidate.sha}; "
@@ -759,6 +761,35 @@ def _hand_off(outcome: Outcome, args: argparse.Namespace, ctx: Context, version:
         outcome.messages.extend(f"the CLI stays at {writer.revision}: {problem}" for problem in problems)
     else:
         outcome.messages.append(f"the CLI now runs the installer of {version.sha}")
+
+
+def _finish_promotion(outcome: Outcome, ctx: Context, sha: str) -> bool:
+    """Promote the already-active version `sha` to the CLI when an earlier update stopped before doing so.
+
+    A crash after the handed-off transaction committed leaves `cli` or the
+    launcher on the previous installer; with nothing left to activate, the
+    next update completes the promotion it would otherwise never retry.
+    Returns whether it promoted.
+    """
+    import install_bootstrap as ib
+    import install_launcher
+    import install_versions as iv
+
+    paths = ctx.paths
+    try:
+        points = ib.inspect_entry_points(paths, sha, (paths.version(sha) / ib.LAUNCHER_SOURCE).read_bytes())
+    except (ib.BootstrapError, OSError) as error:
+        outcome.messages.append(f"the CLI was not checked against {sha}: {error}")
+        return False
+    if not (points.create_cli or points.replace_cli or points.create_launcher or points.replace_launcher):
+        return False
+    problems = install_launcher.promote_cli(paths, _read_manifest(paths), sha, keep=iv.KEEP_PREVIOUS)
+    if problems:
+        outcome.messages.extend(f"the CLI stays at {_linked_version(paths, paths.cli)}: {problem}"
+                                for problem in problems)
+        return False
+    outcome.messages.append(f"the CLI now runs the installer of {sha}")
+    return True
 
 
 def _report_upstream(outcome: Outcome, ctx: Context, manifest: Manifest) -> None:
