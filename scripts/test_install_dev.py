@@ -387,6 +387,22 @@ class Disable(Sandbox):
         self.assertIsNone(self.disable().plan)
         self.assertEqual(self.world(), before)
 
+    def test_without_a_stable_version_the_remedy_is_uninstall_not_disable(self):
+        self.home = self.root / "dev-only-home"
+        self.home.mkdir()
+        self.paths = install_state.resolve_paths({"HOME": str(self.home)})
+        self.enable()
+        self.assertIsNone(self.manifest().current)
+        with self.assertRaises(dev.DevError) as raised:
+            self.disable()
+        self.assertIn("agent-suite uninstall --harness codex", str(raised.exception))
+        self.assertNotIn("dev disable", str(raised.exception))
+        os.rename(self.checkout, self.root / "moved")
+        found = self.diagnosis()
+        self.assertEqual(found.health, dev.BROKEN_OVERRIDE)
+        self.assertIn("agent-suite uninstall --harness codex", found.remedy)
+        self.assertNotIn("dev disable", found.remedy)
+
     def test_disabling_an_uninstalled_harness_is_refused(self):
         with it.session(self.paths, WRITER) as tx:
             tx.apply(ip.plan(self.paths, tx.manifest, ip.Request(uninstall=("codex",))), now=NOW)

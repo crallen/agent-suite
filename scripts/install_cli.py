@@ -662,7 +662,9 @@ def _dev_enable(outcome: Outcome, args: argparse.Namespace, ctx: Context) -> Non
         _dev_dry_run(outcome, plan)
         return
     with it.session(ctx.paths, _require_writer(ctx), lock_file=_lock_path(args)) as tx:
-        change = install_dev.enable(tx, args.harness, checkout.root)
+        plan = install_dev.plan_enable(tx.paths, tx.manifest, args.harness, checkout)
+        with _seeding(outcome, plan.settings) as seeds:
+            change = install_dev.enable(tx, args.harness, checkout.root, verifiers=[s.verify for s in seeds])
     _dev_changed(outcome, change.plan, f"{args.harness} now uses {checkout.root}")
 
 
@@ -679,7 +681,11 @@ def _dev_disable(outcome: Outcome, args: argparse.Namespace, ctx: Context) -> No
         _dev_dry_run(outcome, install_dev.plan_disable(ctx.paths, manifest, args.harness))
         return
     with it.session(ctx.paths, _require_writer(ctx), lock_file=_lock_path(args)) as tx:
-        change = install_dev.disable(tx, args.harness)
+        record = tx.manifest.harnesses.get(args.harness)
+        settings = (install_dev.plan_disable(tx.paths, tx.manifest, args.harness).settings
+                    if record is not None and record.mode == "development" else {})
+        with _seeding(outcome, settings) as seeds:
+            change = install_dev.disable(tx, args.harness, verifiers=[s.verify for s in seeds])
     _dev_changed(outcome, change.plan, f"{args.harness} is back on the stable version")
 
 
@@ -906,6 +912,8 @@ def _guard(outcome: Outcome) -> Iterator[None]:
         raise _Stop(EXIT_DRIFT, str(error)) from None
     except install_lock.PinError as error:
         raise _Stop(EXIT_USAGE, str(error)) from None
+    except install_settings.SettingsError as error:  # seeding failed; the seeds were removed
+        raise _Stop(EXIT_RESTORED, f"{error}; the previous state was restored") from None
     except it.TransactionAborted as error:
         raise _Stop(EXIT_RESTORED, f"{error}; the previous state was restored") from None
     except it.RecoveryError as error:
@@ -1098,6 +1106,28 @@ def _seed(harness: str, requirements: SettingsRequirements, seeds: list[_Seed]) 
         raise
     if report.seeded:
         seeds.append(_Seed(harness, requirements, digest, created_parent))
+
+
+@contextlib.contextmanager
+def _seeding(outcome: Outcome, settings: Mapping[str, SettingsRequirements]) -> Iterator[list[_Seed]]:
+    """Seed absent settings files for the transaction run inside, as install and repair do.
+
+    The transaction verifies each seeded file through the yielded seeds'
+    `verify`; if it does not commit, the seeds are removed again. After it
+    commits, each harness's settings are reported.
+    """
+    seeds: list[_Seed] = []
+    try:
+        for harness, requirements in sorted(settings.items()):
+            _seed(harness, requirements, seeds)
+        yield seeds
+    except BaseException:
+        _unseed(seeds)
+        raise
+    seeded = {s.harness for s in seeds}
+    for harness, requirements in sorted(settings.items()):
+        report = install_settings.check_settings(requirements)
+        outcome.settings.append(_settings_json(harness, dataclasses.replace(report, seeded=harness in seeded)))
 
 
 def _unseed(seeds: Sequence[_Seed]) -> None:

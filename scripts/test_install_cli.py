@@ -852,6 +852,19 @@ class DevCommandTest(Versions):
         self.assertFalse(os.path.lexists(self.home / ".codex/skills/dev-only"))
         self.assertEqual(self.lock.read_bytes(), pin)
 
+    def test_enabling_an_uninstalled_claude_seeds_and_verifies_its_settings(self):
+        self.assertExit(0, self.cli("uninstall", "--harness", "claude", version=None))
+        settings = self.home / ".claude/settings.json"
+        settings.unlink()
+        code, report = self.cli_json("dev", "enable", "claude", "--source", str(self.checkout), version=None)
+        self.assertEqual(code, 0, report)
+        self.assertEqual(stat.S_IMODE(settings.stat().st_mode), 0o600)
+        self.assertEqual([(s["harness"], s["seeded"]) for s in report["settings"]], [("claude", True)])
+        self.assertExit(0, self.cli("check", "--harness", "claude", version=None))
+        settings.unlink()
+        self.assertExit(0, self.cli("dev", "disable", "claude", version=None))
+        self.assertTrue(settings.exists())
+
     def test_enable_dry_run_writes_nothing(self):
         before = snapshot(self.home)
         code, report = self.cli_json("dev", "enable", "codex", "--source", str(self.checkout), "--dry-run",

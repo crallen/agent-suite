@@ -74,12 +74,12 @@ class InvalidCheckout(DevError):
 class BrokenOverride(DevError):
     """A harness in development whose checkout is missing or invalid; return to stable is offered."""
 
-    def __init__(self, harness: str, source: str, reason: str) -> None:
+    def __init__(self, harness: str, source: str, reason: str, stable: bool = True) -> None:
         self.harness = harness
         self.source = source
         self.problem = f"development checkout {source} {reason}"
         super().__init__(f"{harness} is in development on {source}, which {reason}. "
-                         f"{return_to_stable(harness)}", install_cli.EXIT_DRIFT)
+                         f"{return_to_stable(harness, stable)}", install_cli.EXIT_DRIFT)
 
 
 class OverrideBlocked(DevError):
@@ -96,9 +96,22 @@ class NotInstalled(DevError):
         super().__init__(f"{harness} is not installed", install_cli.EXIT_DRIFT)
 
 
-def return_to_stable(harness: str) -> str:
+def return_to_stable(harness: str, stable: bool = True) -> str:
+    """The way back for a harness whose override is broken; without a stable version, removal."""
+    if not stable:
+        return (f"No stable version is installed to return it to: restore the checkout and run "
+                f"`agent-suite repair --harness {harness}`, or run `agent-suite uninstall --harness {harness}` "
+                "to remove it.")
     return (f"Run `agent-suite dev disable {harness}` to return it to the stable version, or restore "
             f"the checkout and run `agent-suite repair --harness {harness}`.")
+
+
+class NoStableVersion(DevError):
+    """A development harness cannot return to stable because no stable version is installed."""
+
+    def __init__(self, harness: str) -> None:
+        super().__init__(f"{harness} cannot return to a stable version because none is installed. "
+                         f"{return_to_stable(harness, stable=False)}", install_cli.EXIT_DRIFT)
 
 
 # ---------------------------------------------------------------- checkouts
@@ -249,7 +262,7 @@ def reconcile(tx: it.Session, harness: str, *, verifiers: Sequence[it.Verifier] 
     if record.mode != "development":
         raise DevError(f"{harness} is not in development; repair reconciles stable harnesses",
                        install_cli.EXIT_DRIFT)
-    checkout = _override_checkout(harness, record)
+    checkout = _override_checkout(harness, record, tx.manifest.current is not None)
     plan = ip.plan(tx.paths, tx.manifest, ip.Request(install=(harness,)))
     return Change(harness, _apply(tx, plan, verifiers, now), tx.manifest, checkout)
 
@@ -264,6 +277,8 @@ def disable(tx: it.Session, harness: str, *, verifiers: Sequence[it.Verifier] = 
     record = _record(tx.manifest, harness)
     if record.mode != "development":
         return Change(harness, None, tx.manifest)
+    if tx.manifest.current is None:
+        raise NoStableVersion(harness)
     plan = plan_disable(tx.paths, tx.manifest, harness)
     return Change(harness, _apply(tx, plan, verifiers, now), tx.manifest)
 
@@ -286,14 +301,15 @@ def _record(manifest: Manifest, harness: str) -> HarnessRecord:
     return record
 
 
-def _override_checkout(harness: str, record: HarnessRecord) -> Checkout:
+def _override_checkout(harness: str, record: HarnessRecord, stable: bool = True) -> Checkout:
     assert record.source is not None
     try:
         checkout = inspect_checkout(record.source)
     except InvalidCheckout as error:
-        raise BrokenOverride(harness, record.source, f"is no longer usable: {error.reason}") from None
+        raise BrokenOverride(harness, record.source, f"is no longer usable: {error.reason}", stable) from None
     if str(checkout.root) != record.source:
-        raise BrokenOverride(harness, record.source, f"now resolves to another checkout root, {checkout.root}")
+        raise BrokenOverride(harness, record.source, f"now resolves to another checkout root, {checkout.root}",
+                             stable)
     return checkout
 
 
@@ -347,10 +363,11 @@ def diagnose(paths: Paths, manifest: Manifest, harnesses: Sequence[str] = HARNES
             found.append(_planned(paths, manifest, harness, record, manifest.current, None))
         else:
             try:
-                checkout = _override_checkout(harness, record)
+                checkout = _override_checkout(harness, record, manifest.current is not None)
             except BrokenOverride as error:
                 found.append(Diagnosis(harness, record.mode, record.source, None, BROKEN_OVERRIDE,
-                                       (error.problem,), remedy=return_to_stable(harness)))
+                                       (error.problem,),
+                                       remedy=return_to_stable(harness, manifest.current is not None)))
                 continue
             found.append(_planned(paths, manifest, harness, record, checkout.revision, checkout))
     return tuple(found)
