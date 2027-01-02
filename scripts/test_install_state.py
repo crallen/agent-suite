@@ -186,6 +186,7 @@ class ManifestTest(IsolatedHome):
     def test_a_schema_1_manifest_reads_with_unknown_digests(self) -> None:
         document = self.valid_document()
         document["schema_version"] = 1
+        del document["promotion"]
         document["versions"][SHA_A] = {"provenance": "upstream"}  # as the first standalone installer wrote it
         self.write_raw(json.dumps(document))
         loaded = install_state.read_manifest(self.paths)

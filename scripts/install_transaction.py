@@ -238,7 +238,7 @@ def next_manifest(manifest: Manifest, plan: ip.Plan, *, activated_at: str,
     history = manifest.history
     if plan.changes_current and plan.current_after is not None:
         history = (*history, Activation(plan.current_after, activated_at))
-    return Manifest(tuple(entries), versions, harnesses, plan.current_after, history)
+    return Manifest(tuple(entries), versions, harnesses, plan.current_after, history, manifest.promotion)
 
 
 class Session:

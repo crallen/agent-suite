@@ -13,6 +13,7 @@ network.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import os
 import shutil
@@ -191,7 +192,9 @@ class UpdateHandoffTest(Installed):
     def test_an_update_with_nothing_to_activate_finishes_an_interrupted_cli_promotion(self):
         newer = self.publish("skills/architecture/SKILL.md", "newer\n")
         self.assertExit(0, self.launcher("update"))
-        ib.point_cli(self.paths, self.first)  # as if killed after the transaction, before promotion
+        # As if killed after the transaction committed, before promotion: the marker is still pending.
+        ib.point_cli(self.paths, self.first)
+        install_state.write_manifest(self.paths, dataclasses.replace(self.manifest(), promotion=newer))
 
         preview = self.launcher("update", "--dry-run")
         self.assertExit(0, preview)
@@ -296,7 +299,7 @@ class JournalDispatchTest(Installed):
     def test_a_writer_the_manifest_does_not_record_is_never_run(self):
         newer = self.interrupted_bootstrap()
         marker = self.paths.version(newer) / "scripts/install.py"
-        self.edit_manifest(lambda data: data["versions"].pop(newer))
+        self.edit_manifest(lambda data: (data["versions"].pop(newer), data.update(promotion=None)))
         journal = self.paths.journal.read_bytes()
         result = self.launcher("repair")
         self.assertExit(4, result)

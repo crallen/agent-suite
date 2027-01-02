@@ -451,6 +451,7 @@ def survey(paths: Paths, manifest: Manifest, *, keep: int = KEEP_PREVIOUS,
     protect(_version_named(paths, paths.current), "current link")
     protect(_version_named(paths, paths.cli), "cli")
     protect(pinned, "pinned")
+    protect(manifest.promotion, "pending CLI promotion")
     for writer in writers:
         protect(writer, "running installer")
     pending = it.pending_recovery(paths)

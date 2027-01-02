@@ -730,36 +730,50 @@ def bootstrap(argv: Sequence[str], environ: Mapping[str, str], paths: Paths, che
         _note("uncommitted changes in the checkout are not installed")
 
     if not dry_run:
-        _record_export(paths, sha, digest)
+        _record_export(paths, sha, digest, promote=points.replace_cli or points.replace_launcher)
         if points.create_cli:
             point_cli(paths, sha)
         if points.create_launcher:
             place_launcher(paths, launcher_source)
     code = run_version(version, argv, environ, handoff=sha)
-    if code == install_cli.EXIT_OK and not dry_run and _is_current(paths, sha) \
-            and (points.replace_cli or points.replace_launcher):
-        # The previous CLI stays until the new version has installed, verified and become
-        # current, and until every retained rollback target verifies for the new one.
-        import install_launcher
-        import install_versions
-
-        try:
-            manifest = install_state.read_manifest(paths) or install_state.empty_manifest()
-            problems = install_launcher.promotion_problems(paths, manifest, sha, keep=install_versions.KEEP_PREVIOUS)
-        except install_state.StateError as error:
-            problems = [str(error)]
-        for problem in problems:
-            _note(f"the CLI stays at the previous version: {problem}")
-        if problems:
-            return code
-        if points.replace_cli:
-            point_cli(paths, sha)
-        if points.replace_launcher:
-            place_launcher(paths, launcher_source)
+    if not dry_run and (points.replace_cli or points.replace_launcher):
+        _promote(paths, sha, digest, launcher_source, points, succeeded=code == install_cli.EXIT_OK)
     return code
 
 
-def _record_export(paths: Paths, sha: str, digest: str) -> None:
+def _promote(paths: Paths, sha: str, digest: str, launcher_source: Path, points: EntryPoints, *,
+             succeeded: bool) -> None:
+    """Point `cli` and the launcher at the bootstrapped version once it is current and verifies.
+
+    Until then the previous CLI stays, and state keeps the promotion
+    pending for the next update to finish; a failed run settles it.
+    """
+    import install_launcher
+
+    writer = it.Writer(sha, digest)
+    if not succeeded or not _is_current(paths, sha):
+        install_launcher.settle_promotion(paths, writer, sha)
+        return
+    # The previous CLI also stays while any retained rollback target fails to verify for the new one.
+    import install_versions
+
+    try:
+        manifest = install_state.read_manifest(paths) or install_state.empty_manifest()
+        problems = install_launcher.promotion_problems(paths, manifest, sha, keep=install_versions.KEEP_PREVIOUS)
+    except install_state.StateError as error:
+        problems = [str(error)]
+    for problem in problems:
+        _note(f"the CLI stays at the previous version: {problem}")
+    if problems:
+        return
+    if points.replace_cli:
+        point_cli(paths, sha)
+    if points.replace_launcher:
+        place_launcher(paths, launcher_source)
+    install_launcher.settle_promotion(paths, writer, sha)
+
+
+def _record_export(paths: Paths, sha: str, digest: str, *, promote: bool = False) -> None:
     """Record the exported version before its installer runs, so any journal it writes names a recorded writer.
 
     Recovery dispatch runs only a writer the manifest records with the
@@ -768,13 +782,15 @@ def _record_export(paths: Paths, sha: str, digest: str) -> None:
     its CLI is this version, which recovers its own journal. With a journal
     already pending, nothing is recorded here: the version's installer
     sends that journal to its own writer first. Any other failure is left
-    for that installer to report.
+    for that installer to report. `promote` also marks the version pending
+    promotion to the CLI, settled once it is promoted or has failed.
     """
     if os.path.lexists(paths.journal) or not os.path.lexists(paths.manifest):
         return
     try:
         with it.session(paths, it.Writer(sha, digest)) as tx:
-            tx.record(install_state.record_provenance(tx.manifest, sha, "local", digest))
+            recorded = install_state.record_provenance(tx.manifest, sha, "local", digest)
+            tx.record(dataclasses.replace(recorded, promotion=sha) if promote else recorded)
     except (install_state.StateError, install_state.LockHeldError, it.TransactionError, ValueError, OSError):
         pass
 

@@ -657,6 +657,38 @@ class UpdateTest(Versions):
         self.assertTrue(self.paths.launcher.is_file())
         self.assertIn("now runs the installer", err)
 
+    def test_a_prune_while_a_candidate_is_handed_over_keeps_the_candidate(self):
+        self.install_all()
+        ib.point_cli(self.paths, SHA_A)
+        self.give_installer(SHA_B)
+        candidate = self.candidate_runner()
+
+        def runner(root, argv, environ, *, handoff=None):
+            self.assertExit(0, self.cli("prune", version=None))  # another process, before the child locks
+            return candidate(root, argv, environ, handoff=handoff)
+
+        code, _, err = self.cli("update", version=None,
+                                services=self.services(FakeStore(self.paths, SHA_B), runner))
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.manifest().current, SHA_B)
+        self.assertIsNone(self.manifest().promotion)
+
+    def test_after_rolling_back_the_next_update_never_demotes_the_cli(self):
+        self.give_installer(SHA_A)
+        self.give_installer(SHA_B)
+        self.install_all()
+        ib.point_cli(self.paths, SHA_A)
+        self.assertExit(0, self.cli("update", version=None,
+                                    services=self.services(FakeStore(self.paths, SHA_B), self.candidate_runner())))
+        self.assertEqual(os.readlink(self.paths.cli), str(self.paths.version(SHA_B)))
+        self.assertExit(0, self.cli("rollback", version=None))
+        self.assertEqual(self.manifest().current, SHA_A)
+
+        code, out, err = self.cli("update", version=None, services=self.services(FakeStore(self.paths, SHA_A)))
+        self.assertEqual(code, 0, err)
+        self.assertIn("up to date", out)
+        self.assertEqual(os.readlink(self.paths.cli), str(self.paths.version(SHA_B)))
+
     def test_a_failed_candidate_keeps_the_previous_cli(self):
         self.install_all()
         ib.point_cli(self.paths, SHA_A)

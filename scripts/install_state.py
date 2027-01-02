@@ -237,6 +237,9 @@ class Manifest:
     harnesses: Mapping[str, HarnessRecord] = dataclasses.field(default_factory=dict)
     current: str | None = None
     history: tuple[Activation, ...] = ()
+    # A version handed an operation whose installer is not yet the CLI: kept from pruning,
+    # and the only version a later update may promote to the CLI. Schema 2 only.
+    promotion: str | None = None
 
 
 def empty_manifest() -> Manifest:
@@ -338,6 +341,7 @@ def manifest_to_json(manifest: Manifest) -> dict[str, Any]:
         "harnesses": {name: {"mode": h.mode, "source": h.source} for name, h in sorted(manifest.harnesses.items())},
         "current": manifest.current,
         "history": [{"revision": a.revision, "activated_at": a.activated_at} for a in manifest.history],
+        "promotion": manifest.promotion,
     }
 
 
@@ -359,7 +363,8 @@ class _Malformed(Exception):
 
 
 def _parse_manifest(data: dict[str, Any], schema: int = STATE_SCHEMA_VERSION) -> Manifest:
-    _keys(data, {"schema_version", "entries", "versions", "harnesses", "current", "history"}, "manifest")
+    keys = {"schema_version", "entries", "versions", "harnesses", "current", "history"}
+    _keys(data, keys if schema == 1 else keys | {"promotion"}, "manifest")
 
     versions: dict[str, VersionRecord] = {}
     for sha, record in _mapping(data["versions"], "versions").items():
@@ -432,7 +437,13 @@ def _parse_manifest(data: dict[str, Any], schema: int = STATE_SCHEMA_VERSION) ->
             _timestamp(record["activated_at"], f"history[{index}].activated_at"),
         ))
 
-    return Manifest(tuple(entries), versions, harnesses, current, tuple(history))
+    promotion = data.get("promotion")
+    if promotion is not None:
+        _sha(promotion, "promotion")
+        if promotion not in versions:
+            raise _Malformed(f"promotion {promotion} is not a retained version")
+
+    return Manifest(tuple(entries), versions, harnesses, current, tuple(history), promotion)
 
 
 def _keys(record: dict[str, Any], expected: set[str], where: str) -> None:

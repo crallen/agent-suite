@@ -26,7 +26,11 @@ CLI promotion. The `cli` link and the launcher keep selecting the previous
 installer until the handed-off transaction has verified and committed.
 `promote_cli` then checks that the new installer reads the committed state
 and that every retained rollback target still verifies, and only then points
-`cli` and the launcher at it; otherwise the previous CLI stays.
+`cli` and the launcher at it; otherwise the previous CLI stays. State
+records the handed-over version as `promotion` from before the hand-off
+until the promotion settles (`settle_promotion`): it keeps the version from
+pruning, and it is the only version a later update promotes, so a CLI left on
+a newer installer after a rollback is never demoted.
 
 Journal dispatch. A transaction journal names the installer revision that
 wrote it and a digest of that version's exported tree. Before a mutating
@@ -169,6 +173,23 @@ def promote_cli(paths: Paths, manifest: Manifest, sha: str, *, keep: int) -> lis
     if points.create_launcher or points.replace_launcher:
         ib.place_launcher(paths, launcher)
     return []
+
+
+def settle_promotion(paths: Paths, writer: it.Writer, sha: str) -> None:
+    """Drop the pending promotion of `sha` from state, once it was promoted or can no longer be.
+
+    Best effort: if the lock or state cannot be used now, or a journal is
+    pending, which only a mutating command recovers, the marker stays, and
+    the next update settles it.
+    """
+    if os.path.lexists(paths.journal):
+        return
+    try:
+        with it.session(paths, writer) as tx:
+            if tx.manifest.promotion == sha:
+                tx.record(dataclasses.replace(tx.manifest, promotion=None))
+    except (install_state.StateError, install_state.LockHeldError, it.TransactionError, OSError):
+        pass
 
 
 # ---------------------------------------------------------------- journal dispatch

@@ -580,6 +580,7 @@ class StateMigrationTest(Sandbox):
         self.installed()
         document = json.loads(self.paths.manifest.read_text())
         document["schema_version"] = 1
+        del document["promotion"]
         document["versions"] = {sha: {"provenance": record["provenance"]}
                                 for sha, record in document["versions"].items()}
         self.paths.manifest.write_text(json.dumps(document))

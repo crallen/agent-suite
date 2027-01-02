@@ -446,7 +446,7 @@ class RetentionTest(Versions):
         preview = self.report(self.launcher("prune", "--dry-run", "--json"))
 
         first = next(v for v in preview["versions"] if v["revision"] == self.first)
-        self.assertEqual((first["action"], first["reasons"]), ("keep", ["journal writer"]))
+        self.assertEqual((first["action"], first["reasons"]), ("keep", ["pending CLI promotion", "journal writer"]))
         self.assertExit(0, self.launcher("repair"))  # dispatches recovery to that writer
         self.assertFalse(os.path.lexists(self.paths.journal))
         self.assertStable(fourth)

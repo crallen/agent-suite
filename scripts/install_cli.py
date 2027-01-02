@@ -812,61 +812,72 @@ def _hand_off(outcome: Outcome, args: argparse.Namespace, ctx: Context, version:
     import install_launcher
     import install_versions as iv
 
-    writer = _require_writer(ctx)
-    # Record what this CLI established, so the handed-over installer finds the provenance it needs.
-    with it.session(ctx.paths, writer, lock_file=_lock_path(args)) as tx:
-        try:
-            tx.record(install_state.record_provenance(tx.manifest, version.sha, version.provenance, version.digest))
-        except ValueError as error:
-            raise _Stop(EXIT_DRIFT, str(error)) from None
     import install_bootstrap as ib
 
+    writer = _require_writer(ctx)
     found = ib.tree_digest(version.path)
     if found != version.digest:  # checked again at use: nothing may change it between verification and running
         raise _Stop(EXIT_MANUAL, f"{version.path} no longer matches its verified digest ({found}, verified "
                                  f"{version.digest}); its installer was not run")
+    # Record what this CLI established, so the handed-over installer finds the provenance it needs, and
+    # mark the promotion pending, which keeps the candidate from pruning until it is settled.
+    with it.session(ctx.paths, writer, lock_file=_lock_path(args)) as tx:
+        try:
+            recorded = install_state.record_provenance(tx.manifest, version.sha, version.provenance, version.digest)
+        except ValueError as error:
+            raise _Stop(EXIT_DRIFT, str(error)) from None
+        tx.record(dataclasses.replace(recorded, promotion=version.sha))
     outcome.delegated = True
     code = ctx.services.run_installer(version.path, [*argv, *(["--json"] if args.json else [])], ctx.environ,
                                       handoff=version.sha)
     outcome.exit_code = code
     if code != EXIT_OK:
+        install_launcher.settle_promotion(ctx.paths, writer, version.sha)
         outcome.messages.append(f"the installer of {version.sha} exited {code}; the CLI stays at {writer.revision}")
         return
     problems = install_launcher.promote_cli(ctx.paths, _read_manifest(ctx.paths), version.sha,
                                             keep=iv.KEEP_PREVIOUS)
-    if problems:
+    if problems:  # still pending: the next update retries it
         outcome.messages.extend(f"the CLI stays at {writer.revision}: {problem}" for problem in problems)
     else:
+        install_launcher.settle_promotion(ctx.paths, writer, version.sha)
         outcome.messages.append(f"the CLI now runs the installer of {version.sha}")
 
 
 def _finish_promotion(outcome: Outcome, ctx: Context, sha: str) -> bool:
-    """Promote the already-active version `sha` to the CLI when an earlier update stopped before doing so.
+    """Promote the already-active version `sha` to the CLI when an earlier hand-off stopped before doing so.
 
-    A crash after the handed-off transaction committed leaves `cli` or the
-    launcher on the previous installer; with nothing left to activate, the
-    next update completes the promotion it would otherwise never retry.
-    Returns whether it promoted.
+    Only the version state records as pending promotion is promoted: a CLI
+    left on a newer installer after a rollback is never demoted. A pending
+    marker naming anything but `current` is stale and is dropped. Returns
+    whether it promoted.
     """
     import install_bootstrap as ib
     import install_launcher
     import install_versions as iv
 
     paths = ctx.paths
+    pending = _read_manifest(paths).promotion
+    if pending is None:
+        return False
+    writer = _require_writer(ctx)
+    if pending != sha:
+        install_launcher.settle_promotion(paths, writer, pending)
+        return False
     try:
         points = ib.inspect_entry_points(paths, sha, (paths.version(sha) / ib.LAUNCHER_SOURCE).read_bytes())
     except (ib.BootstrapError, OSError) as error:
         outcome.messages.append(f"the CLI was not checked against {sha}: {error}")
         return False
-    if not (points.create_cli or points.replace_cli or points.create_launcher or points.replace_launcher):
-        return False
-    problems = install_launcher.promote_cli(paths, _read_manifest(paths), sha, keep=iv.KEEP_PREVIOUS)
-    if problems:
-        outcome.messages.extend(f"the CLI stays at {_linked_version(paths, paths.cli)}: {problem}"
-                                for problem in problems)
-        return False
-    outcome.messages.append(f"the CLI now runs the installer of {sha}")
-    return True
+    if points.create_cli or points.replace_cli or points.create_launcher or points.replace_launcher:
+        problems = install_launcher.promote_cli(paths, _read_manifest(paths), sha, keep=iv.KEEP_PREVIOUS)
+        if problems:
+            outcome.messages.extend(f"the CLI stays at {_linked_version(paths, paths.cli)}: {problem}"
+                                    for problem in problems)
+            return False
+        outcome.messages.append(f"the CLI now runs the installer of {sha}")
+    install_launcher.settle_promotion(paths, writer, sha)
+    return points.create_cli or points.replace_cli or points.create_launcher or points.replace_launcher
 
 
 def _report_upstream(outcome: Outcome, ctx: Context, manifest: Manifest) -> None:
