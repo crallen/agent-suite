@@ -23,7 +23,8 @@ must be a Git checkout of the suite, the bootstrap:
 6. Run the exported `scripts/install.py` in a fresh interpreter, telling it
    to install its own revision with `local` provenance.
 7. After it succeeds, point `cli` and the launcher at the new version when
-   they still select an older one.
+   they still select an older one and every retained rollback target
+   verifies (`install_launcher.promotion_problems`).
 
 A dry run materializes the immutable version, which is never activated, so
 the exported installer can plan against it; it places no launcher or `cli`
@@ -512,14 +513,26 @@ def main(argv: Sequence[str], environ: Mapping[str, str], *, code_root: Path | N
 def run_installed(argv: Sequence[str], environ: Mapping[str, str], paths: Paths, root: Path) -> int:
     """Run a command with this installed version as the journal writer.
 
+    A mutation first sends an unfinished transaction written by another
+    installer to that writer (`install_launcher.dispatch_recovery`).
     Given the bootstrap's handoff naming this revision, `install` activates
     this version with `local` provenance; otherwise it keeps the recorded
     `current`.
     """
+    import install_launcher  # deferred: it builds on this module
+
     sha = root.name
     digest = tree_digest(root)
     version = install_cli.MaterializedVersion(sha, "local", digest) if environ.get(HANDOFF) == sha else None
     writer = it.Writer(sha, digest)
+    if install_launcher.is_mutating(argv):
+        # An unfinished transaction of another installer goes to that exact writer first.
+        try:
+            code = install_launcher.dispatch_recovery(paths, writer, environ)
+        except install_launcher.DispatchError as error:
+            return _error(str(error), error.exit_code)
+        if code not in (None, install_cli.EXIT_OK):
+            return code
     return install_cli.run(argv, environ=environ, version=version, writer=writer)
 
 
@@ -562,8 +575,21 @@ def bootstrap(argv: Sequence[str], environ: Mapping[str, str], paths: Paths, che
         if points.create_launcher:
             place_launcher(paths, launcher_source)
     code = _run_version(version / ENTRY_SCRIPT, argv, {**environ, HANDOFF: sha})
-    if code == install_cli.EXIT_OK and not dry_run:
-        # The previous CLI stays until the new version has installed and verified.
+    if code == install_cli.EXIT_OK and not dry_run and (points.replace_cli or points.replace_launcher):
+        # The previous CLI stays until the new version has installed and verified, and
+        # until every retained rollback target verifies for the new one.
+        import install_launcher
+        import install_versions
+
+        try:
+            manifest = install_state.read_manifest(paths) or install_state.empty_manifest()
+            problems = install_launcher.promotion_problems(paths, manifest, sha, keep=install_versions.KEEP_PREVIOUS)
+        except install_state.StateError as error:
+            problems = [str(error)]
+        for problem in problems:
+            _note(f"the CLI stays at the previous version: {problem}")
+        if problems:
+            return code
         if points.replace_cli:
             point_cli(paths, sha)
         if points.replace_launcher:
