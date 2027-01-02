@@ -450,6 +450,50 @@ class RecognizerTest(Sandbox):
         result = self.plan("codex", revision=SHA_A, recognizers=(lambda d, o: None,))
         self.assertEqual(self.conflicts(result), {skill: ip.UNKNOWN_LINK})
 
+    def plan_directories(self, *recognizers) -> ip.Plan:
+        request = ip.Request(install=("claude",), revision=SHA_A)
+        return ip.plan(self.paths, self.manifest, request, directory_recognizers=recognizers)
+
+    def legacy_skills_link(self) -> Path:
+        skills = self.home / ".claude/skills"
+        skills.parent.mkdir()
+        (self.root / "dotfiles").mkdir()
+        skills.symlink_to(self.root / "dotfiles")
+        return skills
+
+    def test_a_vouched_directory_link_becomes_a_real_directory_with_fresh_children(self):
+        skills = self.legacy_skills_link()
+        seen = []
+
+        def legacy(harness, directory, observed):
+            seen.append((harness, directory, observed))
+            return ip.Adoptable("legacy skills link")
+
+        result = self.plan_directories(legacy)
+        self.assertFalse(result.blocked, result.conflicts)
+        kinds = self.kinds(result)
+        self.assertEqual(kinds[skills], ip.ADOPT_DIRECTORY)
+        self.assertEqual(kinds[skills / "alpha"], ip.CREATE_LINK)
+        adopt = next(a for a in result.actions if a.path == skills)
+        self.assertEqual((adopt.observed, adopt.record.origin, adopt.reason),
+                         (ip.Observed("link", str(self.root / "dotfiles")), "adopted", "legacy skills link"))
+        self.assertEqual(seen, [("claude", skills, ip.Observed("link", str(self.root / "dotfiles")))])
+        order = [a.path for a in result.changes]
+        self.assertLess(order.index(skills), order.index(skills / "alpha"))
+
+    def test_an_unvouched_directory_link_stays_a_redirected_ancestor(self):
+        skills = self.legacy_skills_link()
+        result = self.plan_directories(lambda h, d, o: None)
+        self.assertEqual(self.conflicts(result), {skills: ip.REDIRECTED_ANCESTOR})
+        self.assertFalse([a for a in result.actions if a.path.is_relative_to(skills)])
+
+    def test_a_directory_recognizer_is_never_asked_about_real_entries(self):
+        claude = self.home / ".claude"
+        claude.mkdir()
+        (claude / "skills").write_text("not a directory\n")
+        result = self.plan_directories(lambda h, d, o: ip.Adoptable("anything"))
+        self.assertEqual(self.conflicts(result), {claude / "skills": ip.NOT_A_DIRECTORY})
+
 
 class JsonTest(Sandbox):
     def test_json_plan_names_paths_actions_and_conflicts(self):
