@@ -49,10 +49,6 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from eval_claude import (
-    ROUTE_WINDOW, ClaudeParser, assertion_env, build_config, child_env, classify,
-    claude_command, load_env, read_stream, resolve_auth,
-)
 from eval_execution import install_stop_handlers
 from eval_reporting import findings_of, render_report
 from eval_results import HARNESSES, SetupError

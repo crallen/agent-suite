@@ -20,7 +20,7 @@ import eval_assertions
 import eval_cases
 from eval_codex import CodexHarness
 from eval_harness import RoutingCase, UnsupportedAssertion
-from test_evals import ROOT
+from eval_test_support import ROOT
 
 
 @unittest.skipUnless(sys.platform == "linux", "requires inotify")

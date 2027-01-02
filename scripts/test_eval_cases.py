@@ -25,10 +25,7 @@ import eval_cases
 import eval_harness as h
 import eval_results
 from eval_claude import ClaudeHarness
-from test_eval_assertions import call, run_result
-from test_eval_results import loaded_suite_modules
-
-ROOT = Path(__file__).resolve().parent.parent
+from eval_test_support import ROOT, call, loaded_suite_modules, run_result
 
 
 class ImportDirectionTest(unittest.TestCase):

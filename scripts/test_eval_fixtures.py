@@ -23,12 +23,7 @@ sys.dont_write_bytecode = True
 
 import eval_fixtures
 from eval_results import SetupError
-from test_eval_results import loaded_suite_modules
-
-
-def git_out(repo: Path, *args: str) -> str:
-    return subprocess.run(["git", "-C", str(repo), *args], capture_output=True,
-                          text=True, check=True).stdout
+from eval_test_support import git_out, loaded_suite_modules
 
 
 class ImportDirectionTest(unittest.TestCase):

@@ -16,7 +16,6 @@ import contextlib
 import io
 import os
 import signal
-import subprocess
 import sys
 import tempfile
 import threading
@@ -31,35 +30,9 @@ import eval_harness as h
 import eval_results
 import eval_runner
 import eval_scoring
-from eval_claude import ROUTE_WINDOW, ClaudeHarness
+from eval_claude import ROUTE_WINDOW
 from eval_codex import CodexHarness
-from test_eval_results import loaded_suite_modules
-
-SCRIPTS = Path(__file__).resolve().parent
-ROOT = SCRIPTS.parent
-
-
-def call(name: str, parent: str | None = None, **tool_input) -> h.ToolCall:
-    return h.ToolCall(name, tool_input, parent)
-
-
-def run_result(*calls, final_text: str = "", error_class: str = "none",
-               routes: tuple[str, ...] = ()) -> h.RunResult:
-    return h.RunResult(
-        capabilities=h.Capabilities(actions=frozenset({"final_response"}),
-                                    complete_routing=True, native_tools=True),
-        tool_calls=tuple(calls), routes=routes, final_text=final_text, stop="result",
-        exit_status=0, error_class=error_class, plugins=(), model="claude-sonnet-5-5",
-    )
-
-
-def git_out(repo: Path, *args: str) -> str:
-    return subprocess.run(["git", "-C", str(repo), *args], capture_output=True,
-                          text=True, check=True).stdout
-
-
-def claude_plan(cases):
-    return eval_runner.Plan(ClaudeHarness(), h.Options(), cases, [], {}, {})
+from eval_test_support import ROOT, SCRIPTS, call, claude_plan, git_out, loaded_suite_modules, run_result
 
 
 class ImportDirectionTest(unittest.TestCase):

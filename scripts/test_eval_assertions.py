@@ -27,30 +27,8 @@ sys.dont_write_bytecode = True
 import eval_assertions
 import eval_execution
 import eval_harness as h
-from eval_claude import read_stream
 from eval_codex import CodexHarness
-from test_eval_results import loaded_suite_modules
-
-ROOT = Path(__file__).resolve().parent.parent
-RECORDINGS = ROOT / "evals" / "recordings"
-
-
-def read_recording(name: str, route_window: int | None = 3):
-    with (RECORDINGS / f"{name}.jsonl").open() as lines:
-        return read_stream(lines, route_window)
-
-
-def call(name: str, parent: str | None = None, **tool_input) -> h.ToolCall:
-    return h.ToolCall(name, tool_input, parent)
-
-
-def run_result(*calls, final_text: str = "", error_class: str = "none") -> h.RunResult:
-    return h.RunResult(
-        capabilities=h.Capabilities(actions=frozenset({"final_response"}),
-                                    complete_routing=True, native_tools=True),
-        tool_calls=tuple(calls), routes=(), final_text=final_text, stop="result",
-        exit_status=0, error_class=error_class, plugins=(), model="claude-sonnet-5-5",
-    )
+from eval_test_support import ROOT, call, loaded_suite_modules, read_recording, run_result
 
 
 class ImportDirectionTest(unittest.TestCase):
