@@ -1,0 +1,2043 @@
+{
+  "version": 2,
+  "base": {
+    "ref": "HEAD",
+    "sha": "<SHA>"
+  },
+  "head": {
+    "sha": "<SHA>",
+    "dirty": true
+  },
+  "runs": 3,
+  "full": true,
+  "harnesses": {
+    "claude": {
+      "model": "claude-stub",
+      "effort": "default",
+      "version": "claude-test",
+      "plugins": [],
+      "warnings": [],
+      "excluded": {},
+      "unsupported": {},
+      "cases": [
+        {
+          "id": "behavior/probe",
+          "tier": "behavior",
+          "status": "REGRESSION",
+          "base": "13/13",
+          "head": "0/13",
+          "prompt": "Check the probe.",
+          "targets": null,
+          "asserts": [
+            {
+              "final_text": {
+                "match": [
+                  "^ok"
+                ]
+              }
+            },
+            {
+              "shell": {
+                "run": "test -z \"$ANTHROPIC_API_KEY$CLAUDE_CODE_OAUTH_TOKEN$CODEX_API_KEY\" && echo clean",
+                "match": [
+                  "^clean$"
+                ]
+              }
+            }
+          ],
+          "case_file": "evals/behavior/probe/case.yaml",
+          "runs": [
+            {
+              "side": "base",
+              "n": 1,
+              "passed": true,
+              "counted": true,
+              "detail": "every assertion holds",
+              "plugins": [],
+              "evidence": {
+                "routes": [],
+                "calls": [],
+                "final_text": "ok base <REDACTED>"
+              },
+              "unsupported": false,
+              "actions": [
+                {
+                  "kind": "final_response",
+                  "subject": "ok base <REDACTED>",
+                  "sequence": 1,
+                  "native_type": "result",
+                  "parent_tool_use_id": null
+                }
+              ],
+              "routes": [],
+              "final_text": "ok base <REDACTED>",
+              "error_class": "none",
+              "stop": "result",
+              "exit_status": 0,
+              "system_skills": [],
+              "isolation_warnings": [],
+              "capabilities": {
+                "actions": [
+                  "agent_start",
+                  "file_edit",
+                  "file_read",
+                  "final_response",
+                  "shell",
+                  "skill_load"
+                ],
+                "gaps": {},
+                "unopened": [],
+                "complete_routing": true,
+                "native_tools": true,
+                "permissions": [
+                  "git-write",
+                  "read-only",
+                  "workspace-write"
+                ]
+              }
+            },
+            {
+              "side": "base",
+              "n": 2,
+              "passed": true,
+              "counted": true,
+              "detail": "every assertion holds",
+              "plugins": [],
+              "evidence": {
+                "routes": [],
+                "calls": [],
+                "final_text": "ok base <REDACTED>"
+              },
+              "unsupported": false,
+              "actions": [
+                {
+                  "kind": "final_response",
+                  "subject": "ok base <REDACTED>",
+                  "sequence": 1,
+                  "native_type": "result",
+                  "parent_tool_use_id": null
+                }
+              ],
+              "routes": [],
+              "final_text": "ok base <REDACTED>",
+              "error_class": "none",
+              "stop": "result",
+              "exit_status": 0,
+              "system_skills": [],
+              "isolation_warnings": [],
+              "capabilities": {
+                "actions": [
+                  "agent_start",
+                  "file_edit",
+                  "file_read",
+                  "final_response",
+                  "shell",
+                  "skill_load"
+                ],
+                "gaps": {},
+                "unopened": [],
+                "complete_routing": true,
+                "native_tools": true,
+                "permissions": [
+                  "git-write",
+                  "read-only",
+                  "workspace-write"
+                ]
+              }
+            },
+            {
+              "side": "base",
+              "n": 3,
+              "passed": true,
+              "counted": true,
+              "detail": "every assertion holds",
+              "plugins": [],
+              "evidence": {
+                "routes": [],
+                "calls": [],
+                "final_text": "ok base <REDACTED>"
+              },
+              "unsupported": false,
+              "actions": [
+                {
+                  "kind": "final_response",
+                  "subject": "ok base <REDACTED>",
+                  "sequence": 1,
+                  "native_type": "result",
+                  "parent_tool_use_id": null
+                }
+              ],
+              "routes": [],
+              "final_text": "ok base <REDACTED>",
+              "error_class": "none",
+              "stop": "result",
+              "exit_status": 0,
+              "system_skills": [],
+              "isolation_warnings": [],
+              "capabilities": {
+                "actions": [
+                  "agent_start",
+                  "file_edit",
+                  "file_read",
+                  "final_response",
+                  "shell",
+                  "skill_load"
+                ],
+                "gaps": {},
+                "unopened": [],
+                "complete_routing": true,
+                "native_tools": true,
+                "permissions": [
+                  "git-write",
+                  "read-only",
+                  "workspace-write"
+                ]
+              }
+            },
+            {
+              "side": "base",
+              "n": 4,
+              "passed": true,
+              "counted": true,
+              "detail": "every assertion holds",
+              "plugins": [],
+              "evidence": {
+                "routes": [],
+                "calls": [],
+                "final_text": "ok base <REDACTED>"
+              },
+              "unsupported": false,
+              "actions": [
+                {
+                  "kind": "final_response",
+                  "subject": "ok base <REDACTED>",
+                  "sequence": 1,
+                  "native_type": "result",
+                  "parent_tool_use_id": null
+                }
+              ],
+              "routes": [],
+              "final_text": "ok base <REDACTED>",
+              "error_class": "none",
+              "stop": "result",
+              "exit_status": 0,
+              "system_skills": [],
+              "isolation_warnings": [],
+              "capabilities": {
+                "actions": [
+                  "agent_start",
+                  "file_edit",
+                  "file_read",
+                  "final_response",
+                  "shell",
+                  "skill_load"
+                ],
+                "gaps": {},
+                "unopened": [],
+                "complete_routing": true,
+                "native_tools": true,
+                "permissions": [
+                  "git-write",
+                  "read-only",
+                  "workspace-write"
+                ]
+              }
+            },
+            {
+              "side": "base",
+              "n": 5,
+              "passed": true,
+              "counted": true,
+              "detail": "every assertion holds",
+              "plugins": [],
+              "evidence": {
+                "routes": [],
+                "calls": [],
+                "final_text": "ok base <REDACTED>"
+              },
+              "unsupported": false,
+              "actions": [
+                {
+                  "kind": "final_response",
+                  "subject": "ok base <REDACTED>",
+                  "sequence": 1,
+                  "native_type": "result",
+                  "parent_tool_use_id": null
+                }
+              ],
+              "routes": [],
+              "final_text": "ok base <REDACTED>",
+              "error_class": "none",
+              "stop": "result",
+              "exit_status": 0,
+              "system_skills": [],
+              "isolation_warnings": [],
+              "capabilities": {
+                "actions": [
+                  "agent_start",
+                  "file_edit",
+                  "file_read",
+                  "final_response",
+                  "shell",
+                  "skill_load"
+                ],
+                "gaps": {},
+                "unopened": [],
+                "complete_routing": true,
+                "native_tools": true,
+                "permissions": [
+                  "git-write",
+                  "read-only",
+                  "workspace-write"
+                ]
+              }
+            },
+            {
+              "side": "base",
+              "n": 6,
+              "passed": true,
+              "counted": true,
+              "detail": "every assertion holds",
+              "plugins": [],
+              "evidence": {
+                "routes": [],
+                "calls": [],
+                "final_text": "ok base <REDACTED>"
+              },
+              "unsupported": false,
+              "actions": [
+                {
+                  "kind": "final_response",
+                  "subject": "ok base <REDACTED>",
+                  "sequence": 1,
+                  "native_type": "result",
+                  "parent_tool_use_id": null
+                }
+              ],
+              "routes": [],
+              "final_text": "ok base <REDACTED>",
+              "error_class": "none",
+              "stop": "result",
+              "exit_status": 0,
+              "system_skills": [],
+              "isolation_warnings": [],
+              "capabilities": {
+                "actions": [
+                  "agent_start",
+                  "file_edit",
+                  "file_read",
+                  "final_response",
+                  "shell",
+                  "skill_load"
+                ],
+                "gaps": {},
+                "unopened": [],
+                "complete_routing": true,
+                "native_tools": true,
+                "permissions": [
+                  "git-write",
+                  "read-only",
+                  "workspace-write"
+                ]
+              }
+            },
+            {
+              "side": "base",
+              "n": 7,
+              "passed": true,
+              "counted": true,
+              "detail": "every assertion holds",
+              "plugins": [],
+              "evidence": {
+                "routes": [],
+                "calls": [],
+                "final_text": "ok base <REDACTED>"
+              },
+              "unsupported": false,
+              "actions": [
+                {
+                  "kind": "final_response",
+                  "subject": "ok base <REDACTED>",
+                  "sequence": 1,
+                  "native_type": "result",
+                  "parent_tool_use_id": null
+                }
+              ],
+              "routes": [],
+              "final_text": "ok base <REDACTED>",
+              "error_class": "none",
+              "stop": "result",
+              "exit_status": 0,
+              "system_skills": [],
+              "isolation_warnings": [],
+              "capabilities": {
+                "actions": [
+                  "agent_start",
+                  "file_edit",
+                  "file_read",
+                  "final_response",
+                  "shell",
+                  "skill_load"
+                ],
+                "gaps": {},
+                "unopened": [],
+                "complete_routing": true,
+                "native_tools": true,
+                "permissions": [
+                  "git-write",
+                  "read-only",
+                  "workspace-write"
+                ]
+              }
+            },
+            {
+              "side": "base",
+              "n": 8,
+              "passed": true,
+              "counted": true,
+              "detail": "every assertion holds",
+              "plugins": [],
+              "evidence": {
+                "routes": [],
+                "calls": [],
+                "final_text": "ok base <REDACTED>"
+              },
+              "unsupported": false,
+              "actions": [
+                {
+                  "kind": "final_response",
+                  "subject": "ok base <REDACTED>",
+                  "sequence": 1,
+                  "native_type": "result",
+                  "parent_tool_use_id": null
+                }
+              ],
+              "routes": [],
+              "final_text": "ok base <REDACTED>",
+              "error_class": "none",
+              "stop": "result",
+              "exit_status": 0,
+              "system_skills": [],
+              "isolation_warnings": [],
+              "capabilities": {
+                "actions": [
+                  "agent_start",
+                  "file_edit",
+                  "file_read",
+                  "final_response",
+                  "shell",
+                  "skill_load"
+                ],
+                "gaps": {},
+                "unopened": [],
+                "complete_routing": true,
+                "native_tools": true,
+                "permissions": [
+                  "git-write",
+                  "read-only",
+                  "workspace-write"
+                ]
+              }
+            },
+            {
+              "side": "base",
+              "n": 9,
+              "passed": true,
+              "counted": true,
+              "detail": "every assertion holds",
+              "plugins": [],
+              "evidence": {
+                "routes": [],
+                "calls": [],
+                "final_text": "ok base <REDACTED>"
+              },
+              "unsupported": false,
+              "actions": [
+                {
+                  "kind": "final_response",
+                  "subject": "ok base <REDACTED>",
+                  "sequence": 1,
+                  "native_type": "result",
+                  "parent_tool_use_id": null
+                }
+              ],
+              "routes": [],
+              "final_text": "ok base <REDACTED>",
+              "error_class": "none",
+              "stop": "result",
+              "exit_status": 0,
+              "system_skills": [],
+              "isolation_warnings": [],
+              "capabilities": {
+                "actions": [
+                  "agent_start",
+                  "file_edit",
+                  "file_read",
+                  "final_response",
+                  "shell",
+                  "skill_load"
+                ],
+                "gaps": {},
+                "unopened": [],
+                "complete_routing": true,
+                "native_tools": true,
+                "permissions": [
+                  "git-write",
+                  "read-only",
+                  "workspace-write"
+                ]
+              }
+            },
+            {
+              "side": "base",
+              "n": 10,
+              "passed": true,
+              "counted": true,
+              "detail": "every assertion holds",
+              "plugins": [],
+              "evidence": {
+                "routes": [],
+                "calls": [],
+                "final_text": "ok base <REDACTED>"
+              },
+              "unsupported": false,
+              "actions": [
+                {
+                  "kind": "final_response",
+                  "subject": "ok base <REDACTED>",
+                  "sequence": 1,
+                  "native_type": "result",
+                  "parent_tool_use_id": null
+                }
+              ],
+              "routes": [],
+              "final_text": "ok base <REDACTED>",
+              "error_class": "none",
+              "stop": "result",
+              "exit_status": 0,
+              "system_skills": [],
+              "isolation_warnings": [],
+              "capabilities": {
+                "actions": [
+                  "agent_start",
+                  "file_edit",
+                  "file_read",
+                  "final_response",
+                  "shell",
+                  "skill_load"
+                ],
+                "gaps": {},
+                "unopened": [],
+                "complete_routing": true,
+                "native_tools": true,
+                "permissions": [
+                  "git-write",
+                  "read-only",
+                  "workspace-write"
+                ]
+              }
+            },
+            {
+              "side": "base",
+              "n": 11,
+              "passed": true,
+              "counted": true,
+              "detail": "every assertion holds",
+              "plugins": [],
+              "evidence": {
+                "routes": [],
+                "calls": [],
+                "final_text": "ok base <REDACTED>"
+              },
+              "unsupported": false,
+              "actions": [
+                {
+                  "kind": "final_response",
+                  "subject": "ok base <REDACTED>",
+                  "sequence": 1,
+                  "native_type": "result",
+                  "parent_tool_use_id": null
+                }
+              ],
+              "routes": [],
+              "final_text": "ok base <REDACTED>",
+              "error_class": "none",
+              "stop": "result",
+              "exit_status": 0,
+              "system_skills": [],
+              "isolation_warnings": [],
+              "capabilities": {
+                "actions": [
+                  "agent_start",
+                  "file_edit",
+                  "file_read",
+                  "final_response",
+                  "shell",
+                  "skill_load"
+                ],
+                "gaps": {},
+                "unopened": [],
+                "complete_routing": true,
+                "native_tools": true,
+                "permissions": [
+                  "git-write",
+                  "read-only",
+                  "workspace-write"
+                ]
+              }
+            },
+            {
+              "side": "base",
+              "n": 12,
+              "passed": true,
+              "counted": true,
+              "detail": "every assertion holds",
+              "plugins": [],
+              "evidence": {
+                "routes": [],
+                "calls": [],
+                "final_text": "ok base <REDACTED>"
+              },
+              "unsupported": false,
+              "actions": [
+                {
+                  "kind": "final_response",
+                  "subject": "ok base <REDACTED>",
+                  "sequence": 1,
+                  "native_type": "result",
+                  "parent_tool_use_id": null
+                }
+              ],
+              "routes": [],
+              "final_text": "ok base <REDACTED>",
+              "error_class": "none",
+              "stop": "result",
+              "exit_status": 0,
+              "system_skills": [],
+              "isolation_warnings": [],
+              "capabilities": {
+                "actions": [
+                  "agent_start",
+                  "file_edit",
+                  "file_read",
+                  "final_response",
+                  "shell",
+                  "skill_load"
+                ],
+                "gaps": {},
+                "unopened": [],
+                "complete_routing": true,
+                "native_tools": true,
+                "permissions": [
+                  "git-write",
+                  "read-only",
+                  "workspace-write"
+                ]
+              }
+            },
+            {
+              "side": "base",
+              "n": 13,
+              "passed": true,
+              "counted": true,
+              "detail": "every assertion holds",
+              "plugins": [],
+              "evidence": {
+                "routes": [],
+                "calls": [],
+                "final_text": "ok base <REDACTED>"
+              },
+              "unsupported": false,
+              "actions": [
+                {
+                  "kind": "final_response",
+                  "subject": "ok base <REDACTED>",
+                  "sequence": 1,
+                  "native_type": "result",
+                  "parent_tool_use_id": null
+                }
+              ],
+              "routes": [],
+              "final_text": "ok base <REDACTED>",
+              "error_class": "none",
+              "stop": "result",
+              "exit_status": 0,
+              "system_skills": [],
+              "isolation_warnings": [],
+              "capabilities": {
+                "actions": [
+                  "agent_start",
+                  "file_edit",
+                  "file_read",
+                  "final_response",
+                  "shell",
+                  "skill_load"
+                ],
+                "gaps": {},
+                "unopened": [],
+                "complete_routing": true,
+                "native_tools": true,
+                "permissions": [
+                  "git-write",
+                  "read-only",
+                  "workspace-write"
+                ]
+              }
+            },
+            {
+              "side": "head",
+              "n": 1,
+              "passed": false,
+              "counted": true,
+              "detail": "final_text does not match '^ok'; text: 'wrong head <REDACTED>'",
+              "plugins": [],
+              "evidence": {
+                "routes": [],
+                "calls": [],
+                "final_text": "wrong head <REDACTED>"
+              },
+              "unsupported": false,
+              "actions": [
+                {
+                  "kind": "final_response",
+                  "subject": "wrong head <REDACTED>",
+                  "sequence": 1,
+                  "native_type": "result",
+                  "parent_tool_use_id": null
+                }
+              ],
+              "routes": [],
+              "final_text": "wrong head <REDACTED>",
+              "error_class": "none",
+              "stop": "result",
+              "exit_status": 0,
+              "system_skills": [],
+              "isolation_warnings": [],
+              "capabilities": {
+                "actions": [
+                  "agent_start",
+                  "file_edit",
+                  "file_read",
+                  "final_response",
+                  "shell",
+                  "skill_load"
+                ],
+                "gaps": {},
+                "unopened": [],
+                "complete_routing": true,
+                "native_tools": true,
+                "permissions": [
+                  "git-write",
+                  "read-only",
+                  "workspace-write"
+                ]
+              }
+            },
+            {
+              "side": "head",
+              "n": 2,
+              "passed": false,
+              "counted": true,
+              "detail": "final_text does not match '^ok'; text: 'wrong head <REDACTED>'",
+              "plugins": [],
+              "evidence": {
+                "routes": [],
+                "calls": [],
+                "final_text": "wrong head <REDACTED>"
+              },
+              "unsupported": false,
+              "actions": [
+                {
+                  "kind": "final_response",
+                  "subject": "wrong head <REDACTED>",
+                  "sequence": 1,
+                  "native_type": "result",
+                  "parent_tool_use_id": null
+                }
+              ],
+              "routes": [],
+              "final_text": "wrong head <REDACTED>",
+              "error_class": "none",
+              "stop": "result",
+              "exit_status": 0,
+              "system_skills": [],
+              "isolation_warnings": [],
+              "capabilities": {
+                "actions": [
+                  "agent_start",
+                  "file_edit",
+                  "file_read",
+                  "final_response",
+                  "shell",
+                  "skill_load"
+                ],
+                "gaps": {},
+                "unopened": [],
+                "complete_routing": true,
+                "native_tools": true,
+                "permissions": [
+                  "git-write",
+                  "read-only",
+                  "workspace-write"
+                ]
+              }
+            },
+            {
+              "side": "head",
+              "n": 3,
+              "passed": false,
+              "counted": true,
+              "detail": "final_text does not match '^ok'; text: 'wrong head <REDACTED>'",
+              "plugins": [],
+              "evidence": {
+                "routes": [],
+                "calls": [],
+                "final_text": "wrong head <REDACTED>"
+              },
+              "unsupported": false,
+              "actions": [
+                {
+                  "kind": "final_response",
+                  "subject": "wrong head <REDACTED>",
+                  "sequence": 1,
+                  "native_type": "result",
+                  "parent_tool_use_id": null
+                }
+              ],
+              "routes": [],
+              "final_text": "wrong head <REDACTED>",
+              "error_class": "none",
+              "stop": "result",
+              "exit_status": 0,
+              "system_skills": [],
+              "isolation_warnings": [],
+              "capabilities": {
+                "actions": [
+                  "agent_start",
+                  "file_edit",
+                  "file_read",
+                  "final_response",
+                  "shell",
+                  "skill_load"
+                ],
+                "gaps": {},
+                "unopened": [],
+                "complete_routing": true,
+                "native_tools": true,
+                "permissions": [
+                  "git-write",
+                  "read-only",
+                  "workspace-write"
+                ]
+              }
+            },
+            {
+              "side": "head",
+              "n": 4,
+              "passed": false,
+              "counted": true,
+              "detail": "final_text does not match '^ok'; text: 'wrong head <REDACTED>'",
+              "plugins": [],
+              "evidence": {
+                "routes": [],
+                "calls": [],
+                "final_text": "wrong head <REDACTED>"
+              },
+              "unsupported": false,
+              "actions": [
+                {
+                  "kind": "final_response",
+                  "subject": "wrong head <REDACTED>",
+                  "sequence": 1,
+                  "native_type": "result",
+                  "parent_tool_use_id": null
+                }
+              ],
+              "routes": [],
+              "final_text": "wrong head <REDACTED>",
+              "error_class": "none",
+              "stop": "result",
+              "exit_status": 0,
+              "system_skills": [],
+              "isolation_warnings": [],
+              "capabilities": {
+                "actions": [
+                  "agent_start",
+                  "file_edit",
+                  "file_read",
+                  "final_response",
+                  "shell",
+                  "skill_load"
+                ],
+                "gaps": {},
+                "unopened": [],
+                "complete_routing": true,
+                "native_tools": true,
+                "permissions": [
+                  "git-write",
+                  "read-only",
+                  "workspace-write"
+                ]
+              }
+            },
+            {
+              "side": "head",
+              "n": 5,
+              "passed": false,
+              "counted": true,
+              "detail": "final_text does not match '^ok'; text: 'wrong head <REDACTED>'",
+              "plugins": [],
+              "evidence": {
+                "routes": [],
+                "calls": [],
+                "final_text": "wrong head <REDACTED>"
+              },
+              "unsupported": false,
+              "actions": [
+                {
+                  "kind": "final_response",
+                  "subject": "wrong head <REDACTED>",
+                  "sequence": 1,
+                  "native_type": "result",
+                  "parent_tool_use_id": null
+                }
+              ],
+              "routes": [],
+              "final_text": "wrong head <REDACTED>",
+              "error_class": "none",
+              "stop": "result",
+              "exit_status": 0,
+              "system_skills": [],
+              "isolation_warnings": [],
+              "capabilities": {
+                "actions": [
+                  "agent_start",
+                  "file_edit",
+                  "file_read",
+                  "final_response",
+                  "shell",
+                  "skill_load"
+                ],
+                "gaps": {},
+                "unopened": [],
+                "complete_routing": true,
+                "native_tools": true,
+                "permissions": [
+                  "git-write",
+                  "read-only",
+                  "workspace-write"
+                ]
+              }
+            },
+            {
+              "side": "head",
+              "n": 6,
+              "passed": false,
+              "counted": true,
+              "detail": "final_text does not match '^ok'; text: 'wrong head <REDACTED>'",
+              "plugins": [],
+              "evidence": {
+                "routes": [],
+                "calls": [],
+                "final_text": "wrong head <REDACTED>"
+              },
+              "unsupported": false,
+              "actions": [
+                {
+                  "kind": "final_response",
+                  "subject": "wrong head <REDACTED>",
+                  "sequence": 1,
+                  "native_type": "result",
+                  "parent_tool_use_id": null
+                }
+              ],
+              "routes": [],
+              "final_text": "wrong head <REDACTED>",
+              "error_class": "none",
+              "stop": "result",
+              "exit_status": 0,
+              "system_skills": [],
+              "isolation_warnings": [],
+              "capabilities": {
+                "actions": [
+                  "agent_start",
+                  "file_edit",
+                  "file_read",
+                  "final_response",
+                  "shell",
+                  "skill_load"
+                ],
+                "gaps": {},
+                "unopened": [],
+                "complete_routing": true,
+                "native_tools": true,
+                "permissions": [
+                  "git-write",
+                  "read-only",
+                  "workspace-write"
+                ]
+              }
+            },
+            {
+              "side": "head",
+              "n": 7,
+              "passed": false,
+              "counted": true,
+              "detail": "final_text does not match '^ok'; text: 'wrong head <REDACTED>'",
+              "plugins": [],
+              "evidence": {
+                "routes": [],
+                "calls": [],
+                "final_text": "wrong head <REDACTED>"
+              },
+              "unsupported": false,
+              "actions": [
+                {
+                  "kind": "final_response",
+                  "subject": "wrong head <REDACTED>",
+                  "sequence": 1,
+                  "native_type": "result",
+                  "parent_tool_use_id": null
+                }
+              ],
+              "routes": [],
+              "final_text": "wrong head <REDACTED>",
+              "error_class": "none",
+              "stop": "result",
+              "exit_status": 0,
+              "system_skills": [],
+              "isolation_warnings": [],
+              "capabilities": {
+                "actions": [
+                  "agent_start",
+                  "file_edit",
+                  "file_read",
+                  "final_response",
+                  "shell",
+                  "skill_load"
+                ],
+                "gaps": {},
+                "unopened": [],
+                "complete_routing": true,
+                "native_tools": true,
+                "permissions": [
+                  "git-write",
+                  "read-only",
+                  "workspace-write"
+                ]
+              }
+            },
+            {
+              "side": "head",
+              "n": 8,
+              "passed": false,
+              "counted": true,
+              "detail": "final_text does not match '^ok'; text: 'wrong head <REDACTED>'",
+              "plugins": [],
+              "evidence": {
+                "routes": [],
+                "calls": [],
+                "final_text": "wrong head <REDACTED>"
+              },
+              "unsupported": false,
+              "actions": [
+                {
+                  "kind": "final_response",
+                  "subject": "wrong head <REDACTED>",
+                  "sequence": 1,
+                  "native_type": "result",
+                  "parent_tool_use_id": null
+                }
+              ],
+              "routes": [],
+              "final_text": "wrong head <REDACTED>",
+              "error_class": "none",
+              "stop": "result",
+              "exit_status": 0,
+              "system_skills": [],
+              "isolation_warnings": [],
+              "capabilities": {
+                "actions": [
+                  "agent_start",
+                  "file_edit",
+                  "file_read",
+                  "final_response",
+                  "shell",
+                  "skill_load"
+                ],
+                "gaps": {},
+                "unopened": [],
+                "complete_routing": true,
+                "native_tools": true,
+                "permissions": [
+                  "git-write",
+                  "read-only",
+                  "workspace-write"
+                ]
+              }
+            },
+            {
+              "side": "head",
+              "n": 9,
+              "passed": false,
+              "counted": true,
+              "detail": "final_text does not match '^ok'; text: 'wrong head <REDACTED>'",
+              "plugins": [],
+              "evidence": {
+                "routes": [],
+                "calls": [],
+                "final_text": "wrong head <REDACTED>"
+              },
+              "unsupported": false,
+              "actions": [
+                {
+                  "kind": "final_response",
+                  "subject": "wrong head <REDACTED>",
+                  "sequence": 1,
+                  "native_type": "result",
+                  "parent_tool_use_id": null
+                }
+              ],
+              "routes": [],
+              "final_text": "wrong head <REDACTED>",
+              "error_class": "none",
+              "stop": "result",
+              "exit_status": 0,
+              "system_skills": [],
+              "isolation_warnings": [],
+              "capabilities": {
+                "actions": [
+                  "agent_start",
+                  "file_edit",
+                  "file_read",
+                  "final_response",
+                  "shell",
+                  "skill_load"
+                ],
+                "gaps": {},
+                "unopened": [],
+                "complete_routing": true,
+                "native_tools": true,
+                "permissions": [
+                  "git-write",
+                  "read-only",
+                  "workspace-write"
+                ]
+              }
+            },
+            {
+              "side": "head",
+              "n": 10,
+              "passed": false,
+              "counted": true,
+              "detail": "final_text does not match '^ok'; text: 'wrong head <REDACTED>'",
+              "plugins": [],
+              "evidence": {
+                "routes": [],
+                "calls": [],
+                "final_text": "wrong head <REDACTED>"
+              },
+              "unsupported": false,
+              "actions": [
+                {
+                  "kind": "final_response",
+                  "subject": "wrong head <REDACTED>",
+                  "sequence": 1,
+                  "native_type": "result",
+                  "parent_tool_use_id": null
+                }
+              ],
+              "routes": [],
+              "final_text": "wrong head <REDACTED>",
+              "error_class": "none",
+              "stop": "result",
+              "exit_status": 0,
+              "system_skills": [],
+              "isolation_warnings": [],
+              "capabilities": {
+                "actions": [
+                  "agent_start",
+                  "file_edit",
+                  "file_read",
+                  "final_response",
+                  "shell",
+                  "skill_load"
+                ],
+                "gaps": {},
+                "unopened": [],
+                "complete_routing": true,
+                "native_tools": true,
+                "permissions": [
+                  "git-write",
+                  "read-only",
+                  "workspace-write"
+                ]
+              }
+            },
+            {
+              "side": "head",
+              "n": 11,
+              "passed": false,
+              "counted": true,
+              "detail": "final_text does not match '^ok'; text: 'wrong head <REDACTED>'",
+              "plugins": [],
+              "evidence": {
+                "routes": [],
+                "calls": [],
+                "final_text": "wrong head <REDACTED>"
+              },
+              "unsupported": false,
+              "actions": [
+                {
+                  "kind": "final_response",
+                  "subject": "wrong head <REDACTED>",
+                  "sequence": 1,
+                  "native_type": "result",
+                  "parent_tool_use_id": null
+                }
+              ],
+              "routes": [],
+              "final_text": "wrong head <REDACTED>",
+              "error_class": "none",
+              "stop": "result",
+              "exit_status": 0,
+              "system_skills": [],
+              "isolation_warnings": [],
+              "capabilities": {
+                "actions": [
+                  "agent_start",
+                  "file_edit",
+                  "file_read",
+                  "final_response",
+                  "shell",
+                  "skill_load"
+                ],
+                "gaps": {},
+                "unopened": [],
+                "complete_routing": true,
+                "native_tools": true,
+                "permissions": [
+                  "git-write",
+                  "read-only",
+                  "workspace-write"
+                ]
+              }
+            },
+            {
+              "side": "head",
+              "n": 12,
+              "passed": false,
+              "counted": true,
+              "detail": "final_text does not match '^ok'; text: 'wrong head <REDACTED>'",
+              "plugins": [],
+              "evidence": {
+                "routes": [],
+                "calls": [],
+                "final_text": "wrong head <REDACTED>"
+              },
+              "unsupported": false,
+              "actions": [
+                {
+                  "kind": "final_response",
+                  "subject": "wrong head <REDACTED>",
+                  "sequence": 1,
+                  "native_type": "result",
+                  "parent_tool_use_id": null
+                }
+              ],
+              "routes": [],
+              "final_text": "wrong head <REDACTED>",
+              "error_class": "none",
+              "stop": "result",
+              "exit_status": 0,
+              "system_skills": [],
+              "isolation_warnings": [],
+              "capabilities": {
+                "actions": [
+                  "agent_start",
+                  "file_edit",
+                  "file_read",
+                  "final_response",
+                  "shell",
+                  "skill_load"
+                ],
+                "gaps": {},
+                "unopened": [],
+                "complete_routing": true,
+                "native_tools": true,
+                "permissions": [
+                  "git-write",
+                  "read-only",
+                  "workspace-write"
+                ]
+              }
+            },
+            {
+              "side": "head",
+              "n": 13,
+              "passed": false,
+              "counted": true,
+              "detail": "final_text does not match '^ok'; text: 'wrong head <REDACTED>'",
+              "plugins": [],
+              "evidence": {
+                "routes": [],
+                "calls": [],
+                "final_text": "wrong head <REDACTED>"
+              },
+              "unsupported": false,
+              "actions": [
+                {
+                  "kind": "final_response",
+                  "subject": "wrong head <REDACTED>",
+                  "sequence": 1,
+                  "native_type": "result",
+                  "parent_tool_use_id": null
+                }
+              ],
+              "routes": [],
+              "final_text": "wrong head <REDACTED>",
+              "error_class": "none",
+              "stop": "result",
+              "exit_status": 0,
+              "system_skills": [],
+              "isolation_warnings": [],
+              "capabilities": {
+                "actions": [
+                  "agent_start",
+                  "file_edit",
+                  "file_read",
+                  "final_response",
+                  "shell",
+                  "skill_load"
+                ],
+                "gaps": {},
+                "unopened": [],
+                "complete_routing": true,
+                "native_tools": true,
+                "permissions": [
+                  "git-write",
+                  "read-only",
+                  "workspace-write"
+                ]
+              }
+            }
+          ],
+          "permissions": "read-only",
+          "fixture": null,
+          "timeout": 300.0,
+          "stage": false,
+          "allowed_tools": [],
+          "unsupported": null,
+          "confirmation": {
+            "initial": "REGRESSION",
+            "status": "REGRESSION",
+            "p_value": 1.9229659827317656e-07
+          }
+        }
+      ]
+    },
+    "codex": {
+      "model": "default",
+      "effort": "default",
+      "version": "codex-test",
+      "plugins": [],
+      "warnings": [],
+      "excluded": {},
+      "unsupported": {},
+      "cases": [
+        {
+          "id": "behavior/probe",
+          "tier": "behavior",
+          "status": "PASS",
+          "base": "3/3",
+          "head": "3/3",
+          "prompt": "Check the probe.",
+          "targets": null,
+          "asserts": [
+            {
+              "final_text": {
+                "match": [
+                  "^ok"
+                ]
+              }
+            },
+            {
+              "shell": {
+                "run": "test -z \"$ANTHROPIC_API_KEY$CLAUDE_CODE_OAUTH_TOKEN$CODEX_API_KEY\" && echo clean",
+                "match": [
+                  "^clean$"
+                ]
+              }
+            }
+          ],
+          "case_file": "evals/behavior/probe/case.yaml",
+          "runs": [
+            {
+              "side": "base",
+              "n": 1,
+              "passed": true,
+              "counted": true,
+              "detail": "every assertion holds",
+              "plugins": [],
+              "evidence": {
+                "routes": [],
+                "calls": [],
+                "final_text": "ok base <REDACTED>"
+              },
+              "unsupported": false,
+              "actions": [
+                {
+                  "kind": "final_response",
+                  "subject": "ok base <REDACTED>",
+                  "sequence": 1,
+                  "native_type": "agent_message",
+                  "parent_tool_use_id": null
+                }
+              ],
+              "routes": [],
+              "final_text": "ok base <REDACTED>",
+              "error_class": "none",
+              "stop": "result",
+              "exit_status": 0,
+              "system_skills": [],
+              "isolation_warnings": [],
+              "capabilities": {
+                "actions": [
+                  "file_edit",
+                  "file_read",
+                  "final_response",
+                  "shell",
+                  "skill_load"
+                ],
+                "gaps": {},
+                "unopened": [],
+                "complete_routing": false,
+                "native_tools": false,
+                "permissions": [
+                  "read-only",
+                  "workspace-write"
+                ]
+              }
+            },
+            {
+              "side": "base",
+              "n": 2,
+              "passed": true,
+              "counted": true,
+              "detail": "every assertion holds",
+              "plugins": [],
+              "evidence": {
+                "routes": [],
+                "calls": [],
+                "final_text": "ok base <REDACTED>"
+              },
+              "unsupported": false,
+              "actions": [
+                {
+                  "kind": "final_response",
+                  "subject": "ok base <REDACTED>",
+                  "sequence": 1,
+                  "native_type": "agent_message",
+                  "parent_tool_use_id": null
+                }
+              ],
+              "routes": [],
+              "final_text": "ok base <REDACTED>",
+              "error_class": "none",
+              "stop": "result",
+              "exit_status": 0,
+              "system_skills": [],
+              "isolation_warnings": [],
+              "capabilities": {
+                "actions": [
+                  "file_edit",
+                  "file_read",
+                  "final_response",
+                  "shell",
+                  "skill_load"
+                ],
+                "gaps": {},
+                "unopened": [],
+                "complete_routing": false,
+                "native_tools": false,
+                "permissions": [
+                  "read-only",
+                  "workspace-write"
+                ]
+              }
+            },
+            {
+              "side": "base",
+              "n": 3,
+              "passed": true,
+              "counted": true,
+              "detail": "every assertion holds",
+              "plugins": [],
+              "evidence": {
+                "routes": [],
+                "calls": [],
+                "final_text": "ok base <REDACTED>"
+              },
+              "unsupported": false,
+              "actions": [
+                {
+                  "kind": "final_response",
+                  "subject": "ok base <REDACTED>",
+                  "sequence": 1,
+                  "native_type": "agent_message",
+                  "parent_tool_use_id": null
+                }
+              ],
+              "routes": [],
+              "final_text": "ok base <REDACTED>",
+              "error_class": "none",
+              "stop": "result",
+              "exit_status": 0,
+              "system_skills": [],
+              "isolation_warnings": [],
+              "capabilities": {
+                "actions": [
+                  "file_edit",
+                  "file_read",
+                  "final_response",
+                  "shell",
+                  "skill_load"
+                ],
+                "gaps": {},
+                "unopened": [],
+                "complete_routing": false,
+                "native_tools": false,
+                "permissions": [
+                  "read-only",
+                  "workspace-write"
+                ]
+              }
+            },
+            {
+              "side": "head",
+              "n": 1,
+              "passed": true,
+              "counted": true,
+              "detail": "every assertion holds",
+              "plugins": [],
+              "evidence": {
+                "routes": [],
+                "calls": [],
+                "final_text": "ok head <REDACTED>"
+              },
+              "unsupported": false,
+              "actions": [
+                {
+                  "kind": "final_response",
+                  "subject": "ok head <REDACTED>",
+                  "sequence": 1,
+                  "native_type": "agent_message",
+                  "parent_tool_use_id": null
+                }
+              ],
+              "routes": [],
+              "final_text": "ok head <REDACTED>",
+              "error_class": "none",
+              "stop": "result",
+              "exit_status": 0,
+              "system_skills": [],
+              "isolation_warnings": [],
+              "capabilities": {
+                "actions": [
+                  "file_edit",
+                  "file_read",
+                  "final_response",
+                  "shell",
+                  "skill_load"
+                ],
+                "gaps": {},
+                "unopened": [],
+                "complete_routing": false,
+                "native_tools": false,
+                "permissions": [
+                  "read-only",
+                  "workspace-write"
+                ]
+              }
+            },
+            {
+              "side": "head",
+              "n": 2,
+              "passed": true,
+              "counted": true,
+              "detail": "every assertion holds",
+              "plugins": [],
+              "evidence": {
+                "routes": [],
+                "calls": [],
+                "final_text": "ok head <REDACTED>"
+              },
+              "unsupported": false,
+              "actions": [
+                {
+                  "kind": "final_response",
+                  "subject": "ok head <REDACTED>",
+                  "sequence": 1,
+                  "native_type": "agent_message",
+                  "parent_tool_use_id": null
+                }
+              ],
+              "routes": [],
+              "final_text": "ok head <REDACTED>",
+              "error_class": "none",
+              "stop": "result",
+              "exit_status": 0,
+              "system_skills": [],
+              "isolation_warnings": [],
+              "capabilities": {
+                "actions": [
+                  "file_edit",
+                  "file_read",
+                  "final_response",
+                  "shell",
+                  "skill_load"
+                ],
+                "gaps": {},
+                "unopened": [],
+                "complete_routing": false,
+                "native_tools": false,
+                "permissions": [
+                  "read-only",
+                  "workspace-write"
+                ]
+              }
+            },
+            {
+              "side": "head",
+              "n": 3,
+              "passed": true,
+              "counted": true,
+              "detail": "every assertion holds",
+              "plugins": [],
+              "evidence": {
+                "routes": [],
+                "calls": [],
+                "final_text": "ok head <REDACTED>"
+              },
+              "unsupported": false,
+              "actions": [
+                {
+                  "kind": "final_response",
+                  "subject": "ok head <REDACTED>",
+                  "sequence": 1,
+                  "native_type": "agent_message",
+                  "parent_tool_use_id": null
+                }
+              ],
+              "routes": [],
+              "final_text": "ok head <REDACTED>",
+              "error_class": "none",
+              "stop": "result",
+              "exit_status": 0,
+              "system_skills": [],
+              "isolation_warnings": [],
+              "capabilities": {
+                "actions": [
+                  "file_edit",
+                  "file_read",
+                  "final_response",
+                  "shell",
+                  "skill_load"
+                ],
+                "gaps": {},
+                "unopened": [],
+                "complete_routing": false,
+                "native_tools": false,
+                "permissions": [
+                  "read-only",
+                  "workspace-write"
+                ]
+              }
+            }
+          ],
+          "permissions": "read-only",
+          "fixture": null,
+          "timeout": 300.0,
+          "stage": false,
+          "allowed_tools": [],
+          "unsupported": null,
+          "confirmation": null
+        }
+      ]
+    }
+  },
+  "comparisons": {
+    "behavior/probe": "CLAUDE GAP"
+  },
+  "model": "claude-stub",
+  "plugins": [],
+  "cases": [
+    {
+      "id": "behavior/probe",
+      "tier": "behavior",
+      "status": "REGRESSION",
+      "base": "13/13",
+      "head": "0/13",
+      "prompt": "Check the probe.",
+      "targets": null,
+      "asserts": [
+        {
+          "final_text": {
+            "match": [
+              "^ok"
+            ]
+          }
+        },
+        {
+          "shell": {
+            "run": "test -z \"$ANTHROPIC_API_KEY$CLAUDE_CODE_OAUTH_TOKEN$CODEX_API_KEY\" && echo clean",
+            "match": [
+              "^clean$"
+            ]
+          }
+        }
+      ],
+      "case_file": "evals/behavior/probe/case.yaml",
+      "runs": [
+        {
+          "side": "base",
+          "n": 1,
+          "passed": true,
+          "counted": true,
+          "detail": "every assertion holds",
+          "plugins": [],
+          "evidence": {
+            "routes": [],
+            "calls": [],
+            "final_text": "ok base <REDACTED>"
+          }
+        },
+        {
+          "side": "base",
+          "n": 2,
+          "passed": true,
+          "counted": true,
+          "detail": "every assertion holds",
+          "plugins": [],
+          "evidence": {
+            "routes": [],
+            "calls": [],
+            "final_text": "ok base <REDACTED>"
+          }
+        },
+        {
+          "side": "base",
+          "n": 3,
+          "passed": true,
+          "counted": true,
+          "detail": "every assertion holds",
+          "plugins": [],
+          "evidence": {
+            "routes": [],
+            "calls": [],
+            "final_text": "ok base <REDACTED>"
+          }
+        },
+        {
+          "side": "base",
+          "n": 4,
+          "passed": true,
+          "counted": true,
+          "detail": "every assertion holds",
+          "plugins": [],
+          "evidence": {
+            "routes": [],
+            "calls": [],
+            "final_text": "ok base <REDACTED>"
+          }
+        },
+        {
+          "side": "base",
+          "n": 5,
+          "passed": true,
+          "counted": true,
+          "detail": "every assertion holds",
+          "plugins": [],
+          "evidence": {
+            "routes": [],
+            "calls": [],
+            "final_text": "ok base <REDACTED>"
+          }
+        },
+        {
+          "side": "base",
+          "n": 6,
+          "passed": true,
+          "counted": true,
+          "detail": "every assertion holds",
+          "plugins": [],
+          "evidence": {
+            "routes": [],
+            "calls": [],
+            "final_text": "ok base <REDACTED>"
+          }
+        },
+        {
+          "side": "base",
+          "n": 7,
+          "passed": true,
+          "counted": true,
+          "detail": "every assertion holds",
+          "plugins": [],
+          "evidence": {
+            "routes": [],
+            "calls": [],
+            "final_text": "ok base <REDACTED>"
+          }
+        },
+        {
+          "side": "base",
+          "n": 8,
+          "passed": true,
+          "counted": true,
+          "detail": "every assertion holds",
+          "plugins": [],
+          "evidence": {
+            "routes": [],
+            "calls": [],
+            "final_text": "ok base <REDACTED>"
+          }
+        },
+        {
+          "side": "base",
+          "n": 9,
+          "passed": true,
+          "counted": true,
+          "detail": "every assertion holds",
+          "plugins": [],
+          "evidence": {
+            "routes": [],
+            "calls": [],
+            "final_text": "ok base <REDACTED>"
+          }
+        },
+        {
+          "side": "base",
+          "n": 10,
+          "passed": true,
+          "counted": true,
+          "detail": "every assertion holds",
+          "plugins": [],
+          "evidence": {
+            "routes": [],
+            "calls": [],
+            "final_text": "ok base <REDACTED>"
+          }
+        },
+        {
+          "side": "base",
+          "n": 11,
+          "passed": true,
+          "counted": true,
+          "detail": "every assertion holds",
+          "plugins": [],
+          "evidence": {
+            "routes": [],
+            "calls": [],
+            "final_text": "ok base <REDACTED>"
+          }
+        },
+        {
+          "side": "base",
+          "n": 12,
+          "passed": true,
+          "counted": true,
+          "detail": "every assertion holds",
+          "plugins": [],
+          "evidence": {
+            "routes": [],
+            "calls": [],
+            "final_text": "ok base <REDACTED>"
+          }
+        },
+        {
+          "side": "base",
+          "n": 13,
+          "passed": true,
+          "counted": true,
+          "detail": "every assertion holds",
+          "plugins": [],
+          "evidence": {
+            "routes": [],
+            "calls": [],
+            "final_text": "ok base <REDACTED>"
+          }
+        },
+        {
+          "side": "head",
+          "n": 1,
+          "passed": false,
+          "counted": true,
+          "detail": "final_text does not match '^ok'; text: 'wrong head <REDACTED>'",
+          "plugins": [],
+          "evidence": {
+            "routes": [],
+            "calls": [],
+            "final_text": "wrong head <REDACTED>"
+          }
+        },
+        {
+          "side": "head",
+          "n": 2,
+          "passed": false,
+          "counted": true,
+          "detail": "final_text does not match '^ok'; text: 'wrong head <REDACTED>'",
+          "plugins": [],
+          "evidence": {
+            "routes": [],
+            "calls": [],
+            "final_text": "wrong head <REDACTED>"
+          }
+        },
+        {
+          "side": "head",
+          "n": 3,
+          "passed": false,
+          "counted": true,
+          "detail": "final_text does not match '^ok'; text: 'wrong head <REDACTED>'",
+          "plugins": [],
+          "evidence": {
+            "routes": [],
+            "calls": [],
+            "final_text": "wrong head <REDACTED>"
+          }
+        },
+        {
+          "side": "head",
+          "n": 4,
+          "passed": false,
+          "counted": true,
+          "detail": "final_text does not match '^ok'; text: 'wrong head <REDACTED>'",
+          "plugins": [],
+          "evidence": {
+            "routes": [],
+            "calls": [],
+            "final_text": "wrong head <REDACTED>"
+          }
+        },
+        {
+          "side": "head",
+          "n": 5,
+          "passed": false,
+          "counted": true,
+          "detail": "final_text does not match '^ok'; text: 'wrong head <REDACTED>'",
+          "plugins": [],
+          "evidence": {
+            "routes": [],
+            "calls": [],
+            "final_text": "wrong head <REDACTED>"
+          }
+        },
+        {
+          "side": "head",
+          "n": 6,
+          "passed": false,
+          "counted": true,
+          "detail": "final_text does not match '^ok'; text: 'wrong head <REDACTED>'",
+          "plugins": [],
+          "evidence": {
+            "routes": [],
+            "calls": [],
+            "final_text": "wrong head <REDACTED>"
+          }
+        },
+        {
+          "side": "head",
+          "n": 7,
+          "passed": false,
+          "counted": true,
+          "detail": "final_text does not match '^ok'; text: 'wrong head <REDACTED>'",
+          "plugins": [],
+          "evidence": {
+            "routes": [],
+            "calls": [],
+            "final_text": "wrong head <REDACTED>"
+          }
+        },
+        {
+          "side": "head",
+          "n": 8,
+          "passed": false,
+          "counted": true,
+          "detail": "final_text does not match '^ok'; text: 'wrong head <REDACTED>'",
+          "plugins": [],
+          "evidence": {
+            "routes": [],
+            "calls": [],
+            "final_text": "wrong head <REDACTED>"
+          }
+        },
+        {
+          "side": "head",
+          "n": 9,
+          "passed": false,
+          "counted": true,
+          "detail": "final_text does not match '^ok'; text: 'wrong head <REDACTED>'",
+          "plugins": [],
+          "evidence": {
+            "routes": [],
+            "calls": [],
+            "final_text": "wrong head <REDACTED>"
+          }
+        },
+        {
+          "side": "head",
+          "n": 10,
+          "passed": false,
+          "counted": true,
+          "detail": "final_text does not match '^ok'; text: 'wrong head <REDACTED>'",
+          "plugins": [],
+          "evidence": {
+            "routes": [],
+            "calls": [],
+            "final_text": "wrong head <REDACTED>"
+          }
+        },
+        {
+          "side": "head",
+          "n": 11,
+          "passed": false,
+          "counted": true,
+          "detail": "final_text does not match '^ok'; text: 'wrong head <REDACTED>'",
+          "plugins": [],
+          "evidence": {
+            "routes": [],
+            "calls": [],
+            "final_text": "wrong head <REDACTED>"
+          }
+        },
+        {
+          "side": "head",
+          "n": 12,
+          "passed": false,
+          "counted": true,
+          "detail": "final_text does not match '^ok'; text: 'wrong head <REDACTED>'",
+          "plugins": [],
+          "evidence": {
+            "routes": [],
+            "calls": [],
+            "final_text": "wrong head <REDACTED>"
+          }
+        },
+        {
+          "side": "head",
+          "n": 13,
+          "passed": false,
+          "counted": true,
+          "detail": "final_text does not match '^ok'; text: 'wrong head <REDACTED>'",
+          "plugins": [],
+          "evidence": {
+            "routes": [],
+            "calls": [],
+            "final_text": "wrong head <REDACTED>"
+          }
+        }
+      ]
+    }
+  ]
+}

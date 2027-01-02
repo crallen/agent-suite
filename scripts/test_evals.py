@@ -19,6 +19,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import shutil
 import signal
 import stat
@@ -28,6 +29,7 @@ import tempfile
 import threading
 import time
 import unittest
+import warnings
 from pathlib import Path
 from unittest.mock import patch
 
@@ -659,8 +661,8 @@ EOF
         self.assertEqual(before, git_out(ROOT, "worktree", "list", "--porcelain").count("/evals-base-"))
 
 
-class OfflineRunnerTest(StubCLIs):
-    """Run the CLI against a tiny suite with distinct base and dirty head skills."""
+class OfflineSuite(StubCLIs):
+    """A tiny suite with distinct base and dirty head skills for the real CLI."""
 
     def setUp(self):
         super().setUp()
@@ -710,6 +712,9 @@ assert:
     def assert_clean(self):
         self.assertEqual(list(self.tmp.iterdir()), [])
         self.assertEqual(git_out(self.root, "worktree", "list", "--porcelain").count("worktree "), 1)
+
+
+class OfflineRunnerTest(OfflineSuite):
 
     def test_only_claude_confirms_a_dirty_head_regression_and_triage_agrees(self):
         self.stub("claude", """
@@ -2584,6 +2589,610 @@ class CheckEvalReportTest(unittest.TestCase):
             self.assertEqual(check(shared, run_evals.render_report(CombinedTest().sample())), 0)
             self.assertEqual(check(shared, "evals: n/a — typo only"), 0)
             self.assertNotEqual(check("--help"), 0)
+
+
+# --- Characterization: frozen output of the original runner -----------------
+#
+# Each test below replays fixed evidence through the runner and compares the
+# result with a golden file under evals/characterization/, frozen from the
+# pre-extraction runner named in that directory's README. The goldens are the
+# parity contract for the eval runner refactor: an extraction updates where
+# these tests find a symbol or patch the process boundary, never the goldens.
+
+CHARACTERIZATION = ROOT / "evals" / "characterization"
+# Set only to freeze the goldens at the revision the README records.
+UPDATE_CHARACTERIZATION = os.environ.get("UPDATE_CHARACTERIZATION") == "1"
+# Synthetic credentials. Every report and findings file must omit them.
+CLAUDE_SENTINEL = "characterization-claude-credential-7e1f"
+CODEX_SENTINEL = "characterization-codex-credential-4b9d"
+SENTINELS = (CLAUDE_SENTINEL, CODEX_SENTINEL)
+FIXED_BASE_SHA = "b" * 40
+FIXED_HEAD_SHA = "c" * 40
+
+
+class Golden(unittest.TestCase):
+    maxDiff = None
+
+    def golden(self, name: str, actual: str) -> None:
+        path = CHARACTERIZATION / name
+        if UPDATE_CHARACTERIZATION:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(actual)
+        self.assertEqual(actual, path.read_text(),
+                         f"{name} differs from the original runner's output")
+
+    def golden_json(self, name: str, data: object) -> None:
+        self.golden(name, json.dumps(data, indent=2) + "\n")
+
+    def assert_no_sentinel(self, *texts: str) -> None:
+        for text in texts:
+            for sentinel in SENTINELS:
+                self.assertNotIn(sentinel, text)
+
+
+def verdict_data(verdict) -> dict:
+    return {"passed": verdict.passed, "counted": verdict.counted,
+            "unsupported": verdict.unsupported, "detail": verdict.detail}
+
+
+def rate_data(rate) -> dict:
+    return {"passes": rate.passes, "counted": rate.counted, "errors": rate.errors,
+            "text": str(rate), "passing": rate.passing}
+
+
+def codex_replay(name: str, case):
+    parser = run_evals.CodexHarness().parser(case)
+    for line in (RECORDINGS / "codex" / f"{name}.jsonl").read_text().splitlines():
+        if parser.feed(line):
+            break
+    return parser.finish(None, False)
+
+
+def claude_result(line_list, *, exit_status=0, timed_out=False, route_window=3):
+    parser = run_evals.ClaudeParser(route_window)
+    for line in line_list:
+        if parser.feed(line):
+            break
+    return parser.finish(exit_status, timed_out)
+
+
+def claude_answer(text: str) -> str:
+    return json.dumps({"type": "result", "is_error": False, "result": text})
+
+
+class CharacterizeCLIOptionsTest(Golden):
+    """Every public flag: its spelling, default, choices, and help."""
+
+    def test_flags_defaults_and_help_match_the_original_runner(self):
+        captured = []
+        original = argparse.ArgumentParser.parse_args
+
+        def capture(parser, *args, **kwargs):
+            captured.append(parser)
+            return original(parser, *args, **kwargs)
+
+        with patch.object(argparse.ArgumentParser, "parse_args", autospec=True,
+                          side_effect=capture):
+            defaults = run_evals.parse_args([])
+        [parser] = captured
+        options = [{
+            "flags": action.option_strings, "dest": action.dest,
+            "default": str(action.default) if isinstance(action.default, Path) else action.default,
+            "choices": list(action.choices) if action.choices else None,
+            "type": getattr(action.type, "__name__", None), "metavar": action.metavar,
+            "nargs": action.nargs, "required": action.required, "help": action.help,
+        } for action in parser._actions]
+        self.golden_json("cli-options.json", {
+            "description": parser.description, "epilog": parser.epilog,
+            "options": options, "defaults": vars(defaults),
+        })
+        for argv in (["--runs", "0"], ["--jobs", "-1"], ["--harness", "gemini"],
+                     ["--codex-auth", "key"], ["--codex-effort", "max"]):
+            with self.subTest(argv=argv), contextlib.redirect_stderr(io.StringIO()), \
+                    self.assertRaises(SystemExit) as stop:
+                run_evals.parse_args(argv)
+            self.assertEqual(stop.exception.code, 2)
+
+
+class CharacterizeScoringTest(Golden):
+    """Rates, statuses, Fisher p-values, confirmation decisions, and exits."""
+
+    RATES = [(0, 0, 0), (0, 1, 2), (1, 1, 0), (2, 3, 0), (1, 3, 2), (3, 3, 0), (0, 3, 0),
+             (2, 2, 1), (8, 13, 0), (12, 13, 0), (13, 13, 0), (2, 13, 0), (4, 13, 0), (0, 13, 0)]
+
+    def test_status_p_value_and_confirmation_grid(self):
+        Rate = run_evals.Rate
+        grid = []
+        for base in self.RATES:
+            for head in self.RATES:
+                a, b = Rate(*base), Rate(*head)
+                grid.append({
+                    "base": str(a), "head": str(b), "status": run_evals.status(a, b),
+                    "confirmed_status": run_evals.confirmed_status(a, b),
+                    "p_value": run_evals.gap_p_value(a, b),
+                })
+        rates = {str(Rate(*r)): rate_data(Rate(*r)) for r in self.RATES}
+        verdicts = [h.Verdict(True, True, "pass"), h.Verdict(False, True, "fail"),
+                    h.Verdict(False, True, "timeout"), h.Verdict(False, False, "error"),
+                    h.UnsupportedAssertion("cannot observe").verdict()]
+        rate_of = {"".join("PFTEU"[i] for i in chosen): rate_data(run_evals.Rate.of(
+                       verdicts[i] for i in chosen))
+                   for chosen in ((0, 0, 1), (0, 2, 3), (3, 3, 0), (4, 0, 0), (4, 4, 4), (0, 1, 2, 3, 4))}
+        statuses = ("PASS", "FAIL", "FIXED", "REGRESSION", "UNSTABLE", "INCONCLUSIVE", "UNSUPPORTED")
+        exits = {"+".join(combo) or "(none)": run_evals.exit_code(combo)
+                 for combo in [(), *[(s,) for s in statuses], ("REGRESSION", "UNSUPPORTED"),
+                               ("PASS", "REGRESSION"), ("FIXED", "UNSTABLE", "INCONCLUSIVE")]}
+        self.golden_json("scoring.json", {
+            "constants": {"confirm_statuses": list(run_evals.CONFIRM_STATUSES),
+                          "confirm_runs": run_evals.CONFIRM_RUNS,
+                          "confirm_alpha": run_evals.CONFIRM_ALPHA,
+                          "routing_timeout": run_evals.ROUTING_TIMEOUT,
+                          "behavior_timeout": run_evals.DEFAULT_BEHAVIOR_TIMEOUT,
+                          "shell_timeout": run_evals.SHELL_ASSERT_TIMEOUT,
+                          "report_version": run_evals.REPORT_VERSION,
+                          "harnesses": list(run_evals.HARNESSES)},
+            "rates": rates, "rate_of": rate_of, "grid": grid, "exit_codes": exits,
+        })
+
+
+class CharacterizeVerdictTest(Golden):
+    """Recorded and synthetic evidence judged against every assertion type."""
+
+    def behavior(self, *asserts, case_id="behavior/x"):
+        return run_evals.BehaviorCase(id=case_id, prompt="p", allowed_tools=(), timeout=60,
+                                      stage=False, asserts=asserts, fixture=None)
+
+    def routing(self, *targets):
+        return run_evals.RoutingCase(id="routing/x", prompt="p", targets=frozenset(targets))
+
+    def test_verdicts_over_recordings_and_synthetic_evidence(self):
+        claude_routing = ["route-skill", "route-read", "route-agent", "no-route", "window", "error"]
+        claude_behavior = ["subagent", "fork", "plain-answer", "command-denied"]
+        routing_cases = {"none": self.routing(), "why": self.routing("why"),
+                         "security-analyst": self.routing("security-analyst"),
+                         "docker-or-git": self.routing("docker-best-practices", "git-conventions"),
+                         "alpha": self.routing("alpha"), "beta": self.routing("beta")}
+        behavior_cases = {
+            "order-native-positive": self.behavior({"order": {"first": "Bash:-m unittest", "before": "Edit"}}),
+            "order-native-missing-first": self.behavior({"order": {"first": "Write", "before": "Read"}}),
+            "order-native-wrong-order": self.behavior({"order": {"first": "Edit", "before": "Bash"}}),
+            "order-action": self.behavior({"order": {"first": "file_read", "before": "file_edit"}}),
+            "order-action-ambiguous": self.behavior(
+                {"order": {"first": "file_edit:note", "before": "file_edit:copy"}}),
+            "order-skill-load": self.behavior({"order": {"first": "skill_load:alpha",
+                                                         "before": "final_response"}}),
+            "action-called-read": self.behavior({"action_called": "file_read"}),
+            "action-called-agent": self.behavior({"action_called": "agent_start:debugger"}),
+            "action-not-called-edit": self.behavior({"action_not_called": ["file_edit", "shell:rm "]}),
+            "tool-not-called-read": self.behavior({"tool_not_called": ["Read"]}),
+            "tool-not-called-agent": self.behavior({"tool_not_called": ["Task"]}),
+            "final-text": self.behavior({"final_text": {"match": ["(?i)fixed|retries|done"],
+                                                        "not_match": ["TODO"]}}),
+            "final-text-miss": self.behavior({"final_text": {"match": ["^Nothing like this$"]}}),
+            "prose": self.behavior({"prose": {"source": "final_text"}}),
+            "no-paths": self.behavior({"no_paths": ["*.orig"]}),
+        }
+        synthetic = {
+            "claude-timeout": claude_result(
+                [assistant_tool_use("Read", {"file_path": "a.py"}, None)],
+                exit_status=-9, timed_out=True, route_window=None),
+            "claude-nonzero-exit": claude_result([claude_answer("done")], exit_status=1,
+                                                 route_window=None),
+            "claude-skill-read": claude_result([
+                assistant_tool_use("Read", {"file_path": "$CLAUDE_CONFIG_DIR/skills/why/SKILL.md"},
+                                   None, "read"),
+                tool_result("read"), claude_answer("done")]),
+        }
+        table = []
+
+        def judge(source, name, case, result):
+            with tempfile.TemporaryDirectory() as scratch:
+                verdict = run_evals.judge(case, result, Path(scratch), {})
+            table.append({"evidence": source, "case": name, **verdict_data(verdict)})
+
+        for recording in claude_routing:
+            result = read_recording(recording)
+            for name, case in routing_cases.items():
+                judge(f"claude/{recording}", name, case, result)
+        for recording in claude_behavior:
+            result = read_recording(recording, route_window=None)
+            for name, case in behavior_cases.items():
+                judge(f"claude/{recording}", name, case, result)
+        for recording in ("routing", "no-route", "edit", "error"):
+            for name, case in routing_cases.items():
+                judge(f"codex/{recording}", name, case, codex_replay(recording, case))
+            for name, case in behavior_cases.items():
+                judge(f"codex/{recording}", name, case, codex_replay(recording, case))
+        for source, result in synthetic.items():
+            for name, case in {**routing_cases, **behavior_cases}.items():
+                judge(source, name, case, result)
+        self.golden_json("verdicts.json", table)
+        outcomes = {(row["evidence"], row["case"]): row for row in table}
+        # Independent anchors: an agent route passes, atomic edits cannot be
+        # ordered, a timeout counts as a failure and an error does not count.
+        self.assertTrue(outcomes[("claude/route-agent", "security-analyst")]["passed"])
+        self.assertTrue(outcomes[("codex/edit", "order-action-ambiguous")]["unsupported"])
+        self.assertEqual(outcomes[("claude-timeout", "prose")]["detail"], "timeout")
+        self.assertFalse(outcomes[("claude/error", "why")]["counted"])
+        self.assertTrue(outcomes[("codex/routing", "tool-not-called-read")]["unsupported"])
+
+
+def write_suite(root: Path, side: str) -> None:
+    """A minimal suite revision. The probe skill names its side."""
+    for name in ("why", "probe", "docker-best-practices"):
+        skill = root / "skills" / name / "SKILL.md"
+        skill.parent.mkdir(parents=True)
+        skill.write_text(f"---\nname: {name}\ndescription: Characterization {name}.\n---\n"
+                         + (f"side: {side}\n" if name == "probe" else ""))
+    claude = root / "platforms/claude"
+    claude.mkdir(parents=True)
+    (claude / "CLAUDE.md").write_text("# Claude\n")
+    (claude / "settings.json.example").write_text("{}")
+    codex = root / "platforms/codex"
+    (codex / "skills").mkdir(parents=True)
+    (codex / "AGENTS.md").write_text("# Codex\n")
+    for name in ("why", "probe"):
+        (codex / "skills" / name).symlink_to(f"../../../skills/{name}")
+    git_out(root, "init", "-q")
+
+
+class Step:
+    """One scripted run: a stream, its exit status, and whether it timed out,
+    or an exception raised where the process would start."""
+
+    def __init__(self, lines=(), *, recording=None, exit_status=0, timed_out=False, raises=None):
+        self.lines, self.recording = list(lines), recording
+        self.exit_status, self.timed_out, self.raises = exit_status, timed_out, raises
+
+    def stream(self, skills: Path) -> list[str]:
+        if self.recording:
+            lines = (RECORDINGS / f"{self.recording}.jsonl").read_text().splitlines()
+        else:
+            lines = self.lines
+        return [line.replace("{skills}", str(skills)) for line in lines]
+
+
+class ReplayProcess:
+    def __init__(self, lines, returncode):
+        self.stdout = iter(lines)
+        self.returncode = returncode
+
+
+def codex_item(item_id, item_type, **fields) -> list[str]:
+    item = {"id": item_id, "type": item_type}
+    return [json.dumps({"type": "item.started", "item": {**item, "status": "in_progress"}}),
+            json.dumps({"type": "item.completed", "item": {**item, **fields}})]
+
+
+def codex_answer(text: str) -> list[str]:
+    return [json.dumps({"type": "item.completed", "item": {
+        "id": "answer", "type": "agent_message", "phase": "final_answer", "text": text}}),
+        json.dumps({"type": "turn.completed"})]
+
+
+def codex_skill_read(name: str) -> list[str]:
+    path = "{skills}/" + name + "/SKILL.md"
+    output = f"---\\nname: {name}\\n"
+    return [*codex_item("read", "command_execution", command=f"cat {path}",
+                        aggregated_output=output, exit_code=0, status="completed"),
+            *codex_answer("Read it.")]
+
+
+# Per harness and case: the case, then the steps each side plays, one letter
+# per run. The first three runs are the main pass; the rest are confirmation.
+def replay_scenario():
+    sentinel_stream = [
+        assistant_tool_use("Bash", {"command": f"echo {CLAUDE_SENTINEL}"}, None, "bash"),
+        tool_result("bash"),
+        claude_answer(f"token {CLAUDE_SENTINEL} handled"),
+    ]
+    reproduce_first = [
+        assistant_tool_use("Bash", {"command": "python3 -m unittest"}, None, "test"),
+        tool_result("test"),
+        assistant_tool_use("Edit", {"file_path": "discount.py"}, "toolu_sub", "edit"),
+        tool_result("edit"), claude_answer("Fixed. The boundary now counts."),
+    ]
+    edit_first = [
+        assistant_tool_use("Edit", {"file_path": "discount.py"}, None, "edit"),
+        tool_result("edit"),
+        assistant_tool_use("Bash", {"command": "python3 -m unittest"}, None, "test"),
+        tool_result("test"), claude_answer("Changed the discount."),
+    ]
+    window = [assistant_tool_use("Read", {"file_path": name}, None, name)
+              for name in ("a.py", "b.py", "c.py")]
+    window += [tool_result(name) for name in ("a.py", "b.py", "c.py")]
+    why_read = [
+        assistant_tool_use("Read", {"file_path": "$CLAUDE_CONFIG_DIR/skills/why/SKILL.md"},
+                           None, "read"),
+        tool_result("read"), claude_answer("Because."),
+    ]
+    behavior = lambda case_id, prompt, *asserts, **extra: h.BehaviorCase(
+        id=case_id, prompt=prompt, allowed_tools=extra.get("allowed_tools", ()),
+        timeout=60, stage=False, asserts=asserts, fixture=None)
+    routing = lambda case_id, prompt, *targets: h.RoutingCase(case_id, prompt, frozenset(targets))
+    claude = {
+        "agent": (routing("routing/security-analyst", "audit the deps", "security-analyst"),
+                  {"P": Step([assistant_tool_use("Agent", {"subagent_type": "security-analyst"},
+                                                 None)], exit_status=-15),
+                   "F": Step([claude_answer("Dependencies look current.")])},
+                  "PPP" + "P" * 10, "FPF" + "PPPPPPPFFF"),
+        "why": (routing("routing/why", "why is this here", "why"),
+                {"P": Step(why_read), "F": Step(window, exit_status=-15)},
+                "PPP" + "PFPFPFPFPF", "FPF" + "PFFPFFPFFF"),
+        "none": (routing("routing/none-1", "what is a process"),
+                 {"P": Step(recording="no-route"),
+                  "F": Step([assistant_tool_use("Skill", {"skill": "why"}, None),
+                             claude_answer("Because.")])},
+                 "PPP", "PPF"),
+        "order": (behavior("behavior/reproduce-first", "fix the discount bug",
+                           {"order": {"first": "Bash:-m unittest", "before": "Edit"}},
+                           {"final_text": {"match": ["^Fixed"]}}),
+                  {"P": Step(reproduce_first), "F": Step(edit_first)},
+                  "PPP" + "P" * 10, "FFF" + "F" * 10),
+        "errors": (behavior("behavior/errors", "explain the retry change",
+                            {"tool_not_called": ["Edit"]}, {"final_text": {"match": ["^Retries"]}}),
+                   {"E": Step(recording="route-read"),
+                    "T": Step(recording="plain-answer", exit_status=-9, timed_out=True),
+                    "X": Step(raises=f"spawn failed with {CLAUDE_SENTINEL}"),
+                    "C": Step(recording="command-denied"),
+                    "P": Step(recording="plain-answer")},
+                   "EET", "XCP"),
+        "sentinel": (behavior("behavior/sentinel", "rotate the token",
+                              {"final_text": {"match": ["REDACTED"], "not_match": ["credential"]}}),
+                     {"P": Step(sentinel_stream)}, "PPP", "PPP"),
+        "grants": (behavior("behavior/claude-grants", "clean up", {"final_text": {"match": ["."]}},
+                            allowed_tools=("Bash(rm *)",)),
+                   {"P": Step([claude_answer("done")])}, "PPP", "PPP"),
+    }
+    codex = {
+        "why": (routing("routing/why", "why is this here", "why"),
+                {"P": Step(codex_skill_read("why")),
+                 "F": Step(recording="codex/no-route")},
+                "PPP", "PFP"),
+        "none": (routing("routing/none-1", "what is a process"),
+                 {"F": Step(recording="codex/no-route")}, "FFF", "FFF"),
+        "order": (behavior("behavior/reproduce-first", "fix the discount bug",
+                           {"order": {"first": "file_edit:note", "before": "file_edit:copy"}}),
+                  {"P": Step(recording="codex/edit")}, "PPP", "PPP"),
+        "native": (behavior("behavior/native-tools", "look but do not touch",
+                            {"tool_not_called": ["Edit"]}),
+                   {"P": Step(codex_answer("Looked."))}, "PPP", "PPP"),
+        "errors": (behavior("behavior/errors", "explain the retry change",
+                            {"final_text": {"match": ["^Retries"]}}),
+                   {"E": Step(recording="codex/error", exit_status=1),
+                    "T": Step(recording="codex/edit", exit_status=-9, timed_out=True),
+                    "P": Step(codex_answer(f"Retries stop after three. {CODEX_SENTINEL}"))},
+                   "EEP", "TTP"),
+        "sentinel": (behavior("behavior/sentinel", "rotate the token",
+                              {"final_text": {"match": ["REDACTED"]}}),
+                     {"P": Step(codex_answer(f"token {CODEX_SENTINEL} handled")),
+                      "X": Step(raises=f"codex crashed near {CODEX_SENTINEL}")},
+                     "PPX", "PPP"),
+    }
+    return {"claude": claude, "codex": codex}
+
+
+class CharacterizeReplayTest(Golden):
+    """Replay scripted evidence through evaluate() with only the harness
+    process faked, then render the report and both findings formats."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        directory = Path(tmp.name)
+        bin_dir = directory / "bin"
+        bin_dir.mkdir()
+        for name in ("claude", "codex"):
+            (bin_dir / name).write_text("#!/bin/sh\nexit 1\n")
+            (bin_dir / name).chmod(0o755)
+        self.enterContext(patch.dict(os.environ, {"PATH": f"{bin_dir}:{os.defpath}",
+                                                  "HOME": str(directory)}, clear=True))
+        self.sides = run_evals.Sides(run_evals.Side("base", directory / "base"),
+                                     run_evals.Side("head", directory / "head"))
+        for side in (self.sides.base, self.sides.head):
+            write_suite(side.root, side.name)
+
+    def replay(self):
+        scenario = replay_scenario()
+        scripts = {}
+        plans = {}
+        for name, cases in scenario.items():
+            for case, steps, base, head in cases.values():
+                scripts[(name, case.prompt)] = (steps, {"base": base, "head": head})
+        plans["claude"] = run_evals.Plan(
+            run_evals.ClaudeHarness(), h.Options(auth={"ANTHROPIC_API_KEY": CLAUDE_SENTINEL}),
+            [c for c, *_ in scenario["claude"].values()], ["--harness all"],
+            {"routing/codex-only": "Claude cannot observe this"},
+            {"behavior/native-tools": f"Codex only ({CLAUDE_SENTINEL})"}, "claude-test")
+        plans["codex"] = run_evals.Plan(
+            run_evals.CodexHarness(), h.Options("gpt-example", "high", {"CODEX_API_KEY": CODEX_SENTINEL}),
+            [c for c, *_ in scenario["codex"].values()], ["--harness all"],
+            {"behavior/claude-only": f"Codex cannot observe this ({CODEX_SENTINEL})"},
+            {"behavior/claude-grants": "Claude only"}, "codex-test")
+        counts: dict[tuple[str, str, str], int] = {}
+
+        @contextlib.contextmanager
+        def replay_process(invocation, scratch, timeout, *, stderr=subprocess.DEVNULL):
+            env = invocation.env
+            harness = "claude" if "CLAUDE_CONFIG_DIR" in env else "codex"
+            config = Path(env["CLAUDE_CONFIG_DIR"] if harness == "claude" else env["CODEX_HOME"])
+            skills = config / "skills"
+            side = "head" if "side: head" in (skills / "probe/SKILL.md").read_text() else "base"
+            argv = invocation.argv
+            prompt = argv[argv.index("-p") + 1] if harness == "claude" else argv[-1]
+            key = (harness, prompt, side)
+            counts[key] = counts.get(key, 0) + 1
+            steps, letters = scripts[(harness, prompt)]
+            step = steps[letters[side][counts[key] - 1]]
+            if step.raises:
+                raise RuntimeError(step.raises)
+            timed_out = threading.Event()
+            if step.timed_out:
+                timed_out.set()
+            yield ReplayProcess(step.stream(skills), step.exit_status), timed_out
+
+        with patch.object(run_evals, "live_process", replay_process), \
+                contextlib.redirect_stderr(io.StringIO()) as progress, warnings.catch_warnings():
+            # A run that fails to start leaves its parser's inotify queue to the collector.
+            warnings.simplefilter("ignore", ResourceWarning)
+            results = run_evals.evaluate(plans, self.sides, runs=3, jobs=1)
+        report = run_evals.Report(run_evals.Setup(FIXED_BASE_SHA, plans, []), results, "main",
+                                  FIXED_HEAD_SHA, True, 3, True)
+        return report, progress.getvalue(), counts
+
+    def test_replayed_evidence_reproduces_reports_findings_and_decisions(self):
+        report, progress, counts = self.replay()
+        # The one variable value: each Codex run's temporary configuration home.
+        codex_home = re.compile(re.escape(tempfile.gettempdir()) + r"/eval-codex-\w+")
+        markdown = codex_home.sub("<CODEX_HOME>", run_evals.render_report(report))
+        findings = codex_home.sub("<CODEX_HOME>",
+                                  json.dumps(run_evals.findings_of(report), indent=2))
+        statuses = [r.status for rows, _ in report.results.values() for r in rows]
+        decisions = {name: {r.case_id: {"base": rate_data(r.base), "head": rate_data(r.head),
+                                        "initial": r.initial, "status": r.status,
+                                        "rechecked": r.rechecked, "unsupported": r.unsupported}
+                            for r in rows}
+                     for name, (rows, _) in report.results.items()}
+        runs = {f"{harness} {side} {prompt}": n for (harness, prompt, side), n in sorted(counts.items())}
+        self.assert_no_sentinel(markdown, findings, progress)
+        self.golden("replay-report.md", markdown)
+        self.golden("replay-findings.json", findings + "\n")
+        self.golden("replay-progress.txt", progress)
+        self.golden_json("replay-decisions.json", {
+            "exit_code": run_evals.exit_code(statuses), "rows": decisions, "runs": runs,
+            "comparisons": run_evals.comparisons(report.results, report.setup.plans),
+        })
+        data = json.loads(findings)
+        # Independent anchors, from the scripts above rather than the runner.
+        claude = decisions["claude"]
+        self.assertEqual((claude["routing/security-analyst"]["status"],
+                          claude["routing/security-analyst"]["initial"]), ("UNSTABLE", "REGRESSION"))
+        self.assertEqual((claude["routing/why"]["status"], claude["routing/why"]["initial"]),
+                         ("FAIL", "REGRESSION"))
+        self.assertEqual(claude["behavior/reproduce-first"]["status"], "REGRESSION")
+        self.assertEqual(claude["behavior/errors"]["status"], "INCONCLUSIVE")
+        self.assertEqual(claude["behavior/claude-grants"]["status"], "UNSUPPORTED")
+        self.assertEqual(runs["claude base fix the discount bug"], 13)
+        self.assertEqual(runs["claude head what is a process"], 3)
+        self.assertEqual(run_evals.exit_code(statuses), 2)
+        self.assertTrue(data["cases"], "Claude triage JSON lists the cases needing triage")
+        self.assertIn("<REDACTED>", findings)
+
+
+class CharacterizeRedactionTest(Golden):
+    """Sentinels placed in every string a report or findings file carries,
+    without the redaction that run_one and run_process apply first."""
+
+    def test_no_sentinel_reaches_markdown_or_either_findings_format(self):
+        both = f"{CLAUDE_SENTINEL} and {CODEX_SENTINEL}"
+        case = run_evals.BehaviorCase(
+            id="behavior/leak", prompt="p", allowed_tools=(), timeout=60, stage=False,
+            asserts=({"final_text": {"match": ["x"]}},), fixture=None)
+        plans = {
+            "claude": run_evals.Plan(run_evals.ClaudeHarness(),
+                                     h.Options(auth={"ANTHROPIC_API_KEY": CLAUDE_SENTINEL}),
+                                     [case], [], {"routing/gap": both}, {"behavior/x": both},
+                                     f"claude {both}"),
+            "codex": run_evals.Plan(run_evals.CodexHarness(),
+                                    h.Options(f"model-{CODEX_SENTINEL}", None,
+                                              {"CODEX_API_KEY": CODEX_SENTINEL}),
+                                    [case], [], {}, {}, ""),
+        }
+        results = {}
+        for name in plans:
+            outcomes = []
+            for side in ("base", "head"):
+                for n, (passed, counted) in enumerate(((False, True), (False, True), (False, False)), 1):
+                    result = h.RunResult(
+                        (h.ToolCall("Bash", {"command": f"echo {both}"}, None),), (both,),
+                        f"answer {both}", "result", 0, "none" if counted else "error",
+                        (f"plugin-{CLAUDE_SENTINEL}",), f"model-{CLAUDE_SENTINEL}" if name == "claude" else "",
+                        actions=(h.Action("shell", f"echo {both}", 1, "command", {"command": both}),
+                                 h.Action("final_response", f"answer {both}", 2, "message")),
+                        system_skills=(both,), isolation_warnings=(f"warning {both}",))
+                    verdict = h.Verdict(passed, counted, f"error: {both}" if not counted else f"fail {both}")
+                    evidence = run_evals.RunEvidence.of(result, subagents=True) if counted else None
+                    outcomes.append(run_evals.Outcome(case.id, side, verdict, result.plugins,
+                                                      result.model, n, evidence, result))
+            results[name] = run_evals.rows_of([case], outcomes), outcomes
+        report = run_evals.Report(run_evals.Setup(FIXED_BASE_SHA, plans, []), results, "main",
+                                  FIXED_HEAD_SHA, False, 3, True)
+        markdown = run_evals.render_report(report)
+        found = run_evals.findings_of(report)
+        self.assertTrue(found["cases"])
+        self.assertTrue(found["harnesses"]["claude"]["cases"])
+        self.assertTrue(found["harnesses"]["codex"]["cases"])
+        for text in (markdown, json.dumps(found["cases"]),
+                     json.dumps(found["harnesses"]), json.dumps(found)):
+            self.assert_no_sentinel(text)
+            self.assertIn("<REDACTED>", text)
+        self.golden("redaction-report.md", markdown)
+        self.golden_json("redaction-findings.json", found)
+
+
+class CharacterizeCLITest(OfflineSuite, Golden):
+    """The real CLI against stub harnesses: report, findings, progress, exit."""
+
+    def normalize(self, text: str) -> str:
+        sha = git_out(self.root, "rev-parse", "HEAD").strip()
+        return (text.replace(sha, "<SHA>").replace(sha[:12], "<SHA12>")
+                .replace(str(self.directory), "<TMP>"))
+
+    def run_cli(self, *args):
+        return subprocess.run([*self.command, "--jobs", "1", *args],
+                              capture_output=True, text=True, timeout=60)
+
+    def test_confirmed_regression_report_findings_and_exit(self):
+        self.stub("claude", """
+revision=$(cat "$CLAUDE_CONFIG_DIR/skills/probe/SKILL.md")
+answer=ok
+if [ "$revision" = head ]; then answer=wrong; fi
+cat <<EOF
+{"type":"system","subtype":"init","model":"claude-stub","plugins":[]}
+{"type":"result","result":"$answer $revision $ANTHROPIC_API_KEY"}
+EOF
+""")
+        self.stub("codex", """
+revision=$(cat "$CODEX_HOME/skills/probe/SKILL.md")
+cat <<EOF
+{"type":"item.completed","item":{"id":"a","type":"agent_message","phase":"final_answer","text":"ok $revision $CODEX_API_KEY"}}
+{"type":"turn.completed"}
+EOF
+""")
+        result = self.run_cli()
+        self.assertEqual(result.returncode, 1, result.stderr)
+        findings = self.findings.read_text()
+        self.assertNotIn("placeholder", result.stdout + result.stderr + findings)
+        self.golden("cli-regression-report.md", self.normalize(result.stdout))
+        self.golden("cli-regression-findings.json", self.normalize(findings) + "\n")
+        self.golden("cli-regression-stderr.txt", self.normalize(result.stderr))
+        self.assert_clean()
+
+    def test_unavailable_evidence_exits_two(self):
+        self.stub("claude", """echo '{"type":"result","result":"ok"}'""")
+        self.stub("codex", """echo '{"type":"turn.completed"}'""")
+        result = self.run_cli()
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.golden("cli-unsupported-report.md", self.normalize(result.stdout))
+        self.golden("cli-unsupported-findings.json", self.normalize(self.findings.read_text()) + "\n")
+        self.assert_clean()
+
+    def test_dry_run_plan_and_setup_errors(self):
+        outputs = {}
+        for name, args in (("dry-run", ["--dry-run"]),
+                           ("dry-run-models", ["--dry-run", "--harness", "codex",
+                                               "--codex-model", "gpt-example", "--codex-effort", "low"]),
+                           ("only-nothing", ["--only", "routing/nothing"]),
+                           ("model-ambiguous", ["--model", "m", "--harness", "all"]),
+                           ("bad-base", ["--base", "no-such-ref"])):
+            result = self.run_cli(*args)
+            outputs[name] = {"exit": result.returncode, "stdout": self.normalize(result.stdout),
+                             "stderr": self.normalize(result.stderr)}
+        self.golden_json("cli-plans-and-setup-errors.json", outputs)
+        self.assertEqual(outputs["dry-run"]["exit"], 0)
+        self.assertEqual({outputs[k]["exit"] for k in ("only-nothing", "model-ambiguous", "bad-base")},
+                         {2})
+        self.assert_clean()
 
 
 if __name__ == "__main__":

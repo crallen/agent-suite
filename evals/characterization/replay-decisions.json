@@ -1,0 +1,307 @@
+{
+  "exit_code": 2,
+  "rows": {
+    "claude": {
+      "routing/security-analyst": {
+        "base": {
+          "passes": 13,
+          "counted": 13,
+          "errors": 0,
+          "text": "13/13",
+          "passing": true
+        },
+        "head": {
+          "passes": 8,
+          "counted": 13,
+          "errors": 0,
+          "text": "8/13",
+          "passing": false
+        },
+        "initial": "REGRESSION",
+        "status": "UNSTABLE",
+        "rechecked": true,
+        "unsupported": null
+      },
+      "routing/why": {
+        "base": {
+          "passes": 8,
+          "counted": 13,
+          "errors": 0,
+          "text": "8/13",
+          "passing": false
+        },
+        "head": {
+          "passes": 4,
+          "counted": 13,
+          "errors": 0,
+          "text": "4/13",
+          "passing": false
+        },
+        "initial": "REGRESSION",
+        "status": "FAIL",
+        "rechecked": true,
+        "unsupported": null
+      },
+      "routing/none-1": {
+        "base": {
+          "passes": 3,
+          "counted": 3,
+          "errors": 0,
+          "text": "3/3",
+          "passing": true
+        },
+        "head": {
+          "passes": 2,
+          "counted": 3,
+          "errors": 0,
+          "text": "2/3",
+          "passing": true
+        },
+        "initial": null,
+        "status": "PASS",
+        "rechecked": false,
+        "unsupported": null
+      },
+      "behavior/reproduce-first": {
+        "base": {
+          "passes": 13,
+          "counted": 13,
+          "errors": 0,
+          "text": "13/13",
+          "passing": true
+        },
+        "head": {
+          "passes": 0,
+          "counted": 13,
+          "errors": 0,
+          "text": "0/13",
+          "passing": false
+        },
+        "initial": "REGRESSION",
+        "status": "REGRESSION",
+        "rechecked": true,
+        "unsupported": null
+      },
+      "behavior/errors": {
+        "base": {
+          "passes": 0,
+          "counted": 1,
+          "errors": 2,
+          "text": "0/1, 2 err",
+          "passing": false
+        },
+        "head": {
+          "passes": 1,
+          "counted": 1,
+          "errors": 2,
+          "text": "1/1, 2 err",
+          "passing": true
+        },
+        "initial": null,
+        "status": "INCONCLUSIVE",
+        "rechecked": false,
+        "unsupported": null
+      },
+      "behavior/sentinel": {
+        "base": {
+          "passes": 3,
+          "counted": 3,
+          "errors": 0,
+          "text": "3/3",
+          "passing": true
+        },
+        "head": {
+          "passes": 3,
+          "counted": 3,
+          "errors": 0,
+          "text": "3/3",
+          "passing": true
+        },
+        "initial": null,
+        "status": "PASS",
+        "rechecked": false,
+        "unsupported": null
+      },
+      "behavior/claude-grants": {
+        "base": {
+          "passes": 0,
+          "counted": 0,
+          "errors": 0,
+          "text": "0/0",
+          "passing": true
+        },
+        "head": {
+          "passes": 0,
+          "counted": 0,
+          "errors": 0,
+          "text": "0/0",
+          "passing": true
+        },
+        "initial": null,
+        "status": "UNSUPPORTED",
+        "rechecked": false,
+        "unsupported": "Claude cannot grant Bash(rm *) under read-only"
+      }
+    },
+    "codex": {
+      "routing/why": {
+        "base": {
+          "passes": 3,
+          "counted": 3,
+          "errors": 0,
+          "text": "3/3",
+          "passing": true
+        },
+        "head": {
+          "passes": 2,
+          "counted": 3,
+          "errors": 0,
+          "text": "2/3",
+          "passing": true
+        },
+        "initial": null,
+        "status": "PASS",
+        "rechecked": false,
+        "unsupported": null
+      },
+      "routing/none-1": {
+        "base": {
+          "passes": 0,
+          "counted": 0,
+          "errors": 0,
+          "text": "0/0",
+          "passing": true
+        },
+        "head": {
+          "passes": 0,
+          "counted": 0,
+          "errors": 0,
+          "text": "0/0",
+          "passing": true
+        },
+        "initial": null,
+        "status": "UNSUPPORTED",
+        "rechecked": false,
+        "unsupported": "Incomplete visibility into the routing window"
+      },
+      "behavior/reproduce-first": {
+        "base": {
+          "passes": 0,
+          "counted": 0,
+          "errors": 0,
+          "text": "0/0",
+          "passing": true
+        },
+        "head": {
+          "passes": 0,
+          "counted": 0,
+          "errors": 0,
+          "text": "0/0",
+          "passing": true
+        },
+        "initial": null,
+        "status": "UNSUPPORTED",
+        "rechecked": false,
+        "unsupported": "Cannot order actions within one atomic operation"
+      },
+      "behavior/native-tools": {
+        "base": {
+          "passes": 0,
+          "counted": 0,
+          "errors": 0,
+          "text": "0/0",
+          "passing": true
+        },
+        "head": {
+          "passes": 0,
+          "counted": 0,
+          "errors": 0,
+          "text": "0/0",
+          "passing": true
+        },
+        "initial": null,
+        "status": "UNSUPPORTED",
+        "rechecked": false,
+        "unsupported": "tool_not_called requires native tool evidence"
+      },
+      "behavior/errors": {
+        "base": {
+          "passes": 1,
+          "counted": 1,
+          "errors": 2,
+          "text": "1/1, 2 err",
+          "passing": true
+        },
+        "head": {
+          "passes": 1,
+          "counted": 3,
+          "errors": 0,
+          "text": "1/3",
+          "passing": false
+        },
+        "initial": null,
+        "status": "INCONCLUSIVE",
+        "rechecked": false,
+        "unsupported": null
+      },
+      "behavior/sentinel": {
+        "base": {
+          "passes": 2,
+          "counted": 2,
+          "errors": 1,
+          "text": "2/2, 1 err",
+          "passing": true
+        },
+        "head": {
+          "passes": 3,
+          "counted": 3,
+          "errors": 0,
+          "text": "3/3",
+          "passing": true
+        },
+        "initial": null,
+        "status": "PASS",
+        "rechecked": false,
+        "unsupported": null
+      }
+    }
+  },
+  "runs": {
+    "claude base audit the deps": 13,
+    "claude head audit the deps": 13,
+    "claude base explain the retry change": 3,
+    "claude head explain the retry change": 3,
+    "claude base fix the discount bug": 13,
+    "claude head fix the discount bug": 13,
+    "claude base rotate the token": 3,
+    "claude head rotate the token": 3,
+    "claude base what is a process": 3,
+    "claude head what is a process": 3,
+    "claude base why is this here": 13,
+    "claude head why is this here": 13,
+    "codex base explain the retry change": 3,
+    "codex head explain the retry change": 3,
+    "codex base fix the discount bug": 3,
+    "codex head fix the discount bug": 3,
+    "codex base look but do not touch": 3,
+    "codex head look but do not touch": 3,
+    "codex base rotate the token": 3,
+    "codex head rotate the token": 3,
+    "codex base what is a process": 3,
+    "codex head what is a process": 3,
+    "codex base why is this here": 3,
+    "codex head why is this here": 3
+  },
+  "comparisons": {
+    "behavior/claude-grants": "NOT COMPARABLE",
+    "behavior/claude-only": "NOT COMPARABLE",
+    "behavior/errors": "UNCERTAIN",
+    "behavior/native-tools": "NOT COMPARABLE",
+    "behavior/reproduce-first": "NOT COMPARABLE",
+    "behavior/sentinel": "ALIGNED",
+    "routing/codex-only": "NOT COMPARABLE",
+    "routing/none-1": "NOT COMPARABLE",
+    "routing/security-analyst": "NOT COMPARABLE",
+    "routing/why": "CLAUDE GAP"
+  }
+}
