@@ -273,9 +273,9 @@ Write prompts the way a user would ask: concrete, specific, often terse. Never
 paraphrase the target's description. A prompt that echoes the description passes
 without showing that real requests reach the target.
 
-`scripts/test_evals.py` tests the runner's stream parser, assertions, and scoring,
-plus the report check, against `evals/recordings/`. It makes no model calls and runs
-in CI alongside adapter, coverage, and selection tests. Run all offline eval
+`scripts/test_evals.py` tests the CLI, the adapters' recordings in `evals/recordings/`,
+the report check, and integration across modules; each extracted module has its own
+`scripts/test_eval_<area>.py`. None makes model calls, and all run in CI. Run all offline eval
 tests with `for suite in scripts/test_eval*.py; do uv run "$suite" || break; done`.
 Its `Characterize*` tests compare the runner's verdicts, scoring, reports and
 findings with the goldens in `evals/characterization/`, frozen from the runner

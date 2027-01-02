@@ -9,7 +9,9 @@ code, report line or findings field fails offline.
 Pre-extraction revision: `e2e29a500575217c29e975b3b1199a31d2d1d20d`
 
 That commit is the runner the goldens came from, and the `BASE` for the live
-comparison that closes the refactor.
+comparison that closes the refactor. Commit `9d848c1` has the same runner plus
+the `Characterize*` tests, so it is the only place the goldens can be
+regenerated.
 
 ## What each group covers
 
@@ -50,7 +52,7 @@ Only metadata that changes from run to run is replaced:
 
 ## Changing a golden
 
-Regenerate only at the revision above, with
+Regenerate only at `9d848c1`, whose runner is identical to the revision above, with
 `UPDATE_CHARACTERIZATION=1 uv run scripts/test_evals.py -k Characterize`.
 The refactor moves the symbols and patch targets these tests use, never these
 files. A golden that must change records a behavior change, which belongs in

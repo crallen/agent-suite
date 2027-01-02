@@ -58,7 +58,7 @@ def run_result(*calls, final_text: str = "", error_class: str = "none",
 
 def claude_plan(cases):
     """A Claude plan over `cases` with default options and nothing excluded."""
-    import eval_runner  # loads YAML; deferred so importing this module does not
+    import eval_runner  # loads YAML; deferred so importing this module does not need PyYAML
 
     return eval_runner.Plan(ClaudeHarness(), h.Options(), cases, [], {}, {})
 

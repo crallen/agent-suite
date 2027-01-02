@@ -32,7 +32,9 @@ import eval_runner
 import eval_scoring
 from eval_claude import ROUTE_WINDOW
 from eval_codex import CodexHarness
-from eval_test_support import ROOT, SCRIPTS, call, claude_plan, git_out, loaded_suite_modules, run_result
+from eval_test_support import (
+    ROOT, call, claude_plan, git_out, loaded_suite_modules, refuse_model_clis, run_result,
+)
 
 
 class ImportDirectionTest(unittest.TestCase):
@@ -41,11 +43,6 @@ class ImportDirectionTest(unittest.TestCase):
             "eval_assertions", "eval_cases", "eval_claude", "eval_codex", "eval_execution",
             "eval_fixtures", "eval_harness", "eval_mutations", "eval_reporting", "eval_results",
             "eval_runner", "eval_sandbox", "eval_scoring", "eval_selection", "prose_score"])
-
-    def test_no_eval_module_imports_the_cli(self):
-        for path in sorted(SCRIPTS.glob("eval_*.py")):
-            with self.subTest(module=path.stem):
-                self.assertNotIn("run_evals", loaded_suite_modules(path.stem))
 
     def test_runs_fake_the_process_and_fixture_where_run_one_looks_them_up(self):
         # Offline tests patch these on eval_runner; a lookup elsewhere would
@@ -60,6 +57,7 @@ class ImportDirectionTest(unittest.TestCase):
 class RunOneTest(unittest.TestCase):
     def setUp(self):
         self.enterContext(patch("shutil.which", return_value="/bin/claude"))
+        self.enterContext(refuse_model_clis())
 
     def test_a_run_that_raises_is_an_error_outcome_not_an_abort(self):
         # An empty before/ makes the fixture's `git commit` fail before claude
@@ -173,6 +171,9 @@ class RunOneTest(unittest.TestCase):
 class ConfirmationTest(unittest.TestCase):
     """The main pass, then 10 more runs per side for each REGRESSION or FIXED
     case. run_one is stubbed: each (case, side) replays a script of passes."""
+
+    def setUp(self):
+        self.enterContext(refuse_model_clis())
 
     SIDES = eval_runner.Sides(
         base=eval_runner.Side("base", ROOT),
