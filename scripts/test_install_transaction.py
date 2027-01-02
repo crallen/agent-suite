@@ -542,6 +542,10 @@ class TamperedTypedRecordTest(TamperedJournalTest):
         planted.parent.mkdir(parents=True, exist_ok=True)
         planted.write_bytes(b"payload\n")
         planted.chmod(0o600)
+        live = self.home / ".claude/settings.json"  # a retirement only ever follows a settings write
+        journal["records"].append({"type": "settings", "path": str(live),
+                                   "before": {"kind": "missing", "link_text": None},
+                                   "digest": hashlib.sha256(b"payload\n").hexdigest()})
         journal["records"].append({"type": "settings-retire", "path": str(path),
                                    "backup": str(backup or planted), "mode": mode,
                                    "digest": hashlib.sha256(b"payload\n").hexdigest()})
@@ -551,6 +555,13 @@ class TamperedTypedRecordTest(TamperedJournalTest):
     def test_a_retire_record_outside_a_claude_package_is_refused(self):
         target = self.home / ".ssh/authorized_keys"
         target.parent.mkdir()
+        self.retire_record(target, 0o600)
+        self.assertRefused()
+        self.assertFalse(target.exists())
+
+    def test_a_retire_record_outside_the_home_directory_is_refused(self):
+        target = self.root / "project/claude/.claude/settings.json"
+        target.parent.mkdir(parents=True)
         self.retire_record(target, 0o600)
         self.assertRefused()
         self.assertFalse(target.exists())

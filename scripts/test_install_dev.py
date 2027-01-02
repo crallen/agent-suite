@@ -305,6 +305,24 @@ class Diagnose(Sandbox):
         self.assertIsNone(found.checkout.changes)
         self.assertIsNone(found.to_json()["dirty"])
 
+    def test_a_submodule_with_a_clean_filter_is_not_inspected(self):
+        self.enable()
+        marker = self.root / "submodule-filter-ran"
+        sub = self.root / "sub"
+        sub.mkdir()
+        git(sub, "init", "--quiet")
+        (sub / "notes.md").write_text("one\n")
+        (sub / ".gitattributes").write_text("*.md filter=mark\n")
+        git(sub, "add", "-A")
+        git(sub, "commit", "--quiet", "-m", "sub")
+        git(self.checkout, "-c", "protocol.file.allow=always", "submodule", "add", "--quiet", str(sub), "vendor/sub")
+        git(self.checkout, "commit", "--quiet", "-m", "add submodule")
+        git(self.checkout / "vendor/sub", "config", "filter.mark.clean", f"touch '{marker}'; cat")
+        (self.checkout / "vendor/sub/notes.md").write_text("two\n")
+        self.diagnosis()
+        dev.inspect_checkout(self.checkout)
+        self.assertFalse(marker.exists())
+
     def test_a_branch_switch_shows_drift_until_reconciled(self):
         self.enable()
         git(self.checkout, "switch", "--quiet", "-c", "feature")

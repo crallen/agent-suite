@@ -333,6 +333,24 @@ class PinTest(Versions):
                          before)
 
 
+    def test_a_reachable_upstream_that_withdrew_the_commit_is_not_treated_as_offline(self):
+        newer = self.publish_skill("zz-added")
+        self.update("--lock-file", str(self.lock))
+        self.publish_skill("zz-second")
+        self.update("--lock-file", str(self.lock))
+        git(self.upstream, "update-ref", "refs/heads/main", self.first)  # a force-push withdraws both
+        git(self.upstream, "reflog", "expire", "--expire=now", "--all")
+        git(self.upstream, "gc", "--quiet", "--prune=now")
+        shutil.rmtree(self.paths.cache, ignore_errors=True)
+
+        pinned = self.lock.read_bytes()
+        result = self.launcher("rollback", "--lock-file", str(self.lock))
+        self.assertExit(1, result)
+        self.assertNotIn("cannot be reached", result.stdout + result.stderr)
+        self.assertEqual(self.lock.read_bytes(), pinned)
+        self.assertNotEqual(self.pin(), newer)
+
+
 class OfflineRollbackTest(Versions):
     def test_rollback_returns_to_a_retained_version_without_cache_or_remote(self):
         newer = self.publish("membership", {"skills/zz-added/SKILL.md": SKILL.format(name="zz-added"),

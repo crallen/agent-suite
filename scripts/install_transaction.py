@@ -707,8 +707,9 @@ def _check_retire(paths: Paths, transaction: str, index: int, record: install_se
     """A package retirement follows the local write and only ever restores a dotfiles Claude package copy."""
     if not any(isinstance(r, install_settings.LiveRecord) for r in earlier):
         raise _Malformed(f"record {index} retires a package copy no settings write preceded")
-    if not record.path.endswith(f"/{PACKAGE_SETTINGS}"):
-        raise _Malformed(f"record {index} retires {record.path}, which is not a dotfiles {PACKAGE_SETTINGS}")
+    if not record.path.endswith(f"/{PACKAGE_SETTINGS}") or not Path(record.path).is_relative_to(paths.home):
+        raise _Malformed(f"record {index} retires {record.path}, which is not a dotfiles {PACKAGE_SETTINGS} "
+                         "under the home directory")
     expected = str(paths.backups / transaction / "settings.json")
     if record.backup != expected:
         raise _Malformed(f"record {index} keeps its backup at {record.backup}, not {expected}")

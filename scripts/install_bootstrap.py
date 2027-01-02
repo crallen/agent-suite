@@ -726,7 +726,8 @@ def bootstrap(argv: Sequence[str], environ: Mapping[str, str], paths: Paths, che
     version = paths.version(sha)
     launcher_source = version / LAUNCHER_SOURCE
     _note(f"exported {sha} from {checkout} (local provenance) to {version} [{digest}]")
-    if _git(checkout, "status", "--porcelain", "--untracked-files=no", check=False).stdout.strip():
+    status = _git(checkout, "status", "--porcelain", "--untracked-files=no", "--ignore-submodules=all", check=False)
+    if status.stdout.strip():
         _note("uncommitted changes in the checkout are not installed")
 
     if not dry_run:

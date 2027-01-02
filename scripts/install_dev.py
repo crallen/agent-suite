@@ -182,7 +182,7 @@ def inspect_checkout(source: Path | str) -> Checkout:
     branch = _git(root, "symbolic-ref", "--quiet", "--short", "HEAD")
     changes = None  # a clean filter or an include would run with status, so such a checkout is not asked
     if not install_git.unsafe_config(git_dir):
-        status = _git(root, "status", "--porcelain=v1", "--untracked-files=normal")
+        status = _git(root, "status", "--porcelain=v1", "--untracked-files=normal", "--ignore-submodules=all")
         if status.returncode != 0:
             raise InvalidCheckout(root, f"git status failed: {_detail(status)}")
         changes = len(status.stdout.splitlines())  # one line per path; names with newlines are quoted

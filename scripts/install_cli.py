@@ -795,18 +795,21 @@ def _recheck_for_pin(outcome: Outcome, ctx: Context, manifest: Manifest, sha: st
     """
     import install_versions as iv
 
+    store = ctx.services.revision_store(ctx.paths)
     try:
-        verified = ctx.services.revision_store(ctx.paths).retrieve(sha, expected=sha)
-    except iv.RevisionRejected as error:
-        raise install_lock.PinUntrusted(f"{error}; a version is pinned only after it passes the "
-                                        "ancestry check") from None
-    except iv.RevisionUnavailable:
+        upstream = store.refresh()
+    except iv.RevisionUnavailable:  # only an unreachable default branch counts as offline
         recorded = manifest.versions.get(sha)
         if recorded is None or recorded.provenance != "upstream":
             raise
         outcome.messages.append(f"the upstream cannot be reached, so {sha} is pinned on its recorded upstream "
                                 "provenance without a fresh ancestry check")
         return "upstream"
+    try:
+        verified = store.retrieve(sha, expected=sha, upstream=upstream)
+    except iv.RevisionRejected as error:
+        raise install_lock.PinUntrusted(f"{error}; a version is pinned only after it passes the "
+                                        "ancestry check") from None
     install_lock.require_trusted(sha, verified.provenance)
     return verified.provenance
 

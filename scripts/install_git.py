@@ -47,6 +47,8 @@ SETTINGS = (
     "-c", "core.hooksPath=/dev/null",
     "-c", "core.untrackedCache=false",
     "-c", "protocol.ext.allow=never",
+    "-c", "diff.ignoreSubmodules=all",  # a submodule's own configuration is never read
+    "-c", "submodule.recurse=false",
 )
 _OFFLINE = ("-c", "protocol.allow=never")
 

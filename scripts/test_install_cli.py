@@ -207,8 +207,8 @@ class StorageFailureTest(Sandbox):
             self.assertExit(2, self.cli("install", "--harness", "codex"))
 
 
-class RecoverCommandTest(Sandbox):
-    def test_recover_finishes_an_interrupted_transaction(self):
+class RecoverAfterCheckTest(Sandbox):
+    def test_check_points_to_recover_which_rolls_back(self):
         def crash(stage: str) -> None:
             if stage == "apply:3:after":
                 raise Crash(stage)
@@ -791,7 +791,7 @@ class RollbackCommandTest(Versions):
             **manifest.versions, SHA_A: install_state.VersionRecord("upstream", manifest.versions[SHA_A].digest)}))
 
         class Offline(FakeStore):
-            def retrieve(self, revision, **kwargs):
+            def refresh(self):
                 raise iv.RevisionUnavailable("cannot fetch the default branch")
 
         code, out, err = self.cli("rollback", "--lock-file", str(self.lock), version=None,
