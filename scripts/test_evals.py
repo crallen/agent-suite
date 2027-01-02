@@ -51,6 +51,8 @@ def load_script(filename: str):
 run_evals = load_script("run-evals.py")
 
 import eval_harness as h
+import eval_results
+import eval_scoring
 
 
 def read_recording(name: str, route_window: int | None = 3):
@@ -870,7 +872,7 @@ class PreflightTest(unittest.TestCase):
         self.assertIn("claude setup-token", self.check_setup({}).problems[0])
 
     def test_unresolvable_base_is_a_setup_error(self):
-        with self.assertRaisesRegex(run_evals.SetupError, "--base no-such-ref"):
+        with self.assertRaisesRegex(eval_results.SetupError, "--base no-such-ref"):
             self.check_setup(self.auth, "no-such-ref")
 
     def test_resolvable_base_yields_its_sha_and_the_auth(self):
@@ -1127,10 +1129,10 @@ overrides:
                        "timeout: .nan", "stage: 'false'"):
             with self.subTest(config=config):
                 root = self.write_suite("[]", "prompt: hi\nassert: [{no_paths: [x]}]\n" + config)
-                with self.assertRaises(run_evals.SetupError):
+                with self.assertRaises(eval_results.SetupError):
                     run_evals.load_cases(root)
         root = self.write_suite("[]", "prompt: hi\noverrides: {claude: {assert: [{no_paths: [x]}]}}")
-        with self.assertRaisesRegex(run_evals.SetupError, "codex"):
+        with self.assertRaisesRegex(eval_results.SetupError, "codex"):
             run_evals.load_cases(root)
 
     def test_routing_ids_name_the_target_and_number_only_repeats(self):
@@ -1201,7 +1203,7 @@ overrides:
         self.assertEqual(len(run_evals.select(cases, None)), len(cases))
 
     def test_only_matching_nothing_is_a_setup_error(self):
-        with self.assertRaises(run_evals.SetupError):
+        with self.assertRaises(eval_results.SetupError):
             run_evals.select(run_evals.load_cases(ROOT), "routing/no-such-target")
 
     def write_suite(self, routing: str, case: str | None = None) -> Path:
@@ -1240,37 +1242,37 @@ overrides:
             with self.subTest(fixture=value):
                 (root / "evals" / "routing.yaml").write_text(
                     f"- prompt: hi\n  expect: why\n  fixture: {value}\n")
-                with self.assertRaisesRegex(run_evals.SetupError,
+                with self.assertRaisesRegex(eval_results.SetupError,
                                             "routing.yaml entry 1: fixture .* under evals/"):
                     run_evals.load_cases(root)
 
     def test_routing_fixture_without_before_is_a_setup_error(self):
         root = self.write_suite("- prompt: hi\n  expect: why\n  fixture: fixtures/repo\n")
         self.write_fixture(root, "fixtures/repo", before=False)
-        with self.assertRaisesRegex(run_evals.SetupError, "routing.yaml entry 1: .*before/"):
+        with self.assertRaisesRegex(eval_results.SetupError, "routing.yaml entry 1: .*before/"):
             run_evals.load_cases(root)
 
     def test_missing_routing_fixture_is_a_setup_error(self):
         root = self.write_suite("- prompt: hi\n  expect: why\n  fixture: no/such/dir\n")
-        with self.assertRaisesRegex(run_evals.SetupError, "routing.yaml entry 1: .*no/such/dir"):
+        with self.assertRaisesRegex(eval_results.SetupError, "routing.yaml entry 1: .*no/such/dir"):
             run_evals.load_cases(root)
 
     def test_routing_entry_with_two_target_keys_is_a_setup_error(self):
         root = self.write_suite("- prompt: hi\n  expect: why\n  any_of: [why]\n")
-        with self.assertRaisesRegex(run_evals.SetupError, "routing.yaml entry 1"):
+        with self.assertRaisesRegex(eval_results.SetupError, "routing.yaml entry 1"):
             run_evals.load_cases(root)
 
     def test_unknown_routing_key_is_a_setup_error(self):
         # A misspelled fixture would otherwise run in an empty dir and read as a gap.
         root = self.write_suite("- prompt: hi\n  expect: why\n  fixutre: fixtures/repo\n")
-        with self.assertRaisesRegex(run_evals.SetupError, "routing.yaml entry 1: unknown keys.*fixutre"):
+        with self.assertRaisesRegex(eval_results.SetupError, "routing.yaml entry 1: unknown keys.*fixutre"):
             run_evals.load_cases(root)
 
     def test_a_link_to_a_fixture_is_rejected_even_when_its_contents_are_regular(self):
         root = self.write_suite("- {prompt: hi, expect: none, fixture: alias}")
         self.write_fixture(root, "real")
         (root / "evals" / "alias").symlink_to("real")
-        with self.assertRaisesRegex(run_evals.SetupError, "symlink"):
+        with self.assertRaisesRegex(eval_results.SetupError, "symlink"):
             run_evals.load_cases(root)
 
     def test_symlink_inside_a_routing_fixture_is_a_setup_error(self):
@@ -1278,7 +1280,7 @@ overrides:
         self.write_fixture(root, "fixtures/repo")
         (root / "secret").write_text("token\n")
         (root / "evals" / "fixtures" / "repo" / "before" / "x").symlink_to(root / "secret")
-        with self.assertRaisesRegex(run_evals.SetupError, "routing.yaml entry 1: .*symlink"):
+        with self.assertRaisesRegex(eval_results.SetupError, "routing.yaml entry 1: .*symlink"):
             run_evals.load_cases(root)
 
     def test_symlink_inside_a_behavior_fixture_is_a_setup_error(self):
@@ -1288,17 +1290,17 @@ overrides:
         (case / "fixture" / "before").mkdir(parents=True)
         after.mkdir(parents=True)
         (after / "y").symlink_to("../../../../../secret")
-        with self.assertRaisesRegex(run_evals.SetupError, "symlink"):
+        with self.assertRaisesRegex(eval_results.SetupError, "symlink"):
             run_evals.load_cases(root)
 
     def test_unknown_assertion_type_is_a_setup_error(self):
         root = self.write_suite("[]\n", "prompt: hi\nassert:\n  - says_hello: true\n")
-        with self.assertRaisesRegex(run_evals.SetupError, "says_hello"):
+        with self.assertRaisesRegex(eval_results.SetupError, "says_hello"):
             run_evals.load_cases(root)
 
     def test_shell_without_match_or_not_match_is_a_setup_error(self):
         root = self.write_suite("[]\n", "prompt: hi\nassert:\n  - shell: {run: git log}\n")
-        with self.assertRaisesRegex(run_evals.SetupError, "behavior/c: shell"):
+        with self.assertRaisesRegex(eval_results.SetupError, "behavior/c: shell"):
             run_evals.load_cases(root)
 
     def test_malformed_prose_assertion_is_a_setup_error(self):
@@ -1312,7 +1314,7 @@ overrides:
         ]:
             with self.subTest(spec=spec):
                 root = self.write_suite("[]\n", f"prompt: hi\nassert:\n  - prose: {spec}\n")
-                with self.assertRaisesRegex(run_evals.SetupError, f"behavior/c: .*{problem}"):
+                with self.assertRaisesRegex(eval_results.SetupError, f"behavior/c: .*{problem}"):
                     run_evals.load_cases(root)
 
     def test_well_formed_prose_assertions_load(self):
@@ -1324,13 +1326,13 @@ overrides:
 
     def test_invalid_regex_is_a_setup_error(self):
         root = self.write_suite("[]\n", "prompt: hi\nassert:\n  - final_text: {match: ['(']}\n")
-        with self.assertRaisesRegex(run_evals.SetupError, "behavior/c"):
+        with self.assertRaisesRegex(eval_results.SetupError, "behavior/c"):
             run_evals.load_cases(root)
 
     def test_invalid_order_before_regex_is_a_setup_error(self):
         root = self.write_suite(
             "[]\n", "prompt: hi\nassert:\n  - order: {first: Read, before: 'Edit:('}\n")
-        with self.assertRaisesRegex(run_evals.SetupError, "behavior/c: bad regex"):
+        with self.assertRaisesRegex(eval_results.SetupError, "behavior/c: bad regex"):
             run_evals.load_cases(root)
 
     def test_behavior_fixture_key_names_a_fixture_under_evals(self):
@@ -1344,7 +1346,7 @@ overrides:
         root = self.write_suite(
             "[]\n", "prompt: hi\nfixture: ../outside\nassert:\n  - tool_not_called: [Write]\n")
         (root / "outside" / "before").mkdir(parents=True)
-        with self.assertRaisesRegex(run_evals.SetupError, "behavior/c: fixture .* under evals/"):
+        with self.assertRaisesRegex(eval_results.SetupError, "behavior/c: fixture .* under evals/"):
             run_evals.load_cases(root)
 
     def test_behavior_fixture_key_beside_a_fixture_directory_is_a_setup_error(self):
@@ -1352,7 +1354,7 @@ overrides:
             "[]\n", "prompt: hi\nfixture: fixtures/repo\nassert:\n  - tool_not_called: [Write]\n")
         self.write_fixture(root, "fixtures/repo")
         self.write_fixture(root, "behavior/c/fixture")
-        with self.assertRaisesRegex(run_evals.SetupError, "behavior/c: .*fixture/ directory"):
+        with self.assertRaisesRegex(eval_results.SetupError, "behavior/c: .*fixture/ directory"):
             run_evals.load_cases(root)
 
 
@@ -1784,8 +1786,8 @@ class JudgeTest(unittest.TestCase):
                 verdict = self.judge(self.routing(*targets), read_recording(name))
                 self.assertEqual((verdict.passed, verdict.counted), (passed, counted))
                 verdicts.append(verdict)
-        rate = run_evals.Rate.of(verdicts)
-        self.assertEqual(rate, run_evals.Rate(passes=2, counted=3, errors=3))
+        rate = eval_scoring.Rate.of(verdicts)
+        self.assertEqual(rate, eval_scoring.Rate(passes=2, counted=3, errors=3))
         self.assertTrue(rate.passing)
 
     def test_claude_behavior_recordings_include_child_calls_and_last_response(self):
@@ -1869,7 +1871,7 @@ class RunOneTest(unittest.TestCase):
         self.assertEqual((outcome.case_id, outcome.side), ("behavior/x", "head"))
         self.assertFalse(outcome.verdict.counted)
         self.assertIn("CalledProcessError", outcome.verdict.detail)
-        self.assertEqual(run_evals.Rate.of([outcome.verdict]).errors, 1)
+        self.assertEqual(eval_scoring.Rate.of([outcome.verdict]).errors, 1)
         self.assertEqual(outcome.n, 1)
         self.assertIsNone(outcome.evidence)
 
@@ -1886,21 +1888,21 @@ class RunOneTest(unittest.TestCase):
             call("Read", parent="toolu_1", file_path="/sub/agent/read"),
             final_text="done", routes=("why",)))
         self.assertEqual(outcome.n, 4)
-        self.assertEqual(outcome.evidence, run_evals.RunEvidence(
+        self.assertEqual(outcome.evidence, eval_results.RunEvidence(
             routes=("why",), calls=('Skill: {"skill": "why"}', "Bash: git log"),
             final_text="done"))
 
     def test_evidence_caps_the_calls_their_subjects_and_the_text(self):
-        long_command = "x" * (run_evals.SUBJECT_CHARS + 50)
-        calls = [call("Bash", command=f"echo {i}") for i in range(run_evals.EVIDENCE_CALLS)]
+        long_command = "x" * (eval_results.SUBJECT_CHARS + 50)
+        calls = [call("Bash", command=f"echo {i}") for i in range(eval_results.EVIDENCE_CALLS)]
         outcome = self.run_routing(run_result(
             call("Bash", command=long_command), *calls,
-            final_text="t" * (run_evals.TEXT_CHARS + 1)))
+            final_text="t" * (eval_results.TEXT_CHARS + 1)))
         evidence = outcome.evidence
-        self.assertEqual(len(evidence.calls), run_evals.EVIDENCE_CALLS)
-        self.assertEqual(evidence.calls[0], "Bash: " + "x" * run_evals.SUBJECT_CHARS)
-        self.assertEqual(evidence.calls[-1], f"Bash: echo {run_evals.EVIDENCE_CALLS - 2}")
-        self.assertEqual(evidence.final_text, "t" * run_evals.TEXT_CHARS)
+        self.assertEqual(len(evidence.calls), eval_results.EVIDENCE_CALLS)
+        self.assertEqual(evidence.calls[0], "Bash: " + "x" * eval_results.SUBJECT_CHARS)
+        self.assertEqual(evidence.calls[-1], f"Bash: echo {eval_results.EVIDENCE_CALLS - 2}")
+        self.assertEqual(evidence.final_text, "t" * eval_results.TEXT_CHARS)
 
     def test_an_error_run_carries_no_evidence(self):
         outcome = self.run_routing(run_result(final_text="API Error", error_class="error"))
@@ -1964,89 +1966,19 @@ class RunOneTest(unittest.TestCase):
                                 "status": [" M db.py"], "commits": "1"})
 
 
-class StatusTest(unittest.TestCase):
-    def rate(self, passes: int, counted: int, errors: int = 0):
-        return run_evals.Rate(passes=passes, counted=counted, errors=errors)
-
-    def test_regression_when_base_passes_and_head_fails(self):
-        self.assertEqual(run_evals.status(self.rate(3, 3), self.rate(1, 3)), "REGRESSION")
-
-    def test_fixed_when_base_fails_and_head_passes(self):
-        self.assertEqual(run_evals.status(self.rate(0, 3), self.rate(2, 3)), "FIXED")
-
-    def test_pass_and_fail_when_both_sides_agree(self):
-        self.assertEqual(run_evals.status(self.rate(2, 3), self.rate(3, 3)), "PASS")
-        self.assertEqual(run_evals.status(self.rate(1, 3), self.rate(0, 3)), "FAIL")
-
-    def test_two_thirds_is_the_pass_line(self):
-        self.assertEqual(run_evals.status(self.rate(4, 5), self.rate(3, 5)), "REGRESSION")
-        self.assertEqual(run_evals.status(self.rate(2, 2, 1), self.rate(2, 3)), "PASS")
-
-    def test_fewer_than_two_counted_runs_is_inconclusive_never_regression(self):
-        self.assertEqual(run_evals.status(self.rate(3, 3), self.rate(0, 1, 2)), "INCONCLUSIVE")
-        self.assertEqual(run_evals.status(self.rate(0, 0, 3), self.rate(3, 3)), "INCONCLUSIVE")
-
-    def test_rate_excludes_errors_and_counts_timeouts_as_failures(self):
-        verdicts = [run_evals.Verdict(True, True, ""), run_evals.Verdict(False, True, "timeout"),
-                    run_evals.Verdict(False, False, "error")]
-        self.assertEqual(run_evals.Rate.of(verdicts), self.rate(1, 2, 1))
-
-    def test_gap_p_value_is_fishers_exact_test_two_sided(self):
-        # Published worked examples: the tea tasting (3/4 vs 1/4) and the
-        # dieting table (1/12 vs 9/12).
-        self.assertAlmostEqual(run_evals.gap_p_value(self.rate(3, 4), self.rate(1, 4)), 34 / 70)
-        self.assertAlmostEqual(run_evals.gap_p_value(self.rate(1, 12), self.rate(9, 12)),
-                               0.002759, places=6)
-        self.assertEqual(run_evals.gap_p_value(self.rate(5, 5), self.rate(5, 5)), 1.0)
-        self.assertEqual(run_evals.gap_p_value(self.rate(0, 5), self.rate(0, 5)), 1.0)
-
-    def test_confirmed_gap_must_be_wider_than_noise(self):
-        # Splits identical configs produced in practice are UNSTABLE either way round.
-        for low, high in ((self.rate(9, 15), self.rate(14, 15)),
-                          (self.rate(6, 10), self.rate(9, 10)),
-                          (self.rate(3, 8), self.rate(8, 8))):
-            self.assertEqual(run_evals.confirmed_status(low, high), "UNSTABLE")
-            self.assertEqual(run_evals.confirmed_status(high, low), "UNSTABLE")
-        self.assertEqual(run_evals.confirmed_status(self.rate(13, 13), self.rate(6, 13)),
-                         "REGRESSION")
-        self.assertEqual(run_evals.confirmed_status(self.rate(6, 13), self.rate(13, 13)), "FIXED")
-
-    def test_a_confirmed_case_on_one_side_of_the_line_keeps_its_plain_status(self):
-        self.assertEqual(run_evals.confirmed_status(self.rate(13, 13), self.rate(9, 13)), "PASS")
-        self.assertEqual(run_evals.confirmed_status(self.rate(8, 13), self.rate(0, 13)), "FAIL")
-        self.assertEqual(run_evals.confirmed_status(self.rate(13, 13), self.rate(0, 1, 12)),
-                         "INCONCLUSIVE")
-
-    def test_exit_code_is_one_only_with_a_regression(self):
-        self.assertEqual(
-            run_evals.exit_code(["PASS", "FIXED", "UNSTABLE", "INCONCLUSIVE", "FAIL"]), 0)
-        self.assertEqual(run_evals.exit_code(["PASS", "REGRESSION"]), 1)
-
-
 check_eval_report = load_script("check-eval-report.py")
 
 
 class CombinedTest(unittest.TestCase):
-    def test_runtime_evidence_loss_overrides_rates_and_regressions(self):
-        case = FindingsTest.PASSING
-        outcomes = [FindingsTest().outcome(case, side, n, side == "base")
-                    for side in ("base", "head") for n in (1, 2)]
-        outcomes.append(run_evals.Outcome(case.id, "head",
-                        h.UnsupportedAssertion("cannot observe").verdict(), (), "", 3))
-        [row] = run_evals.rows_of([case], outcomes)
-        self.assertEqual(row.status, "UNSUPPORTED")
-        self.assertEqual(row.head.errors, 0)
-        self.assertEqual(run_evals.exit_code(["REGRESSION", row.status]), 2)
-
     def test_compare_heads_only_after_coverage_and_uncertainty(self):
-        rate = run_evals.Rate
+        rate = eval_scoring.Rate
         good, bad, few = rate(3, 3, 0), rate(0, 3, 0), rate(1, 1, 0)
-        rows = [run_evals.Row(str(i), rate, rate)
+        rows = [eval_scoring.Row(str(i), rate, rate)
                 for i, rate in enumerate([good, bad, good, bad, few, few])]
-        other = [run_evals.Row(str(i), rate, rate)
+        other = [eval_scoring.Row(str(i), rate, rate)
                  for i, rate in enumerate([good, bad, bad, good, good])]
-        other.append(run_evals.Row("6", bad, good, initial="FIXED"))
-        rows.append(run_evals.Row("6", good, good))
+        other.append(eval_scoring.Row("6", bad, good, initial="FIXED"))
+        rows.append(eval_scoring.Row("6", good, good))
         results = {"codex": (other, []), "claude": (rows, [])}
         self.assertEqual(run_evals.comparisons(results, {}), {
             "0": "ALIGNED", "1": "SHARED GAP", "2": "CODEX GAP", "3": "CLAUDE GAP",
@@ -2065,10 +1997,10 @@ class CombinedTest(unittest.TestCase):
             result = h.RunResult((), (), "reply", "done", 0, "none", (), "",
                 actions=(h.Action("shell", "echo codex-placeholder", 1, "command"),),
                 isolation_warnings=("warning codex-placeholder",))
-            outcomes = [run_evals.Outcome(case.id, side, h.Verdict(name == "claude", True, "route"),
-                        (), "", n, result=result)
+            outcomes = [eval_results.Outcome(case.id, side, h.Verdict(name == "claude", True, "route"),
+                                             (), "", n, result=result)
                         for side in ("base", "head") for n in (1, 2)]
-            results[name] = run_evals.rows_of(plan.cases, outcomes), outcomes
+            results[name] = eval_scoring.rows_of(plan.cases, outcomes), outcomes
         return run_evals.Report(run_evals.Setup("0" * 40, plans, []), results, "main",
                                 "1" * 40, True, 2, full)
 
@@ -2112,7 +2044,7 @@ class CombinedTest(unittest.TestCase):
         result = h.RunResult((h.ToolCall("command_execution", native, None),),
                              (), "reply", "result", 0, "none", (), "",
                              actions=(h.Action("shell", "pwd", 1, "command_execution", native),))
-        evidence = run_evals.RunEvidence.of(result, subagents=True)
+        evidence = eval_results.RunEvidence.of(result, subagents=True)
         outcomes[0] = run_evals.replace(outcomes[0], result=result, evidence=evidence)
         findings = json.dumps(run_evals.findings_of(report))
         self.assertIn("pwd", findings)
@@ -2127,7 +2059,7 @@ class CombinedTest(unittest.TestCase):
     def test_full_inventory_with_confirmation_fits_a_pr_body(self):
         from eval_coverage import validate_coverage
 
-        cases = {name: run_evals.load_cases(ROOT, name) for name in run_evals.HARNESSES}
+        cases = {name: run_evals.load_cases(ROOT, name) for name in eval_results.HARNESSES}
         limits = validate_coverage(ROOT, cases)
         plans, results = {}, {}
         for name, adapter in (("claude", run_evals.ClaudeHarness()), ("codex", run_evals.CodexHarness())):
@@ -2136,8 +2068,9 @@ class CombinedTest(unittest.TestCase):
             plans[name] = run_evals.Plan(adapter, h.Options(), runnable, [],
                 {k: v for k, v in limits[name].items() if k in applicable},
                 {k: v for k, v in limits[name].items() if k not in applicable})
-            results[name] = ([run_evals.Row(c.id, run_evals.Rate(8, 13, 0),
-                              run_evals.Rate(12, 13, 0), "FIXED") for c in runnable], [])
+            results[name] = ([eval_scoring.Row(c.id, eval_scoring.Rate(8, 13, 0),
+                                               eval_scoring.Rate(12, 13, 0), "FIXED")
+                              for c in runnable], [])
         data = run_evals.Report(run_evals.Setup("0" * 40, plans, []), results, "main",
                                 "1" * 40, False, 3, True)
         report = run_evals.render_report(data)
@@ -2149,12 +2082,12 @@ class CombinedTest(unittest.TestCase):
         data = self.sample()
         rows, outcomes = data.results["codex"]
         outcomes.extend([
-            run_evals.Outcome("routing/why", "head", h.UnsupportedAssertion("opaque").verdict(),
-                              (), "", 3),
-            run_evals.Outcome("routing/why", "base", h.Verdict(False, False, "rate limit"),
-                              (), "", 3),
+            eval_results.Outcome("routing/why", "head", h.UnsupportedAssertion("opaque").verdict(),
+                                 (), "", 3),
+            eval_results.Outcome("routing/why", "base", h.Verdict(False, False, "rate limit"),
+                                 (), "", 3),
         ])
-        rows[:] = run_evals.rows_of(data.setup.plans["codex"].cases, outcomes)
+        rows[:] = eval_scoring.rows_of(data.setup.plans["codex"].cases, outcomes)
         report = run_evals.render_report(data)
         self.assertIn("1 infrastructure error", report)
         self.assertIn("rate limit", report)
@@ -2169,8 +2102,8 @@ class CombinedTest(unittest.TestCase):
     def test_confirmed_fix_retains_combined_rates_and_p_value_outside_triage(self):
         data = self.sample()
         rows, _ = data.results["claude"]
-        rows[0] = run_evals.Row("routing/why", run_evals.Rate(2, 13, 0),
-                                run_evals.Rate(13, 13, 0), "FIXED")
+        rows[0] = eval_scoring.Row("routing/why", eval_scoring.Rate(2, 13, 0),
+                                   eval_scoring.Rate(13, 13, 0), "FIXED")
         found = run_evals.findings_of(data)
         self.assertEqual(found["cases"], [])
         [case] = found["harnesses"]["claude"]["cases"]
@@ -2182,17 +2115,17 @@ class CombinedTest(unittest.TestCase):
 class ReportTest(unittest.TestCase):
     def render(self, rows, plugins=()):
         setup = run_evals.Setup(FindingsTest.BASE_SHA, {"claude": claude_plan([])}, [])
-        outcomes = [run_evals.Outcome("routing/why", "head", h.Verdict(True, True, "ok"),
-                                     plugins, "claude-sonnet-5-5")]
+        outcomes = [eval_results.Outcome("routing/why", "head", h.Verdict(True, True, "ok"),
+                                         plugins, "claude-sonnet-5-5")]
         return run_evals.render_report(run_evals.Report(
             setup, {"claude": (rows, outcomes)}, "main", FindingsTest.HEAD_SHA, True, 3, True))
 
     def rows(self):
-        r = run_evals.Rate
+        r = eval_scoring.Rate
         return [
-            run_evals.Row("routing/why", r(3, 3, 0), r(0, 3, 0)),
-            run_evals.Row("routing/none-1", r(3, 3, 0), r(3, 3, 0)),
-            run_evals.Row("behavior/spec-asks-first", r(1, 1, 2), r(3, 3, 0)),
+            eval_scoring.Row("routing/why", r(3, 3, 0), r(0, 3, 0)),
+            eval_scoring.Row("routing/none-1", r(3, 3, 0), r(3, 3, 0)),
+            eval_scoring.Row("behavior/spec-asks-first", r(1, 1, 2), r(3, 3, 0)),
         ]
 
     def test_single_harness_marker_names_only_that_harness(self):
@@ -2241,7 +2174,7 @@ class ConfirmationTest(unittest.TestCase):
                 on_run(case, side, n)
             script = scripts[case.id][side.name == "head"]
             verdict = run_evals.Verdict(script[n - 1] == "p", True, "stub")
-            return run_evals.Outcome(case.id, side.name, verdict, (), "claude-sonnet-5-5", n)
+            return eval_results.Outcome(case.id, side.name, verdict, (), "claude-sonnet-5-5", n)
 
         with patch.object(run_evals, "run_one", side_effect=fake_run_one), \
                 contextlib.redirect_stderr(io.StringIO()) as self.progress:
@@ -2256,7 +2189,7 @@ class ConfirmationTest(unittest.TestCase):
 
         def fake_run_one(case, side, plan, n):
             passed = plan.harness.name == "claude" or side.name == "base"
-            return run_evals.Outcome(case.id, side.name, h.Verdict(passed, True, "stub"), (), "", n)
+            return eval_results.Outcome(case.id, side.name, h.Verdict(passed, True, "stub"), (), "", n)
 
         with patch.object(run_evals, "run_one", side_effect=fake_run_one), \
                 contextlib.redirect_stderr(io.StringIO()):
@@ -2298,7 +2231,7 @@ class ConfirmationTest(unittest.TestCase):
             "routing/regression": ("13/13", "0/13", "REGRESSION", "REGRESSION"),
             "routing/fixed": ("0/13", "13/13", "FIXED", "FIXED"),
         })
-        self.assertEqual(run_evals.exit_code(r.status for r in rows.values()), 1)
+        self.assertEqual(eval_scoring.exit_code(r.status for r in rows.values()), 1)
         # Confirmation runs are numbered on from the main pass's.
         self.assertIn("head routing/fixed #13:", self.progress.getvalue())
         self.assertNotIn("#14:", self.progress.getvalue())
@@ -2309,7 +2242,7 @@ class ConfirmationTest(unittest.TestCase):
             "routing/noisy"]
         self.assertEqual((str(row.base), str(row.head)), ("8/13", "4/13"))
         self.assertEqual((row.status, row.initial, row.rechecked), ("FAIL", "REGRESSION", True))
-        self.assertEqual(run_evals.exit_code([row.status]), 0)
+        self.assertEqual(eval_scoring.exit_code([row.status]), 0)
 
     def test_a_flagged_case_still_across_the_line_by_a_noisy_gap_is_unstable(self):
         # base 12/13 passes and head 8/13 fails, but p is 0.16.
@@ -2317,7 +2250,7 @@ class ConfirmationTest(unittest.TestCase):
             "routing/noisy"]
         self.assertEqual((str(row.base), str(row.head)), ("12/13", "8/13"))
         self.assertEqual((row.status, row.initial), ("UNSTABLE", "REGRESSION"))
-        self.assertEqual(run_evals.exit_code([row.status]), 0)
+        self.assertEqual(eval_scoring.exit_code([row.status]), 0)
 
     def test_stop_signal_during_confirmation_unwinds_like_the_main_pass(self):
         saved = {s: signal.getsignal(s) for s in run_evals.STOP_SIGNALS}
@@ -2340,12 +2273,12 @@ class ConfirmationTest(unittest.TestCase):
                                       ("routing/regression", "head"): 3})
 
     def test_report_shows_combined_rates_and_marks_confirmed_cases(self):
-        r = run_evals.Rate
+        r = eval_scoring.Rate
         rows = [
-            run_evals.Row("routing/why", r(13, 13, 0), r(2, 13, 0), initial="REGRESSION"),
-            run_evals.Row("routing/noisy", r(8, 13, 0), r(4, 13, 0), initial="REGRESSION"),
-            run_evals.Row("routing/unstable", r(8, 13, 0), r(12, 13, 0), initial="FIXED"),
-            run_evals.Row("routing/none-1", r(3, 3, 0), r(3, 3, 0)),
+            eval_scoring.Row("routing/why", r(13, 13, 0), r(2, 13, 0), initial="REGRESSION"),
+            eval_scoring.Row("routing/noisy", r(8, 13, 0), r(4, 13, 0), initial="REGRESSION"),
+            eval_scoring.Row("routing/unstable", r(8, 13, 0), r(12, 13, 0), initial="FIXED"),
+            eval_scoring.Row("routing/none-1", r(3, 3, 0), r(3, 3, 0)),
         ]
         report = ReportTest().render(rows)
         self.assertIn("3 flagged cases re-run 10 more times per side", report)
@@ -2378,14 +2311,14 @@ class FindingsTest(unittest.TestCase):
 
     def outcome(self, case, side, n, passed, *, counted=True, plugins=()):
         verdict = run_evals.Verdict(passed, counted, "ok" if passed else f"fail {side} {n}")
-        evidence = run_evals.RunEvidence(routes=("unslop",), calls=("Read: a.md",),
-                                         final_text=f"{side} {n}") if counted else None
-        return run_evals.Outcome(case.id, side, verdict, plugins, "claude-sonnet-5-5", n, evidence)
+        evidence = eval_results.RunEvidence(routes=("unslop",), calls=("Read: a.md",),
+                                            final_text=f"{side} {n}") if counted else None
+        return eval_results.Outcome(case.id, side, verdict, plugins, "claude-sonnet-5-5", n, evidence)
 
     def findings(self, cases, outcomes):
         plan = claude_plan(cases)
         setup = run_evals.Setup(self.BASE_SHA, {"claude": plan}, [])
-        results = {"claude": (run_evals.rows_of(cases, outcomes), outcomes)}
+        results = {"claude": (eval_scoring.rows_of(cases, outcomes), outcomes)}
         return run_evals.findings_of(run_evals.Report(
             setup, results, "main", self.HEAD_SHA, True, 3, True))
 
@@ -2466,10 +2399,10 @@ class RunOutputsTest(unittest.TestCase):
         def fake_evaluate(plans, sides, runs, jobs):
             cases = plans["claude"].cases
             verdict = run_evals.Verdict(passed, True, "stub")
-            outcomes = [run_evals.Outcome(c.id, s, verdict, (), "claude-sonnet-5-5", n,
-                                          run_evals.RunEvidence((), (), "reply"))
+            outcomes = [eval_results.Outcome(c.id, s, verdict, (), "claude-sonnet-5-5", n,
+                                          eval_results.RunEvidence((), (), "reply"))
                         for c in cases for s in ("base", "head") for n in range(1, runs + 1)]
-            return {"claude": (run_evals.rows_of(cases, outcomes), outcomes)}
+            return {"claude": (eval_scoring.rows_of(cases, outcomes), outcomes)}
 
         out = tmp / f"report-{findings is not None}.md"
         args = argparse.Namespace(dry_run=False, only=None, base="main", env_file=None, runs=2, jobs=1,
@@ -2701,36 +2634,36 @@ class CharacterizeScoringTest(Golden):
              (2, 2, 1), (8, 13, 0), (12, 13, 0), (13, 13, 0), (2, 13, 0), (4, 13, 0), (0, 13, 0)]
 
     def test_status_p_value_and_confirmation_grid(self):
-        Rate = run_evals.Rate
+        Rate = eval_scoring.Rate
         grid = []
         for base in self.RATES:
             for head in self.RATES:
                 a, b = Rate(*base), Rate(*head)
                 grid.append({
-                    "base": str(a), "head": str(b), "status": run_evals.status(a, b),
-                    "confirmed_status": run_evals.confirmed_status(a, b),
-                    "p_value": run_evals.gap_p_value(a, b),
+                    "base": str(a), "head": str(b), "status": eval_scoring.status(a, b),
+                    "confirmed_status": eval_scoring.confirmed_status(a, b),
+                    "p_value": eval_scoring.gap_p_value(a, b),
                 })
         rates = {str(Rate(*r)): rate_data(Rate(*r)) for r in self.RATES}
         verdicts = [h.Verdict(True, True, "pass"), h.Verdict(False, True, "fail"),
                     h.Verdict(False, True, "timeout"), h.Verdict(False, False, "error"),
                     h.UnsupportedAssertion("cannot observe").verdict()]
-        rate_of = {"".join("PFTEU"[i] for i in chosen): rate_data(run_evals.Rate.of(
+        rate_of = {"".join("PFTEU"[i] for i in chosen): rate_data(eval_scoring.Rate.of(
                        verdicts[i] for i in chosen))
                    for chosen in ((0, 0, 1), (0, 2, 3), (3, 3, 0), (4, 0, 0), (4, 4, 4), (0, 1, 2, 3, 4))}
         statuses = ("PASS", "FAIL", "FIXED", "REGRESSION", "UNSTABLE", "INCONCLUSIVE", "UNSUPPORTED")
-        exits = {"+".join(combo) or "(none)": run_evals.exit_code(combo)
+        exits = {"+".join(combo) or "(none)": eval_scoring.exit_code(combo)
                  for combo in [(), *[(s,) for s in statuses], ("REGRESSION", "UNSUPPORTED"),
                                ("PASS", "REGRESSION"), ("FIXED", "UNSTABLE", "INCONCLUSIVE")]}
         self.golden_json("scoring.json", {
-            "constants": {"confirm_statuses": list(run_evals.CONFIRM_STATUSES),
-                          "confirm_runs": run_evals.CONFIRM_RUNS,
-                          "confirm_alpha": run_evals.CONFIRM_ALPHA,
-                          "routing_timeout": run_evals.ROUTING_TIMEOUT,
-                          "behavior_timeout": run_evals.DEFAULT_BEHAVIOR_TIMEOUT,
-                          "shell_timeout": run_evals.SHELL_ASSERT_TIMEOUT,
+            "constants": {"confirm_statuses": list(eval_scoring.CONFIRM_STATUSES),
+                          "confirm_runs": eval_scoring.CONFIRM_RUNS,
+                          "confirm_alpha": eval_scoring.CONFIRM_ALPHA,
+                          "routing_timeout": eval_results.ROUTING_TIMEOUT,
+                          "behavior_timeout": eval_results.DEFAULT_BEHAVIOR_TIMEOUT,
+                          "shell_timeout": eval_results.SHELL_ASSERT_TIMEOUT,
                           "report_version": run_evals.REPORT_VERSION,
-                          "harnesses": list(run_evals.HARNESSES)},
+                          "harnesses": list(eval_results.HARNESSES)},
             "rates": rates, "rate_of": rate_of, "grid": grid, "exit_codes": exits,
         })
 
@@ -3059,7 +2992,7 @@ class CharacterizeReplayTest(Golden):
         self.golden("replay-findings.json", findings + "\n")
         self.golden("replay-progress.txt", progress)
         self.golden_json("replay-decisions.json", {
-            "exit_code": run_evals.exit_code(statuses), "rows": decisions, "runs": runs,
+            "exit_code": eval_scoring.exit_code(statuses), "rows": decisions, "runs": runs,
             "comparisons": run_evals.comparisons(report.results, report.setup.plans),
         })
         data = json.loads(findings)
@@ -3074,7 +3007,7 @@ class CharacterizeReplayTest(Golden):
         self.assertEqual(claude["behavior/claude-grants"]["status"], "UNSUPPORTED")
         self.assertEqual(runs["claude base fix the discount bug"], 13)
         self.assertEqual(runs["claude head what is a process"], 3)
-        self.assertEqual(run_evals.exit_code(statuses), 2)
+        self.assertEqual(eval_scoring.exit_code(statuses), 2)
         self.assertTrue(data["cases"], "Claude triage JSON lists the cases needing triage")
         self.assertIn("<REDACTED>", findings)
 
@@ -3111,10 +3044,10 @@ class CharacterizeRedactionTest(Golden):
                                  h.Action("final_response", f"answer {both}", 2, "message")),
                         system_skills=(both,), isolation_warnings=(f"warning {both}",))
                     verdict = h.Verdict(passed, counted, f"error: {both}" if not counted else f"fail {both}")
-                    evidence = run_evals.RunEvidence.of(result, subagents=True) if counted else None
-                    outcomes.append(run_evals.Outcome(case.id, side, verdict, result.plugins,
+                    evidence = eval_results.RunEvidence.of(result, subagents=True) if counted else None
+                    outcomes.append(eval_results.Outcome(case.id, side, verdict, result.plugins,
                                                       result.model, n, evidence, result))
-            results[name] = run_evals.rows_of([case], outcomes), outcomes
+            results[name] = eval_scoring.rows_of([case], outcomes), outcomes
         report = run_evals.Report(run_evals.Setup(FIXED_BASE_SHA, plans, []), results, "main",
                                   FIXED_HEAD_SHA, False, 3, True)
         markdown = run_evals.render_report(report)

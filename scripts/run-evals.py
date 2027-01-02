@@ -56,8 +56,7 @@ from collections.abc import Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
-from itertools import islice
-from math import comb, isfinite
+from math import isfinite
 from pathlib import Path
 from typing import get_args
 
@@ -78,13 +77,16 @@ from eval_harness import EventParser, Harness, Invocation, Options, RunResult, T
 from eval_codex import CodexHarness
 from eval_sandbox import check_sandbox, shell_assertion
 from eval_selection import affected_harnesses
+from eval_results import (
+    DEFAULT_BEHAVIOR_TIMEOUT, HARNESSES, ROUTING_TIMEOUT, SHELL_ASSERT_TIMEOUT, Outcome,
+    RunEvidence, SetupError, _call_subject, redact,
+)
+from eval_scoring import (
+    CONFIRM_RUNS, CONFIRM_STATUSES, Results, Row, exit_code, gap_p_value, rows_of,
+)
 
 # Grace period between SIGTERM and SIGKILL for a harness process group.
 KILL_GRACE_SECONDS = 5
-
-
-class SetupError(Exception):
-    """A preflight check failed; the message says how to fix it."""
 
 
 # --- Preflight --------------------------------------------------------------
@@ -337,11 +339,6 @@ def run_process(invocation: Invocation, scratch: Path, timeout: float,
 
 # --- Cases ------------------------------------------------------------------
 
-# Seconds. A negative case answers without tools, so it runs to the result.
-ROUTING_TIMEOUT = 180
-DEFAULT_BEHAVIOR_TIMEOUT = 300
-SHELL_ASSERT_TIMEOUT = 60
-HARNESSES = ("claude", "codex")
 COMMON_KEYS = {"prompt", "fixture", "harnesses", "permissions", "overrides"}
 CASE_KEYS = COMMON_KEYS | {"allowed_tools", "timeout", "stage", "assert"}
 ROUTING_KEYS = COMMON_KEYS | {"expect", "any_of"}
@@ -778,14 +775,6 @@ def _is_tool(call: ToolCall, tool: str) -> bool:
     return call.name == tool or (call.name in AGENT_TOOLS and tool in AGENT_TOOLS)
 
 
-def _call_subject(call: ToolCall) -> str:
-    """What a `<tool>:<regex>` regex runs against: a Bash call's command,
-    otherwise the call's whole input as JSON."""
-    if call.name == "Bash":
-        return str(call.input.get("command", ""))
-    return json.dumps(call.input, sort_keys=True)
-
-
 def _first_index(calls: Sequence[ToolCall], tool: str, pattern: str = "") -> int | None:
     for index, c in enumerate(calls):
         if _is_tool(c, tool) and (not pattern or re.search(pattern, _call_subject(c))):
@@ -951,101 +940,6 @@ def judge(case: Case, result: RunResult, scratch: Path, env: Mapping[str, str]) 
     except UnsupportedAssertion as err:
         return err.verdict()
     return Verdict(not failures, True, "; ".join(failures) or "every assertion holds")
-
-
-@dataclass(frozen=True)
-class Rate:
-    passes: int
-    counted: int
-    errors: int
-
-    @classmethod
-    def of(cls, verdicts: Iterable[Verdict]) -> Rate:
-        verdicts = [v for v in verdicts if not v.unsupported]
-        counted = [v for v in verdicts if v.counted]
-        return cls(passes=sum(v.passed for v in counted), counted=len(counted),
-                   errors=len(verdicts) - len(counted))
-
-    @property
-    def passing(self) -> bool:
-        return 3 * self.passes >= 2 * self.counted
-
-    def __str__(self) -> str:
-        text = f"{self.passes}/{self.counted}"
-        return f"{text}, {self.errors} err" if self.errors else text
-
-
-def status(base: Rate, head: Rate) -> str:
-    """A side passes at >= 2/3 of its counted runs; fewer than 2 counted
-    runs on either side is INCONCLUSIVE, so errors never pose as regressions."""
-    if base.counted < 2 or head.counted < 2:
-        return "INCONCLUSIVE"
-    if base.passing and head.passing:
-        return "PASS"
-    if not base.passing and not head.passing:
-        return "FAIL"
-    return "REGRESSION" if base.passing else "FIXED"
-
-
-def gap_p_value(a: Rate, b: Rate) -> float:
-    """Two-sided Fisher's exact test: how likely two sides with one true pass
-    rate are to land at least this far apart."""
-    passes = a.passes + b.passes
-    # Ways to spread the passes with x of them on side a, as exact integers.
-    ways = {x: comb(a.counted, x) * comb(b.counted, passes - x)
-            for x in range(max(0, passes - b.counted), min(passes, a.counted) + 1)}
-    observed = ways[a.passes]
-    return sum(w for w in ways.values() if w <= observed) / sum(ways.values())
-
-
-def confirmed_status(base: Rate, head: Rate) -> str:
-    """status() over a confirmed case's combined runs, with a REGRESSION or
-    FIXED whose gap noise could produce scored UNSTABLE instead."""
-    scored = status(base, head)
-    if scored in CONFIRM_STATUSES and gap_p_value(base, head) >= CONFIRM_ALPHA:
-        return "UNSTABLE"
-    return scored
-
-
-def exit_code(statuses: Iterable[str]) -> int:
-    # Only executed rows reach here. Inventory exclusions are expected.
-    statuses = set(statuses)
-    if "UNSUPPORTED" in statuses:
-        return 2
-    return 1 if "REGRESSION" in statuses else 0
-
-
-@dataclass(frozen=True)
-class Row:
-    """A case's rates over all its runs. `initial` is the status the main
-    pass gave a case that was then confirmed; None for every other case."""
-
-    case_id: str
-    base: Rate
-    head: Rate
-    initial: str | None = None
-    unsupported: str | None = None
-
-    @property
-    def status(self) -> str:
-        if self.unsupported is not None:
-            return "UNSUPPORTED"
-        return (confirmed_status if self.rechecked else status)(self.base, self.head)
-
-    @property
-    def rechecked(self) -> bool:
-        """Confirmation runs happened; they may have changed the status."""
-        return self.initial is not None
-
-
-# A case the main pass scores REGRESSION or FIXED gets this many more runs
-# per side and is rescored on all of them: at 3 runs, a case near the pass line
-# flips on noise. Crossing the line again is not enough, since identical sides
-# do that too; the gap must also reach this p-value. With 3 + 10 runs, identical
-# sides end up REGRESSION or FIXED about 0.2% of the time at worst.
-CONFIRM_STATUSES = ("REGRESSION", "FIXED")
-CONFIRM_RUNS = 10
-CONFIRM_ALPHA = 0.01
 
 
 # --- Report -----------------------------------------------------------------
@@ -1298,55 +1192,6 @@ def _confirmation(row: Row) -> str:
 # --- Running the cases ------------------------------------------------------
 
 
-EVIDENCE_CALLS = 40
-SUBJECT_CHARS = 200  # a Write's subject is its whole input
-TEXT_CHARS = 2000
-
-
-@dataclass(frozen=True)
-class RunEvidence:
-    """What a run did, capped for a findings file: the routes, the first
-    EVIDENCE_CALLS tool calls as `name: subject`, and the final text. A routing
-    run keeps main-thread calls only; a behavior run keeps subagent and fork
-    calls too, tagged `[sub]`, since its assertions judge every call."""
-
-    routes: tuple[str, ...]
-    calls: tuple[str, ...]
-    final_text: str
-
-    @classmethod
-    def of(cls, result: RunResult, *, subagents: bool) -> RunEvidence:
-        kept = (c for c in result.tool_calls
-                if c.name not in ("command_execution", "file_change")
-                and (subagents or c.parent_tool_use_id is None))
-        calls = tuple(f"{'[sub] ' if c.parent_tool_use_id else ''}{c.name}: "
-                      f"{_call_subject(c)[:SUBJECT_CHARS]}"
-                      for c in islice(kept, EVIDENCE_CALLS))
-        return cls(result.routes, calls, result.final_text[:TEXT_CHARS])
-
-
-@dataclass(frozen=True)
-class Outcome:
-    """One numbered run. Legacy evidence is capped and omitted for errors.
-    The parser result retains normalized actions and runtime capabilities."""
-
-    case_id: str
-    side: str
-    verdict: Verdict
-    plugins: tuple[str, ...]
-    model: str
-    n: int = 0
-    evidence: RunEvidence | None = None
-    result: RunResult | None = None
-
-
-def redact(text: str, secrets: Iterable[str]) -> str:
-    for value in secrets:
-        if value:
-            text = text.replace(value, "<REDACTED>")
-    return text
-
-
 def run_one(case: Case, side: Side, plan: Plan, n: int) -> Outcome:
     """One invocation owns all mutable state, including the adapter's home."""
     if _stopping.is_set():
@@ -1403,17 +1248,6 @@ def run_all(plans: Mapping[str, Plan], sides: Sides, runs: int, jobs: int,
     finally:
         pool.shutdown(wait=True, cancel_futures=True)
     return outcomes
-
-
-def rows_of(cases: Sequence[Case], outcomes: Sequence[Outcome]) -> list[Row]:
-    def rate(case_id: str, side: str) -> Rate:
-        return Rate.of(o.verdict for o in outcomes if o.case_id == case_id and o.side == side)
-    missing = {o.case_id: o.verdict.detail for o in outcomes if o.verdict.unsupported}
-    return [Row(c.id, rate(c.id, "base"), rate(c.id, "head"), unsupported=missing.get(c.id))
-            for c in cases]
-
-
-Results = dict[str, tuple[list[Row], list[Outcome]]]
 
 
 def evaluate(plans: Mapping[str, Plan], sides: Sides, runs: int,
