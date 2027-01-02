@@ -107,16 +107,8 @@ def choose_installer(paths: Paths, target: Path, running_meta: ib.InstallMeta) -
 
 def run_installer(root: Path, argv: Sequence[str], environ: Mapping[str, str], *,
                   handoff: str | None = None) -> int:
-    """Run the installer of the version at `root` in a fresh interpreter that writes no bytecode.
-
-    `handoff` names the version's own SHA when it is to activate itself.
-    """
-    child = {k: v for k, v in environ.items() if k != ib.HANDOFF}
-    child["PYTHONDONTWRITEBYTECODE"] = "1"
-    if handoff is not None:
-        child[ib.HANDOFF] = handoff
-    result = subprocess.run([sys.executable, "-B", str(root / ib.ENTRY_SCRIPT), *argv], env=child, check=False)
-    return result.returncode
+    """Run the installer of the version at `root`; see `install_bootstrap.run_version`."""
+    return ib.run_version(root, argv, environ, handoff=handoff)
 
 
 # ---------------------------------------------------------------- CLI promotion

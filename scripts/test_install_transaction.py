@@ -440,6 +440,88 @@ class UnrecoverableTest(Sandbox):
         self.assertEqual(os.readlink(self.paths.current), str(self.paths.version(SHA_B)))
 
 
+class TamperedJournalTest(Sandbox):
+    """A journal only ever drives changes the transaction itself could have made."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.installed()
+
+    def journal_with(self, record: dict) -> None:
+        self.crash_at("apply:0:after", lambda: self.run_tx(revision=SHA_B))
+        journal = json.loads(self.paths.journal.read_text())
+        journal["records"].append(record)
+        self.paths.journal.write_text(json.dumps(journal))
+
+    def assertRefused(self) -> it.RecoveryError:
+        journal = self.paths.journal.read_bytes()
+        with self.assertRaises(it.RecoveryError) as caught:
+            it.recover(self.paths, WRITER)
+        self.assertEqual(caught.exception.exit_code, 4)
+        self.assertEqual(self.paths.journal.read_bytes(), journal)
+        self.assertEqual(os.readlink(self.paths.current), str(self.paths.version(SHA_B)))
+        return caught.exception
+
+    def test_a_record_for_a_path_the_transaction_does_not_manage_is_refused(self):
+        victim = self.home / "notes.txt"
+        victim.write_text("mine\n")
+        self.journal_with({"type": "path", "path": str(victim),
+                           "before": {"kind": "missing", "link_text": None},
+                           "after": {"kind": "file", "link_text": None}})
+        self.assertRefused()
+        self.assertEqual(victim.read_text(), "mine\n")
+
+    def test_a_backup_outside_the_transactions_backup_directory_is_refused(self):
+        secret = self.home / "secret"
+        secret.write_text("private\n")
+        agents = self.home / ".codex/skills/alpha"  # a managed link
+        text = os.readlink(agents)
+        self.journal_with({"type": "path", "path": str(agents),
+                           "before": {"kind": "file", "link_text": None, "backup": str(secret)},
+                           "after": {"kind": "link", "link_text": text}})
+        self.assertRefused()
+        self.assertEqual(secret.read_text(), "private\n")
+        self.assertEqual(os.readlink(agents), text)
+
+    def test_a_file_state_without_a_backup_is_refused_without_a_traceback(self):
+        self.journal_with({"type": "path", "path": str(self.paths.current),
+                           "before": {"kind": "file", "link_text": None},
+                           "after": {"kind": "link", "link_text": str(self.paths.version(SHA_B))}})
+        self.assertRefused()
+
+
+class StorageSafetyTest(Sandbox):
+    def test_a_regular_file_at_current_is_an_unsafe_path_conflict(self):
+        self.paths.current.write_text("not a link\n")
+        result = ip.plan(self.paths, install_state.empty_manifest(), ip.Request(("codex",), (), SHA_A))
+        self.assertTrue(result.blocked)
+        self.assertIn((ip.UNSAFE_PATH, self.paths.current), [(c.kind, c.path) for c in result.conflicts])
+
+    def test_a_linked_backup_directory_is_never_written_through(self):
+        outside = self.root / "outside"
+        outside.mkdir()
+        self.paths.state.mkdir(parents=True)
+        os.symlink(outside, self.paths.backups)
+        (self.home / ".codex").mkdir()
+        (self.home / ".codex/AGENTS.md").write_text("legacy copy\n")
+        recognizer = lambda entry, observed: (  # noqa: E731
+            ip.Adoptable("legacy copy") if entry.destination.name == "AGENTS.md" else None)
+        with self.assertRaises(it.TransactionAborted):
+            self.run_tx("codex", revision=SHA_A, recognizers=(recognizer,))
+        self.assertEqual(list(outside.iterdir()), [])
+        self.assertEqual((self.home / ".codex/AGENTS.md").read_text(), "legacy copy\n")
+        self.assertNoJournal()
+
+    def test_a_journal_that_cannot_be_removed_after_commit_is_reported_as_committed(self):
+        with mock.patch.object(it._Journal, "remove", side_effect=PermissionError(13, "Permission denied")):
+            with self.assertRaises(it.RecoveryError) as caught:
+                self.run_tx("codex", revision=SHA_A)
+        self.assertIn("committed", str(caught.exception))
+        self.assertEqual(install_state.read_manifest(self.paths).current, SHA_A)
+        self.assertEqual(it.recover(self.paths, WRITER), "committed")
+        self.assertNoJournal()
+
+
 class JournalTest(Sandbox):
     def test_the_journal_header_names_its_writer(self):
         self.crash_at("apply:0:before", lambda: self.run_tx("codex", revision=SHA_A))

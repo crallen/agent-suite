@@ -269,6 +269,22 @@ class AtomicWriteTest(IsolatedHome):
         self.assertEqual(json.loads(target.read_text()), {"value": 2})
 
 
+class MakeDirectoriesTest(IsolatedHome):
+    def test_missing_ancestors_are_created_as_real_directories(self):
+        install_state.make_directories(self.paths, self.paths.versions)
+        self.assertTrue(self.paths.versions.is_dir())
+        self.assertFalse(os.path.islink(self.paths.data))
+
+    def test_a_linked_ancestor_is_refused_and_nothing_is_created_through_it(self):
+        outside = self.root / "outside"
+        outside.mkdir()
+        (self.home / ".local").mkdir()
+        os.symlink(outside, self.home / ".local/share")
+        with self.assertRaises(install_state.UnsafePathError):
+            install_state.make_directories(self.paths, self.paths.versions)
+        self.assertEqual(list(outside.iterdir()), [])
+
+
 class OperationLockTest(IsolatedHome):
     def test_a_second_holder_is_refused_until_the_first_releases(self) -> None:
         with install_state.operation_lock(self.paths):

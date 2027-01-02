@@ -12,8 +12,9 @@ the approved URL to it with `insteadOf`, so the installer code runs unchanged
 and nothing touches the network. Deleting that repository makes the upstream
 unreachable.
 
-Interruptions are injected through a `sitecustomize` module on PYTHONPATH,
-inherited by every installer the launcher starts. It replaces
+Interruptions are injected through a `sitecustomize` module in the
+site-packages of a throwaway virtual environment first on PATH, so every
+installer the launcher starts, isolated with `-E -s`, still loads it. It replaces
 `install_transaction._checkpoint`, as the integration tests do, and also
 wraps CLI promotion, so a test can kill the running CLI after the candidate
 committed but before the `cli` link or the launcher moved.
@@ -34,7 +35,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import install_lock  # noqa: E402
 import install_state  # noqa: E402
-from test_install_integration import KILLED, Installation, git, tearDownModule  # noqa: E402,F401
+from test_install_integration import KILLED, CrashInterpreter, Installation, git, tearDownModule  # noqa: E402,F401
 
 APPROVED = "https://github.com/crallen/agent-suite.git"
 SKILL = "---\nname: {name}\ndescription: test skill\n---\nBody.\n"
@@ -143,10 +144,7 @@ class Versions(Installation):
                               capture_output=True, text=True, check=False)
 
     def failing_at(self, stage: str, mode: str = "kill") -> dict:
-        hook = self.root / "hook"
-        hook.mkdir(exist_ok=True)
-        (hook / "sitecustomize.py").write_text(HOOK)
-        return {**self.environ, "PYTHONPATH": str(hook),
+        return {**self.environ, "PATH": f"{CrashInterpreter.get(HOOK)}:{self.environ['PATH']}",
                 "AGENT_SUITE_TEST_FAIL_AT": stage, "AGENT_SUITE_TEST_FAIL_MODE": mode}
 
     def update(self, *argv: str) -> subprocess.CompletedProcess:

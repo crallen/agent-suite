@@ -29,7 +29,7 @@ import install_lock  # noqa: E402
 import install_state  # noqa: E402
 import install_transaction as it  # noqa: E402
 from test_install_bootstrap import Template, git  # noqa: E402
-from test_install_integration import CRASH_HOOK, KILLED  # noqa: E402
+from test_install_integration import KILLED, CrashInterpreter  # noqa: E402
 
 APPROVED = "https://github.com/crallen/agent-suite.git"
 
@@ -127,7 +127,9 @@ class Installed(unittest.TestCase):
         scratch.cleanup()
 
     def run_script(self, script: Path, *argv: str, environ: dict | None = None) -> subprocess.CompletedProcess:
-        return subprocess.run([sys.executable, str(script), *argv], env=environ or self.environ, cwd=self.root,
+        environ = environ or self.environ
+        python = shutil.which("python3", path=environ["PATH"]) or sys.executable
+        return subprocess.run([python, str(script), *argv], env=environ, cwd=self.root,
                               capture_output=True, text=True, check=False)
 
     def launcher(self, *argv: str, environ: dict | None = None) -> subprocess.CompletedProcess:
@@ -145,10 +147,8 @@ class Installed(unittest.TestCase):
         return git(self.checkout, "rev-parse", "HEAD")
 
     def failing_at(self, stage: str) -> dict:
-        hook = self.root / "hook"
-        hook.mkdir(exist_ok=True)
-        (hook / "sitecustomize.py").write_text(CRASH_HOOK)
-        return {**self.environ, "PYTHONPATH": str(hook), "AGENT_SUITE_TEST_FAIL_AT": stage}
+        return {**self.environ, "PATH": f"{CrashInterpreter.get()}:{self.environ['PATH']}",
+                "AGENT_SUITE_TEST_FAIL_AT": stage}
 
     def manifest(self) -> install_state.Manifest:
         return install_state.read_manifest(self.paths)

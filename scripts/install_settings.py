@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import errno
 import hashlib
 import json
 import os
@@ -45,6 +46,8 @@ from pathlib import Path
 
 from install_harnesses import HookRequirement, SettingsRequirements
 
+# A settings file is a few kilobytes; anything far larger is not one.
+MAX_SETTINGS_BYTES = 4 * 1024 * 1024
 PRIVATE_FILE_MODE = 0o600
 PRIVATE_DIRECTORY_MODE = 0o700
 
@@ -103,7 +106,7 @@ def check_settings(requirements: SettingsRequirements) -> SettingsReport:
     if not _occupied(destination):
         return SettingsReport(state=ABSENT, **base)
     try:
-        raw = destination.read_bytes()
+        raw = _read_regular(destination)
     except OSError:
         return SettingsReport(state=UNREADABLE, **base)
     try:
@@ -391,9 +394,26 @@ def _occupied(path: Path) -> bool:
 
 def _read(path: Path) -> bytes:
     try:
-        return path.read_bytes()
+        return _read_regular(path)
     except OSError as e:
         raise SettingsError(f"{path}: cannot be read ({e.strerror})") from None
+
+
+def _read_regular(path: Path) -> bytes:
+    """The bytes of the regular file at `path`, through a link, never blocking on a FIFO or device.
+
+    Raises OSError for anything else, or a file over MAX_SETTINGS_BYTES.
+    """
+    if not stat.S_ISREG(os.stat(path).st_mode):
+        raise OSError(errno.EINVAL, "not a regular file", str(path))
+    descriptor = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC | getattr(os, "O_NOCTTY", 0))
+    with os.fdopen(descriptor, "rb") as handle:
+        if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):  # swapped since the stat
+            raise OSError(errno.EINVAL, "not a regular file", str(path))
+        raw = handle.read(MAX_SETTINGS_BYTES + 1)
+    if len(raw) > MAX_SETTINGS_BYTES:
+        raise OSError(errno.EFBIG, "larger than a settings file can be", str(path))
+    return raw
 
 
 def _stage(path: Path, payload: bytes, name: Path | None = None) -> str:

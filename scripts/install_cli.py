@@ -314,7 +314,21 @@ def _emit(outcome: Outcome, as_json: bool, stdout: TextIO, stderr: TextIO) -> in
     return outcome.exit_code
 
 
+def parse_args(argv: Sequence[str]) -> argparse.Namespace | None:
+    """The parsed command line, or None when it is invalid; `run` reports why."""
+    try:
+        return _parser().parse_args(list(argv))
+    except _Stop:
+        return None
+
+
 class _Parser(argparse.ArgumentParser):
+    """Exits 2 through `_Stop` on a usage error and accepts no abbreviated option."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        kwargs.setdefault("allow_abbrev", False)
+        super().__init__(*args, **kwargs)
+
     def error(self, message: str) -> NoReturn:
         raise _Stop(EXIT_USAGE, f"{message} (see --help)")
 
@@ -343,7 +357,7 @@ def _parser() -> argparse.ArgumentParser:
     parser = _Parser(prog="agent-suite", description="Install and verify the agent suite.")
     commands = parser.add_subparsers(dest="command", required=True, parser_class=_Parser)
     install = commands.add_parser("install", parents=[mutating, pinned, legacy],
-                                  help="install selected harnesses (default: all)")
+                                  help="install selected harnesses (default: the installed ones, or all on a fresh machine)")
     install.add_argument("--revision", metavar="REV", help="install this commit, branch or tag")
     commands.add_parser("repair", parents=[mutating, legacy],
                         help="reconcile installed harnesses against their active source")
@@ -397,11 +411,13 @@ def _install_version(outcome: Outcome, args: argparse.Namespace, ctx: Context, m
         # Without an offered version, reuse `current` as recovery left it.
         revision = version.sha if version is not None else manifest.current
         if revision is None:
-            raise _Stop(EXIT_USAGE, f"no suite version is materialized under {paths.versions}; "
+            raise _Stop(EXIT_USAGE, "no suite version is installed or offered to install; "
                                     "install from a suite checkout with its bootstrap")
         if not paths.version(revision).is_dir():
             raise _Stop(EXIT_USAGE, f"version {revision} is not materialized at {paths.version(revision)}")
-        return ip.Request(install=tuple(args.harness) or HARNESSES, revision=revision)
+        # An existing installation keeps its harnesses; only a fresh machine gets all of them.
+        installed = tuple(h for h in HARNESSES if h in manifest.harnesses)
+        return ip.Request(install=tuple(args.harness) or installed or HARNESSES, revision=revision)
 
     _mutate(outcome, args, paths, ctx.writer, request, new_versions=new_versions, seed=True)
 
@@ -701,7 +717,8 @@ def _dev_status(outcome: Outcome, args: argparse.Namespace, ctx: Context) -> Non
 
 
 def _recover(outcome: Outcome, args: argparse.Namespace, ctx: Context) -> None:
-    result = it.recover(ctx.paths, _require_writer(ctx))
+    with _storage_errors():
+        result = it.recover(ctx.paths, _require_writer(ctx))
     outcome.messages.append({None: "no unfinished transaction",
                              "committed": "the unfinished transaction had committed; its journal was removed",
                              "restored": "the unfinished transaction was rolled back"}[result])
@@ -888,6 +905,8 @@ def _guard(outcome: Outcome) -> Iterator[None]:
         raise _Stop(EXIT_USAGE, str(error)) from None
     except install_state.StateError as error:
         raise _Stop(EXIT_USAGE, _state_help(error)) from None
+    except OSError as error:  # a transaction restores its own failures, so this came before any change
+        raise _Stop(EXIT_USAGE, f"installer storage cannot be used: {error}; nothing was changed") from None
 
 
 # ---------------------------------------------------------------- mutation
@@ -905,15 +924,28 @@ def _mutate(outcome: Outcome, args: argparse.Namespace, paths: Paths, writer: it
             return
         raise _Stop(EXIT_USAGE, "the installer identity is unknown, so no transaction can be journaled; "
                                 "run the installer through its bootstrap")
-    try:
+    with _storage_errors():
         with it.session(paths, writer) as tx:
             _transact(outcome, paths, tx, request(tx.manifest), new_versions, seed, dotfiles)
+
+
+@contextlib.contextmanager
+def _storage_errors() -> Iterator[None]:
+    """Map what a locked operation raises outside a transaction to exit codes.
+
+    A transaction restores its own failures (exit 3), so an OSError that
+    reaches here came from the lock or storage before anything changed.
+    """
+    try:
+        yield
     except install_state.LockHeldError as error:
         raise _Stop(EXIT_USAGE, str(error)) from None
     except install_state.StateError as error:
         raise _Stop(EXIT_USAGE, _state_help(error)) from None
     except it.RecoveryError as error:
         raise _Stop(EXIT_MANUAL, str(error)) from None
+    except OSError as error:
+        raise _Stop(EXIT_USAGE, f"installer storage cannot be used: {error}; nothing was changed") from None
 
 
 def _dry_run(outcome: Outcome, paths: Paths, request: ip.Request, seed: bool, dotfiles: Path | None) -> None:
@@ -989,6 +1021,13 @@ def _transact(outcome: Outcome, paths: Paths, tx: it.Session, request: ip.Reques
         _unseed(seeds)
         outcome.fail(EXIT_RESTORED, f"{error}; the previous state was restored")
         return
+    except OSError as error:  # seeding, or the first journal write, failed before any destination changed
+        _unseed(seeds)
+        if seeds:
+            outcome.fail(EXIT_RESTORED, f"{error}; the seeded settings were removed and the previous state kept")
+        else:
+            outcome.fail(EXIT_USAGE, f"installer storage cannot be used: {error}; nothing was changed")
+        return
 
     if migration is not None and tx.transaction is not None:
         backup = migration.backup(paths.backups, tx.transaction)
@@ -1007,8 +1046,10 @@ def _transact(outcome: Outcome, paths: Paths, tx: it.Session, request: ip.Reques
         outcome.settings.append(_settings_json(harness, dataclasses.replace(report, seeded=harness in seeded)))
     changed = len(plan.changes)
     target = plan.current_after or "-"
+    switched = f"current {plan.current_before} -> {target}" if plan.changes_current and plan.current_before \
+        else f"current {target}"
     outcome.messages.append(f"{outcome.command}: {changed} changes applied to "
-                            f"{', '.join(plan.harnesses) or 'no harness'} (current {target})")
+                            f"{', '.join(plan.harnesses) or 'no harness'} ({switched})")
 
 
 @dataclasses.dataclass(frozen=True)
@@ -1181,7 +1222,8 @@ def _report_pending(outcome: Outcome, paths: Paths) -> None:
     if pending.error:
         outcome.fail(EXIT_MANUAL, f"an unfinished transaction cannot be read: {pending.error}")
     elif outcome.command == "check":
-        outcome.fail(EXIT_DRIFT, "an unfinished transaction is pending; the next repair or install recovers it")
+        outcome.fail(EXIT_DRIFT, "an unfinished transaction is pending; run agent-suite recover, or any repair "
+                                 "or install, to finish it with the installer that wrote it")
 
 
 def _settings_json(harness: str, report: install_settings.SettingsReport) -> dict[str, Any]:

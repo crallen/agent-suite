@@ -164,6 +164,65 @@ class InstallTest(Sandbox):
         self.assertEqual(self.without_storage(snapshot(self.root)), self.without_storage(before))
 
 
+class DefaultHarnessTest(Sandbox):
+    def test_install_without_harness_options_keeps_to_the_installed_harnesses(self):
+        self.assertExit(0, self.cli("install", "--harness", "codex"))
+        code, report = self.cli_json("install", version=SHA_B)
+        self.assertEqual(code, 0)
+        self.assertEqual(report["harnesses"], ["codex"])
+        self.assertEqual(set(install_state.read_manifest(self.paths).harnesses), {"codex"})
+        self.assertFalse(os.path.lexists(self.home / ".claude"))
+        self.assertFalse(os.path.lexists(self.home / ".gemini"))
+
+    def test_a_fresh_install_without_harness_options_installs_all(self):
+        self.install_all()
+        self.assertEqual(set(install_state.read_manifest(self.paths).harnesses), {"claude", "codex", "antigravity"})
+
+    def test_a_switch_of_current_is_reported(self):
+        self.assertExit(0, self.cli("install", "--harness", "codex"))
+        code, out, _ = self.cli("install", version=SHA_B)
+        self.assertEqual(code, 0)
+        self.assertIn(f"current {SHA_A} -> {SHA_B}", out)
+
+
+class StorageFailureTest(Sandbox):
+    def test_an_unwritable_lock_is_a_clean_exit_2(self):
+        error = PermissionError(13, "Permission denied", str(self.paths.lock))
+        with mock.patch.object(it, "operation_lock", side_effect=error):
+            code, _, err = self.cli("install", "--harness", "codex")
+        self.assertEqual(code, 2)
+        self.assertIn("Permission denied", err)
+        self.assertIn("nothing was changed", err)
+        self.assertIsNone(install_state.read_manifest(self.paths))
+
+    def test_a_journal_that_cannot_be_written_changes_nothing(self):
+        with mock.patch.object(it, "atomic_write_json", side_effect=OSError(28, "No space left on device")):
+            code, _, err = self.cli("install")
+        self.assertEqual(code, 3)
+        self.assertIn("No space left on device", err)
+        self.assertFalse(self.settings.exists())  # the seed was removed again
+        self.assertFalse(os.path.lexists(self.home / ".codex/skills"))
+        with mock.patch.object(it, "atomic_write_json", side_effect=OSError(28, "No space left on device")):
+            self.assertExit(2, self.cli("install", "--harness", "codex"))
+
+
+class RecoverCommandTest(Sandbox):
+    def test_recover_finishes_an_interrupted_transaction(self):
+        def crash(stage: str) -> None:
+            if stage == "apply:3:after":
+                raise Crash(stage)
+        with mock.patch.object(it, "_checkpoint", crash), self.assertRaises(Crash):
+            self.cli("install", "--harness", "codex")
+        code, _, err = self.cli("check")
+        self.assertEqual(code, 1)
+        self.assertIn("agent-suite recover", err)
+        code, out, _ = self.cli("recover")
+        self.assertEqual(code, 0)
+        self.assertIn("rolled back", out)
+        self.assertIsNone(it.pending_recovery(self.paths))
+        self.assertIn("no unfinished transaction", self.cli("recover")[1])
+
+
 class DryRunTest(Sandbox):
     def test_dry_run_reports_the_plan_and_writes_nothing_not_even_the_lock(self):
         before = snapshot(self.root)
@@ -333,7 +392,7 @@ class RecoveryTest(Sandbox):
         self.crash_install()
         code, _, err = self.cli("install", version=None)
         self.assertEqual(code, 2)
-        self.assertIn("no suite version is materialized", err)
+        self.assertIn("no suite version is installed", err)
         self.assertIsNone(it.pending_recovery(self.paths))
 
     def test_a_journal_from_another_installer_needs_manual_recovery(self):
@@ -411,7 +470,7 @@ class UsageTest(Sandbox):
         result = subprocess.run([sys.executable, str(SCRIPT), "install", "--json"], env=environ,
                                 capture_output=True, text=True, check=False)
         self.assertEqual(result.returncode, 2, result.stderr)
-        self.assertIn("no suite version is materialized", json.loads(result.stdout)["errors"][0])
+        self.assertIn("no suite version is installed", json.loads(result.stdout)["errors"][0])
         self.assertFalse((self.root / "empty-home").exists())
 
 

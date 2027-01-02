@@ -60,7 +60,8 @@ def main(argv):
     environ = dict(os.environ)
     environ.pop(HANDOFF, None)
     environ["PYTHONDONTWRITEBYTECODE"] = "1"
-    os.execve(sys.executable, [sys.executable, "-B", entry] + list(argv), environ)
+    # -E -s: PYTHONPATH and the user site directory never shadow the installer's modules.
+    os.execve(sys.executable, [sys.executable, "-E", "-s", "-B", entry] + list(argv), environ)
 
 
 if __name__ == "__main__":
