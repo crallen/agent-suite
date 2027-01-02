@@ -1,0 +1,68 @@
+#!/usr/bin/env python3
+# agent-suite launcher
+"""Run the installed agent-suite CLI.
+
+The installer copies this file to ~/.local/bin/agent-suite. It selects the
+installer through `$XDG_DATA_HOME/agent-suite/cli`, never through `current`,
+so the CLI and its recovery keep working while the stable content link is
+switched, broken or removed. It imports no suite code and stays parseable
+by any Python 3, so an older interpreter gets setup instructions and exit 2.
+"""
+
+import os
+import sys
+
+REQUIRED = (3, 12)
+LAUNCHER_FORMAT = 1
+EXIT_USAGE = 2
+# Set only by a checkout's bootstrap when it hands off to the version it
+# exported; never forwarded from the launcher.
+HANDOFF = "AGENT_SUITE_BOOTSTRAP_REVISION"
+
+
+def fail(message):
+    sys.stderr.write("agent-suite: error: %s\n" % message)
+    return EXIT_USAGE
+
+
+def data_root(environ):
+    home = environ.get("HOME", "")
+    if not home or not os.path.isabs(home):
+        return None
+    data_home = environ.get("XDG_DATA_HOME", "")
+    if not data_home or not os.path.isabs(data_home):
+        data_home = os.path.join(home, ".local", "share")
+    return os.path.join(os.path.realpath(data_home), "agent-suite")
+
+
+def select_installer(data):
+    """The entry script of the version the `cli` link selects, or None."""
+    version = os.path.realpath(os.path.join(data, "cli"))
+    entry = os.path.join(version, "scripts", "install.py")
+    if os.path.dirname(version) != os.path.join(data, "versions") or not os.path.isfile(entry):
+        return None
+    return entry
+
+
+def main(argv):
+    if sys.version_info < REQUIRED:
+        return fail("Python %d.%d or newer is required, but %s is %d.%d. Install Python %d.%d+ "
+                    "and make it the python3 on PATH, or run: python3.12 %s"
+                    % (REQUIRED + (sys.executable or "python3",) + tuple(sys.version_info[:2])
+                       + REQUIRED + (sys.argv[0],)))
+    data = data_root(os.environ)
+    if data is None:
+        return fail("HOME must be an absolute path")
+    entry = select_installer(data)
+    if entry is None:
+        return fail("no installed CLI at %s; reinstall from a suite checkout with "
+                    "python3 scripts/install.py install" % os.path.join(data, "cli"))
+    environ = dict(os.environ)
+    environ.pop(HANDOFF, None)
+    environ["PYTHONDONTWRITEBYTECODE"] = "1"
+    # -E -s: PYTHONPATH and the user site directory never shadow the installer's modules.
+    os.execve(sys.executable, [sys.executable, "-E", "-s", "-B", entry] + list(argv), environ)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

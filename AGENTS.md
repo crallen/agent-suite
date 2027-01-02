@@ -13,7 +13,7 @@ operating instructions; those live in `platforms/<harness>/`.
 | `skills/` | The canonical skills, the single source of truth |
 | `platforms/<harness>/` | Each harness's view of the suite, described below |
 | `evals/` | Routing cases, behavior cases with their fixture repos, the CLI recordings the eval tests parse, the runner's frozen characterization output, and the prose samples that calibrate the scorer |
-| `scripts/` | The validator, the eval runner and its tests, the prose scorer and its tests, the eval-report check, and the doctor audit |
+| `scripts/` | The installer and its launcher and tests, the validator, the eval runner and its tests, the prose scorer and its tests, the eval-report check, and the doctor audit |
 
 The top level is canonical. A platform directory holds that harness's **view**: an
 index document, skill directories symlinked back to `skills/`, and anything the
@@ -82,6 +82,35 @@ for something that is not there.
 Codex's is the only index with a skills table, since Claude Code and Antigravity
 inject the listing from frontmatter themselves.
 
+## Installing
+
+[README.md](README.md#installation) is the user's guide to installing, checking,
+repairing, recovering and removing the suite. Working on the suite, keep these in
+mind:
+
+- The standalone installer installs committed revisions only. An edit reaches a
+  harness once it is committed and `python3 scripts/install.py install` runs again
+  from the checkout; the installer never writes to the checkout. A machine set up
+  through dotfiles links its submodule checkout directly, so edits there show up
+  at once.
+- An installed version holds only what installation and the harnesses read:
+  `skills/`, `platforms/`, the installer, its launcher, `install-meta.json`,
+  `LICENSE` and `NOTICE`. The validator, the evals and the doctor audit stay in
+  the checkout. So the suite-maintenance workflows, `skill-review` and
+  `eval-triage`, use the working directory's Git root only when it holds
+  `skills/`, `platforms/claude/` and `scripts/validate-config.py`, and otherwise
+  stop with a message that they need a suite checkout.
+- The installer is `scripts/install.py`, the `scripts/install_*.py` modules and
+  the `scripts/agent-suite` launcher: standard-library Python 3.12+, with the
+  entry script and launcher kept parseable by any Python 3 so an older interpreter
+  gets setup instructions and exit 2. `install-meta.json` declares the range of
+  state schema versions a revision reads and writes; change it with the state
+  format. Its tests need no `uv` and use temporary homes only:
+  `for suite in scripts/test_install*.py; do python3 "$suite" || break; done`.
+
+[ADR 0005](docs/adr/0005-install-pinned-immutable-versions.md) records why
+installations use sealed versions instead of the submodule checkout.
+
 ## Validating
 
 Run after any change to an agent, skill, or index document:
@@ -97,10 +126,11 @@ Codex, frontmatter validity and known keys, tool
 names, color uniqueness, bare injection lines, declared chain targets,
 that every platform skill directory is a live symlink into `skills/`, and that no doc
 outside `evals/` draws a file tree. It runs
-under `uv`, the one prerequisite, which supplies PyYAML from the script's inline
+under `uv`, its one prerequisite, which supplies PyYAML from the script's inline
 metadata. CI runs it on every push, and `.githooks/pre-commit` runs it before any
 commit touching `skills/`, `platforms/`, or `scripts/` once `core.hooksPath` points
-at `.githooks` (the dotfiles `make install` sets that).
+at `.githooks`. The dotfiles `make install` sets that for its submodule; in a
+standalone clone, run `git config core.hooksPath .githooks` once.
 
 For the schemas and file layout of skills and agents, use the
 `skill-builder` skill — it is the source of truth for frontmatter keys and
@@ -112,7 +142,7 @@ conventions.
 validate --strict` on `skills/` and the Claude agents, then
 `/doctor prompt-audit`, the harness's check for instructions that are outdated,
 conflicting, or redundant for the current model. The audit takes no path. It
-reads `~/.claude`, so it sees the installed checkout rather than a worktree, and
+reads `~/.claude`, so it sees the installed suite rather than a worktree, and
 it starts in an empty directory so no project config joins in. It runs read-only
 in plan mode, re-enables the bundled skills the suite's settings turn off, makes
 model calls, and takes a few minutes, so it stays out of CI. `/skill-review` runs
