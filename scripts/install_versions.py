@@ -63,6 +63,7 @@ from typing import Literal
 
 import install_bootstrap as ib
 import install_cli
+import install_lock
 import install_plan as ip
 import install_state
 import install_transaction as it
@@ -327,12 +328,15 @@ def plan_activation(paths: Paths, manifest: Manifest, sha: str, *, install: Sequ
 def activate(tx: it.Session, version: Version, *, install: Sequence[str] = (),
              recognizers: Sequence[ip.Recognizer] = (),
              directory_recognizers: Sequence[ip.DirectoryRecognizer] = (),
-             verifiers: Sequence[it.Verifier] = (), now: datetime.datetime | None = None) -> Transition:
+             verifiers: Sequence[it.Verifier] = (), now: datetime.datetime | None = None,
+             pin: install_lock.PinRecord | None = None) -> Transition:
     """Make `version` the stable version in one journaled transaction.
 
     The version directory must still match `version.digest`. Its provenance
     and digest are recorded with the commit, and a change of `current` is
-    appended to the history. Raises `ActivationBlocked` before writing
+    appended to the history. `pin`, from `install_lock.plan_change`, is
+    written after verification under the same journal, so a failed pin
+    write rolls the activation back. Raises `ActivationBlocked` before writing
     anything, and the transaction's `TransactionAborted` or `RecoveryError`
     when applying fails.
     """
@@ -351,7 +355,7 @@ def activate(tx: it.Session, version: Version, *, install: Sequence[str] = (),
     if plan.blocked:
         raise ActivationBlocked(plan)
     committed = tx.apply(plan, new_versions={version.sha: recorded.versions[version.sha]},
-                         verifiers=verifiers, now=now)
+                         verifiers=verifiers, now=now, pin=pin)
     return Transition(plan, committed)
 
 
