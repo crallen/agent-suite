@@ -23,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import install_lock as il  # noqa: E402
 import install_transaction as it  # noqa: E402
 from install_state import VersionRecord  # noqa: E402
-from test_install_transaction import SHA_A, SHA_B, WRITER, Sandbox  # noqa: E402
+from test_install_transaction import DIGEST, SHA_A, SHA_B, WRITER, Sandbox  # noqa: E402
 
 SCRIPT = Path(__file__).resolve().parent / "install_lock.py"
 REVISION_1 = "3f7c2a91d0b84e5f6a1c9d2e8b7f4a0c5e6d1b23"
@@ -161,7 +161,7 @@ class PinSandbox(Sandbox):
             plan = self.plan(tx.manifest, revision=revision)
             if before_apply:
                 before_apply()
-            versions = {sha: VersionRecord("upstream") for sha in (SHA_A, SHA_B)}
+            versions = {sha: VersionRecord("upstream", DIGEST) for sha in (SHA_A, SHA_B)}
             return tx.apply(plan, new_versions=versions, verifiers=verifiers, pin=change)
 
     def crash_pin_tx(self, stage: str, **kwargs) -> None:
