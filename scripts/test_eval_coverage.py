@@ -5,20 +5,22 @@
 # ///
 """Offline coverage and migration checks. No model calls."""
 
+import sys
 import tempfile
 import unittest
 from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
-from test_evals import ROOT
-from test_eval_codex import replay
+sys.dont_write_bytecode = True
+
 import eval_assertions
 import eval_cases
 from eval_coverage import validate_coverage
 from eval_claude import ClaudeHarness
 from eval_harness import Action, Configuration, Options, RunResult, UnsupportedAssertion
 from eval_codex import CodexHarness
+from eval_test_support import ROOT, codex_replay
 
 
 class InventoryTests(unittest.TestCase):
@@ -143,7 +145,7 @@ class MigrationTests(unittest.TestCase):
         verdict = judge((Action("file_edit", "service.py", 1, "file_change"),))
         self.assertTrue(verdict.counted)
         self.assertFalse(verdict.passed)
-        self.assertTrue(judge((), replay("no-route").capabilities).unsupported)
+        self.assertTrue(judge((), codex_replay("no-route", case).capabilities).unsupported)
 
     def test_inventory_distinguishes_exclusions_and_evidence_gaps(self):
         cases = {name: eval_cases.load_cases(ROOT, name) for name in ("claude", "codex")}

@@ -25,7 +25,7 @@ from eval_reporting import (
 )
 from eval_results import Outcome, RunEvidence, SetupError, redact
 from eval_scoring import Rate, Row, rows_of
-from test_eval_results import loaded_suite_modules
+from eval_test_support import loaded_suite_modules
 
 SECRET = "tok-example-secret"
 ROOT = Path("/suite")

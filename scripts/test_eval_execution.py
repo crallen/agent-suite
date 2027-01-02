@@ -25,7 +25,7 @@ sys.dont_write_bytecode = True
 
 import eval_execution
 import eval_harness as h
-from test_eval_results import loaded_suite_modules
+from eval_test_support import loaded_suite_modules
 
 
 def python(code: str, *args: str) -> h.Invocation:

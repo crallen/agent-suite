@@ -18,7 +18,7 @@ sys.dont_write_bytecode = True
 import eval_harness as h
 from eval_results import Outcome
 from eval_scoring import Rate, Row, confirmed_status, exit_code, gap_p_value, rows_of, status
-from test_eval_results import loaded_suite_modules
+from eval_test_support import loaded_suite_modules
 
 
 class ImportDirectionTest(unittest.TestCase):

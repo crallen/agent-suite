@@ -14,6 +14,13 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 from eval_selection import affected_harnesses
 
+SCRIPTS = Path(__file__).resolve().parent
+# Eval modules that select one harness or none; every other eval module is shared.
+# Test support only changes offline tests, which CI runs on every push, so it
+# selects no model runs, like the test scripts it serves.
+NOT_SHARED = {"eval_claude.py": ("claude",), "eval_codex.py": ("codex",),
+              "eval_mutations.py": ("codex",), "eval_test_support.py": ()}
+
 
 class SelectionTests(unittest.TestCase):
     def setUp(self):
@@ -103,9 +110,25 @@ class SelectionTests(unittest.TestCase):
     def test_exemptions_and_documentation_require_no_harness(self):
         for path in ("skills/synced/example/SKILL.md", "platforms/claude/settings.json.example",
                      "platforms/antigravity/index.md", "docs/specs/example.md", "README.md",
-                     "evals/baselines/example.md", "scripts/validate-config.py"):
+                     "evals/baselines/example.md", "scripts/validate-config.py",
+                     "scripts/eval_test_support.py", "scripts/test_evals.py",
+                     "scripts/test_eval_runner.py"):
             self.write(path)
         self.assertEqual(affected_harnesses(self.root, self.base), {})
+
+    def test_every_eval_module_in_the_suite_is_classified(self):
+        modules = sorted(p.name for p in SCRIPTS.glob("eval_*.py"))
+        self.assertLessEqual(set(NOT_SHARED), set(modules))
+        tools = ["check-eval-report.py", "prose_score.py", "run-evals.py"]
+        for name in modules + tools:
+            path = f"scripts/{name}"
+            self.write(path, "changed")
+            head = self.commit()
+            expected = NOT_SHARED.get(name, ("claude", "codex"))
+            with self.subTest(module=name):
+                self.assertEqual(affected_harnesses(self.root, self.base, head),
+                                 {harness: [path] for harness in expected})
+            self.base = head
 
     def test_added_link_and_staged_skill_are_visible_locally_and_at_pr_head(self):
         path = "skills/new/SKILL.md"

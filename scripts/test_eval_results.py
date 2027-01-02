@@ -10,33 +10,14 @@
 
 from __future__ import annotations
 
-import json
-import subprocess
 import sys
 import unittest
-from pathlib import Path
 
 sys.dont_write_bytecode = True
 
 import eval_harness as h
 import eval_results
-
-SCRIPTS = Path(__file__).resolve().parent
-
-
-def loaded_suite_modules(module: str) -> list[str]:
-    """The scripts/ modules a fresh interpreter loads to import `module`."""
-    probe = (
-        "import json, sys\n"
-        f"sys.path.insert(0, {str(SCRIPTS)!r})\n"
-        f"import {module}\n"
-        f"scripts = {str(SCRIPTS)!r}\n"
-        "print(json.dumps(sorted(name for name, m in sys.modules.items()\n"
-        "    if (getattr(m, '__file__', None) or '').startswith(scripts + '/'))))\n"
-    )
-    done = subprocess.run([sys.executable, "-I", "-B", "-c", probe],
-                          capture_output=True, text=True, check=True)
-    return json.loads(done.stdout)
+from eval_test_support import loaded_suite_modules
 
 
 class ImportDirectionTest(unittest.TestCase):

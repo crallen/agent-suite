@@ -34,13 +34,11 @@ import warnings
 from pathlib import Path
 from unittest.mock import patch
 
+sys.dont_write_bytecode = True  # no scripts/__pycache__ left behind
 SCRIPTS = Path(__file__).resolve().parent
-ROOT = SCRIPTS.parent
-RECORDINGS = ROOT / "evals" / "recordings"
 
 
 def load_script(filename: str):
-    sys.dont_write_bytecode = True  # no scripts/__pycache__ left behind
     name = filename.removesuffix(".py").replace("-", "_")
     spec = importlib.util.spec_from_file_location(name, SCRIPTS / filename)
     module = importlib.util.module_from_spec(spec)
@@ -62,11 +60,10 @@ import eval_reporting
 import eval_results
 import eval_runner
 import eval_scoring
-
-
-def read_recording(name: str, route_window: int | None = 3):
-    with (RECORDINGS / f"{name}.jsonl").open() as lines:
-        return run_evals.read_stream(lines, route_window)
+from eval_test_support import (
+    RECORDINGS, ROOT, call, claude_plan, codex_replay, git_out, read_recording,
+    refuse_model_clis, run_result,
+)
 
 
 class CodexRecordingTest(unittest.TestCase):
@@ -128,7 +125,7 @@ class StreamParserTest(unittest.TestCase):
             assistant_tool_use("Read", {"file_path": "app.py"}, parent=None),
             assistant_tool_use("Skill", {"skill": "test-strategy"}, parent=None),
         ]
-        result = run_evals.read_stream(lines, route_window=3)
+        result = eval_claude.read_stream(lines, route_window=3)
         self.assertEqual(result.routes, ("coding-guardrails", "backend-patterns"))
         self.assertEqual(result.stop, "window")
         self.assertEqual(result.error_class, "none")
@@ -139,7 +136,7 @@ class StreamParserTest(unittest.TestCase):
             assistant_tool_use("Skill", {"skill": "why"}, parent=None),
             json.dumps({"type": "result", "is_error": False, "result": "Because."}),
         ]
-        result = run_evals.read_stream(lines, route_window=3)
+        result = eval_claude.read_stream(lines, route_window=3)
         self.assertEqual((result.routes, result.stop), (("why",), "result"))
         self.assertEqual(result.final_text, "Because.")
 
@@ -150,7 +147,7 @@ class StreamParserTest(unittest.TestCase):
             assistant_tool_use("Agent", {"subagent_type": "debugger"}, parent=None),
             assistant_tool_use("Read", {"file_path": "a.py"}, parent=None),
         ]
-        result = run_evals.read_stream(lines, route_window=3)
+        result = eval_claude.read_stream(lines, route_window=3)
         self.assertEqual(result.routes, ("why", "debugger"))
         self.assertEqual(result.stop, "route")
         self.assertEqual(len(result.tool_calls), 2)
@@ -219,7 +216,7 @@ class StreamParserTest(unittest.TestCase):
             assistant_tool_use("Skill", {"skill": "why"}, parent="toolu_parent"),
             assistant_tool_use("Read", {"file_path": "a.txt"}, parent=None),
         ]
-        result = run_evals.read_stream(lines, route_window=None)
+        result = eval_claude.read_stream(lines, route_window=None)
         self.assertEqual(len(result.tool_calls), 5)
         self.assertEqual(result.tool_calls[1].parent_tool_use_id, "toolu_parent")
         self.assertEqual(result.routes, ("debugger",))
@@ -267,12 +264,12 @@ class StreamParserTest(unittest.TestCase):
         for line in (user(tool_result, None), user(tool_result, "toolu_parent"),
                      user("<local-command-stderr>x</local-command-stderr>", "toolu_parent")):
             with self.subTest(line=line):
-                result = run_evals.read_stream([line, clean], route_window=None)
+                result = eval_claude.read_stream([line, clean], route_window=None)
                 self.assertEqual(result.error_class, "none")
 
     def test_task_is_accepted_as_the_agent_tool_name(self):
         lines = [assistant_tool_use("Task", {"subagent_type": "Plan"}, parent=None)]
-        self.assertEqual(run_evals.read_stream(lines, 3).routes, ("Plan",))
+        self.assertEqual(eval_claude.read_stream(lines, 3).routes, ("Plan",))
 
 
 def tool_result(call_id="toolu_x", *, failed=False):
@@ -304,7 +301,7 @@ class RunClaudeTest(unittest.TestCase):
         cmd = [sys.executable, "-c", FAKE_CLAUDE, str(stream), str(sleep), str(exit_code)]
         with tempfile.TemporaryDirectory() as scratch:
             return eval_execution.run_process(h.Invocation(tuple(cmd), {}), Path(scratch), timeout,
-                                              run_evals.ClaudeParser(route_window))
+                                              eval_claude.ClaudeParser(route_window))
 
     def test_process_is_killed_at_an_agent_call(self):
         result = self.run_fake("route-agent", sleep=60, exit_code=0, timeout=30)
@@ -336,16 +333,16 @@ class RunClaudeTest(unittest.TestCase):
 
 class ClassifyTest(unittest.TestCase):
     def test_timeout_wins_over_everything(self):
-        self.assertEqual(run_evals.classify("eof", False, -15, timed_out=True), "timeout")
+        self.assertEqual(eval_claude.classify("eof", False, -15, timed_out=True), "timeout")
 
     def test_killed_at_a_route_is_not_an_error(self):
-        self.assertEqual(run_evals.classify("route", False, 143, timed_out=False), "none")
+        self.assertEqual(eval_claude.classify("route", False, 143, timed_out=False), "none")
 
     def test_nonzero_exit_after_a_result_is_an_error(self):
-        self.assertEqual(run_evals.classify("result", False, 1, timed_out=False), "error")
+        self.assertEqual(eval_claude.classify("result", False, 1, timed_out=False), "error")
 
     def test_stream_ending_without_a_result_is_an_error(self):
-        self.assertEqual(run_evals.classify("eof", False, 0, timed_out=False), "error")
+        self.assertEqual(eval_claude.classify("eof", False, 0, timed_out=False), "error")
 
 
 class LoadEnvTest(unittest.TestCase):
@@ -358,34 +355,34 @@ class LoadEnvTest(unittest.TestCase):
 
     def test_reads_pairs_skipping_comments_and_blank_lines(self):
         self.path.write_text("# a comment\n\nFOO=bar\n  # indented comment\nBAZ = qux \n")
-        self.assertEqual(run_evals.load_env(self.path), {"FOO": "bar", "BAZ": "qux"})
+        self.assertEqual(eval_claude.load_env(self.path), {"FOO": "bar", "BAZ": "qux"})
 
     def test_strips_matching_quotes(self):
         self.path.write_text("A=\"double\"\nB='single'\nC=\"unbalanced\nD=in\"side\n")
         self.assertEqual(
-            run_evals.load_env(self.path),
+            eval_claude.load_env(self.path),
             {"A": "double", "B": "single", "C": "\"unbalanced", "D": "in\"side"},
         )
 
     def test_value_keeps_its_own_equals_signs(self):
         self.path.write_text("K=a=b==\n")
-        self.assertEqual(run_evals.load_env(self.path), {"K": "a=b=="})
+        self.assertEqual(eval_claude.load_env(self.path), {"K": "a=b=="})
 
     def test_missing_file_is_empty_not_an_error(self):
-        self.assertEqual(run_evals.load_env(self.path), {})
+        self.assertEqual(eval_claude.load_env(self.path), {})
 
     def test_environment_wins_over_the_file(self):
         self.path.write_text("CLAUDE_CODE_OAUTH_TOKEN=from-file\n")
-        auth = run_evals.resolve_auth({"CLAUDE_CODE_OAUTH_TOKEN": "from-env"}, self.path)
+        auth = eval_claude.resolve_auth({"CLAUDE_CODE_OAUTH_TOKEN": "from-env"}, self.path)
         self.assertEqual(auth, {"CLAUDE_CODE_OAUTH_TOKEN": "from-env"})
 
     def test_file_supplies_auth_when_the_environment_has_none(self):
         self.path.write_text("ANTHROPIC_API_KEY='from-file'\n")
-        self.assertEqual(run_evals.resolve_auth({}, self.path), {"ANTHROPIC_API_KEY": "from-file"})
+        self.assertEqual(eval_claude.resolve_auth({}, self.path), {"ANTHROPIC_API_KEY": "from-file"})
 
     def test_empty_values_are_not_auth(self):
         self.path.write_text("CLAUDE_CODE_OAUTH_TOKEN=\n")
-        self.assertIsNone(run_evals.resolve_auth({"ANTHROPIC_API_KEY": ""}, self.path))
+        self.assertIsNone(eval_claude.resolve_auth({"ANTHROPIC_API_KEY": ""}, self.path))
 
 
 class StubCLIs(unittest.TestCase):
@@ -852,7 +849,7 @@ class ChildEnvTest(unittest.TestCase):
     def test_strips_inherited_claude_variables_and_sets_config_and_auth(self):
         parent = {"PATH": "/usr/bin", "CLAUDECODE": "1", "CLAUDE_EFFORT": "high",
                   "CLAUDE_CODE_SESSION_ID": "abc", "CLAUDE_CONFIG_DIR": "/elsewhere"}
-        env = run_evals.child_env(Path("/cfg"), Path("/home-tmp"),
+        env = eval_claude.child_env(Path("/cfg"), Path("/home-tmp"),
                                   {"CLAUDE_CODE_OAUTH_TOKEN": "t"}, parent)
         self.assertEqual(env, {"PATH": "/usr/bin", "CLAUDE_CONFIG_DIR": "/cfg",
                                "HOME": "/home-tmp", "CLAUDE_CODE_OAUTH_TOKEN": "t"})
@@ -860,7 +857,7 @@ class ChildEnvTest(unittest.TestCase):
     def test_assertion_env_has_the_runs_home_and_config_but_no_auth(self):
         parent = {"PATH": "/usr/bin", "ANTHROPIC_API_KEY": "inherited",
                   "CLAUDE_CODE_OAUTH_TOKEN": "inherited", "GIT_DIR": "/outer/.git"}
-        env = run_evals.assertion_env(Path("/cfg"), Path("/home-tmp"), parent)
+        env = eval_claude.assertion_env(Path("/cfg"), Path("/home-tmp"), parent)
         self.assertEqual(env, {"PATH": "/usr/bin", "CLAUDE_CONFIG_DIR": "/cfg",
                                "HOME": "/home-tmp"})
 
@@ -869,14 +866,14 @@ class ChildEnvTest(unittest.TestCase):
         # /commit run would otherwise act on the outer repository.
         parent = {"PATH": "/usr/bin", "GIT_DIR": "/outer/.git",
                   "GIT_INDEX_FILE": "/outer/.git/index", "GIT_WORK_TREE": "/outer"}
-        env = run_evals.child_env(Path("/cfg"), Path("/home-tmp"), {}, parent)
+        env = eval_claude.child_env(Path("/cfg"), Path("/home-tmp"), {}, parent)
         self.assertEqual(env, {"PATH": "/usr/bin", "CLAUDE_CONFIG_DIR": "/cfg",
                                "HOME": "/home-tmp"})
 
 
 class ClaudeCommandTest(unittest.TestCase):
     def test_prompt_follows_p_and_allowed_tools_come_last(self):
-        cmd = run_evals.claude_command("hi", allowed_tools=["Read", "Edit"], model="m")
+        cmd = eval_claude.claude_command("hi", allowed_tools=["Read", "Edit"], model="m")
         self.assertEqual(cmd[:3], ["claude", "-p", "hi"])
         self.assertEqual(cmd[-3:], ["--allowedTools", "Read", "Edit"])
         for flag in ("--strict-mcp-config", "--include-partial-messages", "--verbose"):
@@ -885,14 +882,14 @@ class ClaudeCommandTest(unittest.TestCase):
         self.assertEqual(cmd[cmd.index("--permission-mode") + 1], "acceptEdits")
 
     def test_omits_optional_flags(self):
-        cmd = run_evals.claude_command("hi")
+        cmd = eval_claude.claude_command("hi")
         for flag in ("--agent", "--model", "--allowedTools"):
             self.assertNotIn(flag, cmd)
 
 
 class BuildConfigTest(unittest.TestCase):
     def build(self, root: Path) -> Path:
-        cfg = run_evals.build_config(root)
+        cfg = eval_claude.build_config(root)
         self.addCleanup(eval_runner.remove_tree, cfg)
         return cfg
 
@@ -965,25 +962,6 @@ class BuildConfigTest(unittest.TestCase):
 # --- Task 3: cases, fixtures, assertions, scoring, report ------------------
 
 
-def call(name: str, parent: str | None = None, **tool_input) -> object:
-    return h.ToolCall(name, tool_input, parent)
-
-
-def run_result(*calls, final_text: str = "", error_class: str = "none",
-               routes: tuple[str, ...] = (), plugins: tuple[str, ...] = ()) -> object:
-    return h.RunResult(
-        capabilities=h.Capabilities(actions=frozenset({"final_response"}),
-                                    complete_routing=True, native_tools=True),
-        tool_calls=tuple(calls), routes=routes, final_text=final_text, stop="result",
-        exit_status=0, error_class=error_class, plugins=plugins, model="claude-sonnet-5-5",
-    )
-
-
-def git_out(repo: Path, *args: str) -> str:
-    return subprocess.run(["git", "-C", str(repo), *args], capture_output=True,
-                          text=True, check=True).stdout
-
-
 class JudgeTest(unittest.TestCase):
     def routing(self, *targets: str):
         return h.RoutingCase(id="routing/x", prompt="p", targets=frozenset(targets))
@@ -1015,7 +993,7 @@ class JudgeTest(unittest.TestCase):
                         self.assertEqual(any(a.kind == "file_read" for a in result.actions), not failed)
 
     def test_window_waits_for_the_matching_read_result_and_ignores_later_calls(self):
-        parser = run_evals.ClaudeParser(3)
+        parser = eval_claude.ClaudeParser(3)
         for path in ("app.py", "other.py", "skills/why/SKILL.md"):
             self.assertFalse(parser.feed(assistant_tool_use("Read", {"file_path": path}, None, path)))
         self.assertFalse(parser.feed(tool_result("unrelated")))
@@ -1026,7 +1004,7 @@ class JudgeTest(unittest.TestCase):
         self.assertEqual((result.routes, result.stop, len(result.tool_calls)), (("why",), "window", 3))
 
     def test_out_of_order_results_credit_only_the_successful_call(self):
-        result = run_evals.read_stream([
+        result = eval_claude.read_stream([
             assistant_tool_use("Read", {"file_path": "skills/why/SKILL.md"}, None, "read"),
             assistant_tool_use("Bash", {"command": "cat skills/grill/SKILL.md"}, None, "cat"),
             tool_result("cat"),
@@ -1037,7 +1015,7 @@ class JudgeTest(unittest.TestCase):
         self.assertTrue(self.judge(self.routing("grill"), result).passed)
 
     def test_missing_read_result_cannot_pass_negative_routing(self):
-        result = run_evals.read_stream([
+        result = eval_claude.read_stream([
             assistant_tool_use("Read", {"file_path": "skills/why/SKILL.md"}, None),
             tool_result("other"),
             '{"type":"result","result":"done"}',
@@ -1123,10 +1101,6 @@ class JudgeTest(unittest.TestCase):
         verdict = self.judge(case, run_result(call("Write", file_path="x")))
         self.assertFalse(verdict.passed)
         self.assertIn("Write", verdict.detail)
-
-
-def claude_plan(cases):
-    return eval_runner.Plan(eval_claude.ClaudeHarness(), h.Options(), cases, [], {}, {})
 
 
 check_eval_report = load_script("check-eval-report.py")
@@ -1626,16 +1600,8 @@ def rate_data(rate) -> dict:
             "text": str(rate), "passing": rate.passing}
 
 
-def codex_replay(name: str, case):
-    parser = eval_codex.CodexHarness().parser(case)
-    for line in (RECORDINGS / "codex" / f"{name}.jsonl").read_text().splitlines():
-        if parser.feed(line):
-            break
-    return parser.finish(None, False)
-
-
 def claude_result(line_list, *, exit_status=0, timed_out=False, route_window=3):
-    parser = run_evals.ClaudeParser(route_window)
+    parser = eval_claude.ClaudeParser(route_window)
     for line in line_list:
         if parser.feed(line):
             break
@@ -1956,29 +1922,6 @@ def replay_scenario():
                      "PPX", "PPP"),
     }
     return {"claude": claude, "codex": codex}
-
-
-MODEL_CLIS = frozenset({"claude", "codex"})
-
-
-@contextlib.contextmanager
-def refuse_model_clis():
-    """Fail any attempt to start a claude or codex process, so a patch left on
-    a module that no longer looks the symbol up cannot reach a real harness.
-    Yields the refused commands."""
-    popen = subprocess.Popen
-    refused = []
-
-    def guarded(argv, *args, **kwargs):
-        named = [a for a in ([argv] if isinstance(argv, (str, os.PathLike)) else argv)
-                 if Path(os.fspath(a)).name in MODEL_CLIS]
-        if named:
-            refused.append(named[0])
-            raise AssertionError(f"an offline test tried to start {named[0]}")
-        return popen(argv, *args, **kwargs)
-
-    with patch("subprocess.Popen", side_effect=guarded):
-        yield refused
 
 
 class CharacterizeReplayTest(Golden):
