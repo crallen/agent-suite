@@ -201,7 +201,21 @@ def _emit(outcome: Outcome, as_json: bool, stdout: TextIO, stderr: TextIO) -> in
     return outcome.exit_code
 
 
+def parse_args(argv: Sequence[str]) -> argparse.Namespace | None:
+    """The parsed command line, or None when it is invalid; `run` reports why."""
+    try:
+        return _parser().parse_args(list(argv))
+    except _Stop:
+        return None
+
+
 class _Parser(argparse.ArgumentParser):
+    """Exits 2 through `_Stop` on a usage error and accepts no abbreviated option."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        kwargs.setdefault("allow_abbrev", False)
+        super().__init__(*args, **kwargs)
+
     def error(self, message: str) -> NoReturn:
         raise _Stop(EXIT_USAGE, f"{message} (see --help)")
 

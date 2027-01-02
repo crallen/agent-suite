@@ -24,6 +24,7 @@ import fcntl
 import json
 import os
 import re
+import stat
 import tempfile
 from collections.abc import Iterator, Mapping
 from pathlib import Path
@@ -67,6 +68,10 @@ class PathConfigError(Exception):
 
 class LockHeldError(Exception):
     """Another installer operation holds the operation lock."""
+
+
+class UnsafePathError(Exception):
+    """A storage ancestor is not a real directory, so the suite does not write through it."""
 
 
 # ---------------------------------------------------------------- locations
@@ -428,6 +433,32 @@ def _require_harness(value: str, where: str) -> None:
 
 
 # ---------------------------------------------------------------- writes and locking
+
+
+def make_directories(paths: Paths, directory: Path, mode: int = 0o700) -> None:
+    """Create `directory` and its missing ancestors one component at a time, never through a link.
+
+    Components below the deepest existing storage root (HOME or an XDG
+    root) are created or checked in order, each with `lstat`, so a link
+    planted anywhere on the way raises `UnsafePathError` instead of being
+    followed.
+    """
+    roots = sorted({paths.home, paths.data_home, paths.state_home, paths.cache_home},
+                   key=lambda r: len(r.parts), reverse=True)
+    candidates = [r for r in roots if directory.is_relative_to(r)]
+    if not candidates or os.path.normpath(directory) != str(directory):
+        raise UnsafePathError(f"{directory}: is outside the installer's storage roots")
+    root = next((r for r in candidates if os.path.isdir(r) and not os.path.islink(r)), None)
+    if root is None:  # a configured root outside HOME that does not exist yet
+        root = candidates[-1]
+        os.makedirs(root, mode=mode, exist_ok=True)
+    current = root
+    for part in directory.relative_to(root).parts:
+        current = current / part
+        with contextlib.suppress(FileExistsError):
+            os.mkdir(current, mode)
+        if not stat.S_ISDIR(os.lstat(current).st_mode):
+            raise UnsafePathError(f"{current}: is not a real directory; the suite does not write through it")
 
 
 def atomic_write_json(path: Path, data: object) -> None:

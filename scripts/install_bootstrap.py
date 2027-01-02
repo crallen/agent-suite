@@ -51,6 +51,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import unicodedata
 from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 
@@ -76,8 +77,12 @@ _RUNTIME_TREES = ("skills/", "platforms/")
 _INSTALLER_MODULE = re.compile(r"scripts/install_[a-z_]+\.py")
 # Written by Claude at runtime, or never meant to leave a machine.
 _EXCLUDED_SKILL_CHILDREN = frozenset({"synced", ".trash"})
-_GIT_ENVIRONMENT = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
-                    "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_CEILING_DIRECTORIES")
+# Git runs with only these variables, so nothing in the caller's environment redirects its objects.
+_GIT_ENVIRONMENT = ("PATH", "HOME", "XDG_CONFIG_HOME", "LANG", "TMPDIR")
+_GIT_SETTINGS = ("-c", "core.useReplaceRefs=false", "-c", "core.fsmonitor=false")
+TREE_MODE = "40000"  # a subtree, as a raw tree object records it
+# Only these trees can hold runtime inputs, so the export reads no others.
+_RUNTIME_DIRECTORIES = ("skills", "platforms", "scripts")
 
 
 class BootstrapError(Exception):
@@ -132,23 +137,62 @@ def resolve_commit(repository: Path, revision: str | None = None) -> str:
 
 
 def runtime_tree(repository: Path, sha: str) -> list[TreeEntry]:
-    """The runtime inputs of commit `sha`, in path order, with every internal link checked."""
-    output = _git(repository, "ls-tree", "-r", "-z", "--full-tree", sha).stdout
+    """The runtime inputs of commit `sha`, in path order, read from objects verified against `sha`.
+
+    The commit and every tree on the way are hashed and compared with the
+    ID that names them, so the listing is bound to `sha` whatever the
+    repository's replace refs or configuration say. Every name is checked
+    before it can become a path: no empty, `.`, `..` or `.git` component,
+    and no two names in one tree that fold to the same name on a
+    case-insensitive filesystem.
+    """
+    commit = _read_objects(repository, [sha], "commit")[0]
+    if not commit.startswith(b"tree ") or not _SHA.fullmatch(commit[5:45].decode("ascii", "replace")):
+        raise BootstrapError(f"commit {sha} does not name a tree", install_cli.EXIT_DRIFT)
     entries = []
-    for record in filter(None, output.split(b"\0")):
-        header, _, raw_path = record.partition(b"\t")
-        mode, kind, oid = header.decode().split(" ")
-        path = raw_path.decode("utf-8", "surrogateescape")
-        if not is_runtime_input(path):
-            continue
-        if kind != "blob" or mode not in (FILE_MODE, EXECUTABLE_MODE, LINK_MODE):
-            raise BootstrapError(f"{path}: a {kind} (mode {mode}) cannot be exported")
-        entries.append(TreeEntry(mode, oid, path))
+    pending = [("", commit[5:45].decode())]
+    while pending:
+        bodies = _read_objects(repository, [oid for _, oid in pending], "tree")
+        deeper = []
+        for (prefix, _), body in zip(pending, bodies):
+            for mode, name, oid in _tree_records(body, prefix or "the top-level tree"):
+                path = prefix + name
+                if mode == TREE_MODE:
+                    if path in _RUNTIME_DIRECTORIES or path.startswith(_RUNTIME_TREES):
+                        deeper.append((path + "/", oid))
+                    continue
+                if not is_runtime_input(path):
+                    continue
+                if mode not in (FILE_MODE, EXECUTABLE_MODE, LINK_MODE):
+                    raise BootstrapError(f"{path}: mode {mode} cannot be exported")
+                entries.append(TreeEntry(mode, oid, path))
+        pending = deeper
     entries.sort(key=lambda e: e.path)
     missing = sorted({META_FILE, LAUNCHER_SOURCE, ENTRY_SCRIPT} - {e.path for e in entries})
     if missing:
         raise BootstrapError(f"commit {sha} lacks {', '.join(missing)}; it predates the standalone installer")
     return entries
+
+
+def _tree_records(body: bytes, where: str) -> list[tuple[str, str, str]]:
+    """The (mode, name, oid) records of a raw tree object, each name checked to be a safe path component."""
+    records, offset, folded = [], 0, set()
+    while offset < len(body):
+        space = body.index(b" ", offset)
+        end = body.index(b"\0", space)
+        mode = body[offset:space].decode("ascii", "replace")
+        name = body[space + 1:end].decode("utf-8", "surrogateescape")
+        oid = body[end + 1:end + 21].hex()
+        offset = end + 21
+        if name in ("", ".", "..") or "/" in name or name.casefold() == ".git" or len(oid) != 40:
+            raise BootstrapError(f"{where}: holds the unsafe name {name!r}", install_cli.EXIT_DRIFT)
+        key = unicodedata.normalize("NFC", name).casefold()
+        if key in folded:
+            raise BootstrapError(f"{where}: holds two names that differ only in case or normalization "
+                                 f"({name!r})", install_cli.EXIT_DRIFT)
+        folded.add(key)
+        records.append((mode, name, oid))
+    return records
 
 
 def listing_digest(entries: Iterable[TreeEntry]) -> str:
@@ -200,8 +244,9 @@ def _blob_id(content: bytes) -> str:
 
 
 def _check_links(entries: Sequence[TreeEntry], contents: Mapping[str, bytes]) -> None:
-    """Every exported link must be relative and reach an exported path."""
+    """Every exported link must be relative, traverse no other link, and reach an exported path."""
     files = {e.path for e in entries}
+    links = {e.path for e in entries if e.mode == LINK_MODE}
     directories = {posixpath.dirname(p) for p in files}
     for directory in list(directories):
         while directory:
@@ -211,11 +256,41 @@ def _check_links(entries: Sequence[TreeEntry], contents: Mapping[str, bytes]) ->
         if entry.mode != LINK_MODE:
             continue
         text = contents[entry.path].decode("utf-8", "surrogateescape")
-        target = posixpath.normpath(posixpath.join(posixpath.dirname(entry.path), text))
-        if posixpath.isabs(text) or target.startswith("../") or target == ".." or \
-                (target not in files and target not in directories):
+        if not _link_reaches(entry.path, text, links, files | directories):
             raise BootstrapError(f"{entry.path}: link {text!r} does not reach an exported path",
                                  install_cli.EXIT_DRIFT)
+
+
+def _link_reaches(path: str, text: str, links: set[str], exported: set[str]) -> bool:
+    """Whether link text, walked component by component, stays inside and never passes through a link."""
+    if not text or posixpath.isabs(text):
+        return False
+    parts = path.split("/")[:-1]
+    components = [c for c in text.split("/") if c not in ("", ".")]
+    for index, component in enumerate(components):
+        if component == "..":
+            if not parts:
+                return False
+            parts.pop()
+        else:
+            parts.append(component)
+        if index < len(components) - 1 and "/".join(parts) in links:
+            return False  # a later component would be resolved through another link
+    return "/".join(parts) in exported
+
+
+def _check_written_links(root: Path, entries: Sequence[TreeEntry]) -> None:
+    """Every written link resolves, physically, to a path inside `root`."""
+    inside = Path(os.path.realpath(root))
+    for entry in entries:
+        if entry.mode != LINK_MODE:
+            continue
+        try:
+            resolved = Path(os.path.realpath(root / entry.path, strict=True))
+        except OSError:
+            resolved = None
+        if resolved is None or not resolved.is_relative_to(inside):
+            raise BootstrapError(f"{entry.path}: link does not resolve inside the export", install_cli.EXIT_DRIFT)
 
 
 # ---------------------------------------------------------------- install-meta.json
@@ -297,11 +372,12 @@ def materialize(paths: Paths, repository: Path, sha: str) -> str:
 
     contents = _read_blobs(repository, entries)
     _check_links(entries, contents)
-    paths.versions.mkdir(mode=0o755, parents=True, exist_ok=True)
+    _make_directories(paths, paths.versions, 0o755)
     staging = paths.versions / f".staging-{sha}-{secrets.token_hex(8)}"
     try:
         os.mkdir(staging, 0o700)
         _write_tree(staging, entries, contents)
+        _check_written_links(staging, entries)
         actual = tree_digest(staging)
         if actual != expected:
             raise BootstrapError(f"the export of {sha} does not match its Git tree ({actual} != {expected})",
@@ -330,34 +406,72 @@ def _check_existing(final: Path, expected: str) -> None:
 
 
 def _read_blobs(repository: Path, entries: Sequence[TreeEntry]) -> dict[str, bytes]:
-    request = b"".join(e.oid.encode() + b"\n" for e in entries)
+    bodies = _read_objects(repository, [e.oid for e in entries], "blob")
+    return {entry.path: body for entry, body in zip(entries, bodies)}
+
+
+def _read_objects(repository: Path, oids: Sequence[str], kind: str) -> list[bytes]:
+    """The bodies of `oids`, each of type `kind` and hashing to its own ID."""
+    if not oids:
+        return []
+    request = b"".join(oid.encode() + b"\n" for oid in oids)
     output = _git(repository, "cat-file", "--batch", stdin=request).stdout
-    contents, offset = {}, 0
-    for entry in entries:
+    bodies, offset = [], 0
+    for expected in oids:
         end = output.index(b"\n", offset)
-        oid, kind, size = output[offset:end].decode().split(" ")
-        body = output[end + 1:end + 1 + int(size)]
-        offset = end + 2 + int(size)
-        if oid != entry.oid or kind != "blob" or _blob_id(body) != entry.oid:
-            raise BootstrapError(f"{entry.path}: object {entry.oid} does not verify", install_cli.EXIT_DRIFT)
-        contents[entry.path] = body
-    return contents
+        header = output[offset:end].decode("ascii", "replace").split(" ")
+        if len(header) != 3 or header[0] != expected or header[1] != kind:
+            raise BootstrapError(f"object {expected} is not a {kind}", install_cli.EXIT_DRIFT)
+        size = int(header[2])
+        body = output[end + 1:end + 1 + size]
+        offset = end + 2 + size
+        if _object_id(kind, body) != expected:
+            raise BootstrapError(f"object {expected} does not verify", install_cli.EXIT_DRIFT)
+        bodies.append(body)
+    return bodies
+
+
+def _object_id(kind: str, body: bytes) -> str:
+    return hashlib.sha1(b"%s %d\0" % (kind.encode(), len(body)) + body, usedforsecurity=False).hexdigest()
+
+
+_DIRECTORY_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 
 
 def _write_tree(root: Path, entries: Sequence[TreeEntry], contents: Mapping[str, bytes]) -> None:
-    for entry in entries:
-        path = root / entry.path
-        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        body = contents[entry.path]
-        if entry.mode == LINK_MODE:
-            os.symlink(os.fsdecode(body), path)
-            continue
-        descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
-        with os.fdopen(descriptor, "wb") as handle:
-            handle.write(body)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.chmod(path, 0o700 if entry.mode == EXECUTABLE_MODE else 0o600)
+    """Write `entries` under `root`, each relative to its parent's descriptor, never through a link."""
+    descriptors = {"": os.open(root, _DIRECTORY_FLAGS)}
+
+    def directory(path: str) -> int:
+        if path not in descriptors:
+            parent, _, name = path.rpartition("/")
+            parent_descriptor = directory(parent)
+            with contextlib.suppress(FileExistsError):
+                os.mkdir(name, 0o700, dir_fd=parent_descriptor)
+            try:
+                descriptors[path] = os.open(name, _DIRECTORY_FLAGS, dir_fd=parent_descriptor)
+            except OSError:
+                raise BootstrapError(f"{path}: is not a directory in the export", install_cli.EXIT_DRIFT) from None
+        return descriptors[path]
+
+    try:
+        for entry in entries:
+            parent, _, name = entry.path.rpartition("/")
+            where = directory(parent)
+            body = contents[entry.path]
+            if entry.mode == LINK_MODE:
+                os.symlink(os.fsdecode(body), name, dir_fd=where)
+                continue
+            descriptor = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
+                                 0o600, dir_fd=where)
+            with os.fdopen(descriptor, "wb") as handle:
+                handle.write(body)
+                handle.flush()
+                os.fsync(handle.fileno())
+                os.fchmod(handle.fileno(), 0o700 if entry.mode == EXECUTABLE_MODE else 0o600)
+    finally:
+        for descriptor in descriptors.values():
+            os.close(descriptor)
 
 
 def seal(root: Path) -> None:
@@ -434,7 +548,7 @@ def inspect_entry_points(paths: Paths, sha: str, launcher: bytes) -> EntryPoints
 
 def place_launcher(paths: Paths, launcher_source: Path) -> None:
     """Atomically install the protected launcher copied from a version."""
-    paths.launcher.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+    _make_directories(paths, paths.launcher.parent, 0o755)
     staged = paths.launcher.parent / f".agent-suite.{secrets.token_hex(8)}.tmp"
     try:
         descriptor = os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
@@ -452,7 +566,7 @@ def place_launcher(paths: Paths, launcher_source: Path) -> None:
 
 def point_cli(paths: Paths, sha: str) -> None:
     """Atomically make `cli` select version `sha`."""
-    paths.data.mkdir(mode=0o700, parents=True, exist_ok=True)
+    _make_directories(paths, paths.data, 0o700)
     staged = paths.data / f".cli.{secrets.token_hex(8)}.tmp"
     os.symlink(str(paths.version(sha)), staged)
     try:
@@ -482,6 +596,13 @@ def _require_storage_ancestors(paths: Paths, path: Path) -> None:
         if not stat.S_ISDIR(status.st_mode):
             raise BootstrapError(f"{directory}: is not a real directory; the suite does not write "
                                  "through it", install_cli.EXIT_DRIFT)
+
+
+def _make_directories(paths: Paths, directory: Path, mode: int) -> None:
+    try:
+        install_state.make_directories(paths, directory, mode)
+    except install_state.UnsafePathError as error:
+        raise BootstrapError(str(error), install_cli.EXIT_DRIFT) from None
 
 
 def _lstat(path: Path) -> os.stat_result | None:
@@ -536,6 +657,9 @@ def bootstrap(argv: Sequence[str], environ: Mapping[str, str], paths: Paths, che
 
     if "-h" in argv or "--help" in argv:
         return install_cli.run(argv, environ=environ)
+    args = install_cli.parse_args(argv)
+    if args is None:
+        return install_cli.run(argv, environ=environ)  # reports the usage error before anything is written
     _require_checkout(checkout)
     sha = resolve_commit(checkout, revision)
     meta_path = f"{sha}:{META_FILE}"
@@ -544,7 +668,7 @@ def bootstrap(argv: Sequence[str], environ: Mapping[str, str], paths: Paths, che
         raise BootstrapError(f"commit {sha} has no {META_FILE}; it predates the standalone installer")
     meta = parse_install_meta(meta_blob.stdout, meta_path)
     _check_state_compatible(paths, meta, sha)
-    dry_run = "--dry-run" in argv
+    dry_run = args.dry_run
     launcher = _git(checkout, "cat-file", "blob", f"{sha}:{LAUNCHER_SOURCE}").stdout
     points = inspect_entry_points(paths, sha, launcher)  # before anything is written
 
@@ -561,13 +685,21 @@ def bootstrap(argv: Sequence[str], environ: Mapping[str, str], paths: Paths, che
         if points.create_launcher:
             place_launcher(paths, launcher_source)
     code = _run_version(version / ENTRY_SCRIPT, argv, {**environ, HANDOFF: sha})
-    if code == install_cli.EXIT_OK and not dry_run:
-        # The previous CLI stays until the new version has installed and verified.
+    if code == install_cli.EXIT_OK and not dry_run and _is_current(paths, sha):
+        # The previous CLI stays until the new version has installed, verified and become current.
         if points.replace_cli:
             point_cli(paths, sha)
         if points.replace_launcher:
             place_launcher(paths, launcher_source)
     return code
+
+
+def _is_current(paths: Paths, sha: str) -> bool:
+    try:
+        manifest = install_state.read_manifest(paths)
+    except install_state.StateError:
+        return False
+    return manifest is not None and manifest.current == sha
 
 
 def _take_revision(argv: list[str]) -> tuple[list[str], str | None]:
@@ -595,9 +727,13 @@ def _installed_entry(paths: Paths) -> Path | None:
 
 
 def _run_version(entry: Path, argv: Sequence[str], environ: Mapping[str, str]) -> int:
-    """Run an exported installer in a fresh interpreter that writes no bytecode."""
+    """Run an exported installer in a fresh interpreter that writes no bytecode.
+
+    `-E -s` keep PYTHONPATH and the user site directory from shadowing its
+    modules; the script's own directory stays first on the import path.
+    """
     child = {**environ, "PYTHONDONTWRITEBYTECODE": "1"}
-    result = subprocess.run([sys.executable, "-B", str(entry), *argv], env=child, check=False)
+    result = subprocess.run([sys.executable, "-E", "-s", "-B", str(entry), *argv], env=child, check=False)
     return result.returncode
 
 
@@ -612,9 +748,10 @@ def _require_checkout(checkout: Path) -> None:
 
 
 def _git(repository: Path, *args: str, stdin: bytes | None = None, check: bool = True) -> subprocess.CompletedProcess:
-    environ = {k: v for k, v in os.environ.items() if k not in _GIT_ENVIRONMENT}
-    result = subprocess.run(["git", "-C", str(repository), *args], input=stdin, capture_output=True,
-                            env=environ, check=False)
+    environ = {k: v for k, v in os.environ.items() if k in _GIT_ENVIRONMENT or k.startswith("LC_")}
+    environ["GIT_NO_REPLACE_OBJECTS"] = "1"
+    result = subprocess.run(["git", *_GIT_SETTINGS, "-C", str(repository), *args], input=stdin,
+                            capture_output=True, env=environ, check=False)
     if check and result.returncode != 0:
         detail = result.stderr.decode(errors="replace").strip()
         raise BootstrapError(f"git {args[0]} failed in {repository}: {detail}")
