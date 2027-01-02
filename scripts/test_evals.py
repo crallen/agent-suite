@@ -1530,7 +1530,7 @@ class CheckEvalReportTest(unittest.TestCase):
 
             def check(head, body=""):
                 env = {**os.environ, "PR_BASE": base, "PR_HEAD": head, "PR_BODY": body}
-                result = subprocess.run([sys.executable, str(SCRIPTS / "check-eval-report.py")],
+                result = subprocess.run([sys.executable, "-B", str(SCRIPTS / "check-eval-report.py")],
                                         cwd=root, env=env, capture_output=True, text=True)
                 return result.returncode
 
