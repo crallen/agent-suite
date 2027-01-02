@@ -36,3 +36,58 @@ jobs:
       - run: uv run scripts/test_prose_score.py
       # US English and common typos; _typos.toml holds the locale and exclusions.
       - run: uvx typos@1.52.0
+
+  # The standalone installer supports Linux and macOS with Python 3.12+ and
+  # the standard library only, so its suites run under plain python3 on both.
+  installer:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      # 3.11 is the older interpreter whose setup diagnostic is tested; 3.12,
+      # set up last, is first on PATH and becomes python3.
+      - id: older
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Confirm the interpreters
+        run: |
+          python3 -c 'import sys; assert sys.version_info[:2] == (3, 12), sys.version'
+          python3.11 -c 'import sys; assert sys.version_info[:2] == (3, 11), sys.version'
+      # Every test must run here: a skip would hide a suite CI was meant to
+      # enforce, such as the older-interpreter test when python3.11 is absent.
+      - name: Run installer suites
+        run: |
+          set -o pipefail
+          log="$RUNNER_TEMP/suite.log"
+          for suite in scripts/test_install*.py; do
+            python3 "$suite" 2>&1 | tee "$log"
+            if grep -Eq '^(OK|FAILED) \(.*skipped=' "$log"; then
+              echo "::error file=$suite::$suite skipped tests; CI requires every test to run"
+              exit 1
+            fi
+          done
+      - name: Older Python gets setup instructions and writes nothing
+        env:
+          OLDER_PYTHON: ${{ steps.older.outputs.python-path }}
+        run: |
+          for script in scripts/install.py scripts/agent-suite; do
+            home="$(mktemp -d)"
+            status=0
+            env -i PATH="$PATH" HOME="$home" "$OLDER_PYTHON" "$script" install \
+              >"$RUNNER_TEMP/out" 2>"$RUNNER_TEMP/err" || status=$?
+            cat "$RUNNER_TEMP/err"
+            if [ "$status" -ne 2 ]; then
+              echo "::error::$script under Python 3.11 exited $status, expected 2"; exit 1
+            fi
+            grep -q "Python 3.12 or newer is required" "$RUNNER_TEMP/err"
+            if [ -n "$(ls -A "$home")" ]; then
+              echo "::error::$script under Python 3.11 wrote into HOME"; ls -laR "$home"; exit 1
+            fi
+          done
