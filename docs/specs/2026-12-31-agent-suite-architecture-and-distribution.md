@@ -724,7 +724,7 @@ recovery and independent operation. Pass installer, configuration and eval tests
 
 #### Phase 3B — Migration support (agent-suite)
 
-- [ ] **22. Recognize legacy ownership** (blocked by 8). Create `scripts/install_migration.py` for explicit root and legacy hop validation. Test folded-root refusal, existing and dangling intermediate links and ambiguous ownership in `scripts/test_install_migration.py`.
+- [x] **22. Recognize legacy ownership** (blocked by 8). Create `scripts/install_migration.py` for explicit root and legacy hop validation. Test folded-root refusal, existing and dangling intermediate links and ambiguous ownership in `scripts/test_install_migration.py`.
 - [ ] **23. Integrate migration** (blocked by 10, 20, 22). Connect adoption to `scripts/install.py`, `install_transaction.py` and `install_settings.py`. Test migration preview, skipped transitions, blocked multi-harness plans, manual relocation and retry with writable Claude data, private settings backup and recovery, repeated adoption and preservation of local work.
 
 **Pre-publication gate for task 24.** Require passing installer CI on both
