@@ -44,7 +44,7 @@ import json
 import os
 import stat
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, NoReturn, TextIO
 
@@ -232,31 +232,35 @@ def _parser() -> argparse.ArgumentParser:
 def _install(outcome: Outcome, args: argparse.Namespace, paths: Paths,
              version: MaterializedVersion | None, writer: it.Writer | None) -> None:
     manifest = _read_manifest(paths)
-    if version is not None:
-        revision, new_versions = version.sha, _new_versions(manifest, version)
-    elif manifest.current is not None:
-        revision, new_versions = manifest.current, {}
-    else:
-        raise _Stop(EXIT_USAGE, f"no suite version is materialized under {paths.versions}; "
-                                "install from a suite checkout with its bootstrap")
-    if not paths.version(revision).is_dir():
-        raise _Stop(EXIT_USAGE, f"version {revision} is not materialized at {paths.version(revision)}")
-    harnesses = tuple(args.harness) or HARNESSES
-    _mutate(outcome, args, paths, writer, ip.Request(install=harnesses, revision=revision),
-            new_versions=new_versions, seed=True)
+    new_versions = _new_versions(manifest, version) if version is not None else {}
+
+    def request(manifest: Manifest) -> ip.Request:
+        # Without an offered version, reuse `current` as recovery left it.
+        revision = version.sha if version is not None else manifest.current
+        if revision is None:
+            raise _Stop(EXIT_USAGE, f"no suite version is materialized under {paths.versions}; "
+                                    "install from a suite checkout with its bootstrap")
+        if not paths.version(revision).is_dir():
+            raise _Stop(EXIT_USAGE, f"version {revision} is not materialized at {paths.version(revision)}")
+        return ip.Request(install=tuple(args.harness) or HARNESSES, revision=revision)
+
+    _mutate(outcome, args, paths, writer, request, new_versions=new_versions, seed=True)
 
 
 def _repair(outcome: Outcome, args: argparse.Namespace, paths: Paths,
             version: MaterializedVersion | None, writer: it.Writer | None) -> None:
-    manifest = _read_manifest(paths)
-    installed = [h for h in HARNESSES if h in manifest.harnesses]
-    if not installed:
-        raise _Stop(EXIT_USAGE, "no harness is installed; run install")
-    missing = [h for h in args.harness if h not in manifest.harnesses]
-    if missing:
-        raise _Stop(EXIT_USAGE, f"not installed: {', '.join(missing)}; run install --harness for it")
-    harnesses = tuple(args.harness) or tuple(installed)
-    _mutate(outcome, args, paths, writer, ip.Request(install=harnesses), new_versions={}, seed=True)
+    def request(manifest: Manifest) -> ip.Request:
+        # Judged against recovered state: an interrupted first install restores to nothing installed.
+        installed = [h for h in HARNESSES if h in manifest.harnesses]
+        if not installed:
+            raise _Stop(EXIT_USAGE, "no harness is installed; run install")
+        missing = [h for h in args.harness if h not in manifest.harnesses]
+        if missing:
+            raise _Stop(EXIT_USAGE, f"not installed: {', '.join(missing)}; run install --harness for it")
+        return ip.Request(install=tuple(args.harness) or tuple(installed))
+
+    _read_manifest(paths)
+    _mutate(outcome, args, paths, writer, request, new_versions={}, seed=True)
 
 
 def _uninstall(outcome: Outcome, args: argparse.Namespace, paths: Paths,
@@ -264,7 +268,8 @@ def _uninstall(outcome: Outcome, args: argparse.Namespace, paths: Paths,
     if not args.harness:
         raise _Stop(EXIT_USAGE, "uninstall needs --harness for each harness to remove")
     _read_manifest(paths)
-    _mutate(outcome, args, paths, writer, ip.Request(uninstall=tuple(args.harness)), new_versions={}, seed=False)
+    request = ip.Request(uninstall=tuple(args.harness))
+    _mutate(outcome, args, paths, writer, lambda _: request, new_versions={}, seed=False)
 
 
 def _check(outcome: Outcome, args: argparse.Namespace, paths: Paths,
@@ -300,16 +305,19 @@ COMMANDS = {"install": _install, "repair": _repair, "uninstall": _uninstall,
 
 
 def _mutate(outcome: Outcome, args: argparse.Namespace, paths: Paths, writer: it.Writer | None,
-            request: ip.Request, *, new_versions: Mapping[str, VersionRecord], seed: bool) -> None:
-    if args.dry_run:
-        _dry_run(outcome, paths, request, seed)
-        return
-    if writer is None:
+            request: Callable[[Manifest], ip.Request], *, new_versions: Mapping[str, VersionRecord],
+            seed: bool) -> None:
+    """Plan and apply `request(manifest)`, with the manifest read after any recovery."""
+    if args.dry_run or writer is None:  # no recovery will run, so judge the recorded state
+        unrecovered = request(_read_manifest(paths))
+        if args.dry_run:
+            _dry_run(outcome, paths, unrecovered, seed)
+            return
         raise _Stop(EXIT_USAGE, "the installer identity is unknown, so no transaction can be journaled; "
                                 "run the installer through its bootstrap")
     try:
         with it.session(paths, writer) as tx:
-            _transact(outcome, paths, tx, request, new_versions, seed)
+            _transact(outcome, paths, tx, request(tx.manifest), new_versions, seed)
     except install_state.LockHeldError as error:
         raise _Stop(EXIT_USAGE, str(error)) from None
     except install_state.StateError as error:
