@@ -307,6 +307,21 @@ class RecoveryTest(Sandbox):
         self.assertIsNone(it.pending_recovery(self.paths))
         self.assertExit(0, self.cli("check"))
 
+    def test_repair_recovers_an_interrupted_first_install_before_finding_nothing_installed(self):
+        self.crash_install()
+        code, _, err = self.cli("repair")
+        self.assertEqual(code, 2)
+        self.assertIn("no harness is installed", err)
+        self.assertIsNone(it.pending_recovery(self.paths))
+        self.assertFalse(os.path.lexists(self.home / ".codex/skills"))
+
+    def test_install_without_a_version_recovers_an_interrupted_first_install_before_refusing(self):
+        self.crash_install()
+        code, _, err = self.cli("install", version=None)
+        self.assertEqual(code, 2)
+        self.assertIn("no suite version is materialized", err)
+        self.assertIsNone(it.pending_recovery(self.paths))
+
     def test_a_journal_from_another_installer_needs_manual_recovery(self):
         self.crash_install()
         code, _, err = self.cli("install", "--harness", "codex", writer=OTHER_WRITER)
