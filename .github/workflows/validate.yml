@@ -17,14 +17,19 @@ concurrency:
 permissions:
   contents: read
 
+# Actions are pinned to full commit IDs, with the release each one is, so a
+# moved tag cannot change what runs.
+
 jobs:
   config:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          persist-credentials: false
       # The validator declares PyYAML in its inline script metadata; uv
       # supplies it.
-      - uses: astral-sh/setup-uv@v10.2.0
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7  # v10.2.0
       - run: uv run scripts/validate-config.py
       - run: sudo apt-get update && sudo apt-get install -y bubblewrap
       - name: Run offline eval suites
@@ -46,14 +51,18 @@ jobs:
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          persist-credentials: false
+          # Full history: the state migration test runs the schema 1 installer from an older commit.
+          fetch-depth: 0
       # 3.11 is the older interpreter whose setup diagnostic is tested; 3.12,
       # set up last, is first on PATH and becomes python3.
       - id: older
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.11"
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.12"
       - name: Confirm the interpreters

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import signal
 import stat
 import sys
 import tempfile
@@ -236,6 +237,18 @@ class PreservationTest(Sandbox):
         report = st.ensure_settings(self.requirements)
         self.assertEqual(report.state, st.UNREADABLE)
         self.assertTrue(self.destination.is_dir())
+
+    def test_a_fifo_at_the_destination_is_unreadable_without_blocking(self):
+        os.mkfifo(self.destination)
+        signal.signal(signal.SIGALRM, lambda *_: self.fail("reading the settings blocked"))
+        signal.alarm(5)
+        self.addCleanup(signal.alarm, 0)
+        self.assertEqual(st.check_settings(self.requirements).state, st.UNREADABLE)
+        self.assertEqual(st.ensure_settings(self.requirements).state, st.UNREADABLE)
+
+    def test_an_oversized_settings_file_is_unreadable(self):
+        self.destination.write_bytes(b" " * (st.MAX_SETTINGS_BYTES + 1) + b"{}")
+        self.assertEqual(st.check_settings(self.requirements).state, st.UNREADABLE)
 
 
 class CheckTest(Sandbox):

@@ -26,7 +26,11 @@ CLI promotion. The `cli` link and the launcher keep selecting the previous
 installer until the handed-off transaction has verified and committed.
 `promote_cli` then checks that the new installer reads the committed state
 and that every retained rollback target still verifies, and only then points
-`cli` and the launcher at it; otherwise the previous CLI stays.
+`cli` and the launcher at it; otherwise the previous CLI stays. State
+records the handed-over version as `promotion` from before the hand-off
+until the promotion settles (`settle_promotion`): it keeps the version from
+pruning, and it is the only version a later update promotes, so a CLI left on
+a newer installer after a rollback is never demoted.
 
 Journal dispatch. A transaction journal names the installer revision that
 wrote it and a digest of that version's exported tree. Before a mutating
@@ -49,6 +53,7 @@ from pathlib import Path
 from typing import Literal
 
 import install_bootstrap as ib
+import install_plan as ip
 import install_state
 import install_transaction as it
 import install_versions as iv
@@ -88,6 +93,9 @@ def choose_installer(paths: Paths, target: Path, running_meta: ib.InstallMeta) -
     target without a readable range is treated as not supporting the state.
     """
     schema = ib.recorded_state_schema(paths)
+    if schema is not None and running_meta.supports(schema) and schema < running_meta.max_state_schema:
+        # The running installer migrates older state when it opens its first session, before any hand-off.
+        schema = running_meta.max_state_schema
     try:
         target_meta: ib.InstallMeta | None = ib.read_install_meta(target)
     except ib.BootstrapError:
@@ -107,16 +115,8 @@ def choose_installer(paths: Paths, target: Path, running_meta: ib.InstallMeta) -
 
 def run_installer(root: Path, argv: Sequence[str], environ: Mapping[str, str], *,
                   handoff: str | None = None) -> int:
-    """Run the installer of the version at `root` in a fresh interpreter that writes no bytecode.
-
-    `handoff` names the version's own SHA when it is to activate itself.
-    """
-    child = {k: v for k, v in environ.items() if k != ib.HANDOFF}
-    child["PYTHONDONTWRITEBYTECODE"] = "1"
-    if handoff is not None:
-        child[ib.HANDOFF] = handoff
-    result = subprocess.run([sys.executable, "-B", str(root / ib.ENTRY_SCRIPT), *argv], env=child, check=False)
-    return result.returncode
+    """Run the installer of the version at `root`; see `install_bootstrap.run_version`."""
+    return ib.run_version(root, argv, environ, handoff=handoff)
 
 
 # ---------------------------------------------------------------- CLI promotion
@@ -126,7 +126,11 @@ def promotion_problems(paths: Paths, manifest: Manifest, sha: str, *, keep: int)
     """Why the installer of version `sha` must not become the CLI yet; empty when it may.
 
     It must read the committed state, and every retained rollback target
-    must still verify, so the new CLI can roll back to any of them offline.
+    must still verify and plan without inventory or revision conflicts, so
+    the new CLI can roll back to any of them offline. The plan is the
+    running installer's, over each target's static content: a candidate's
+    code is never imported. Ownership conflicts are the home directory's,
+    not the target's, and do not block promotion.
     """
     problems = []
     schema = ib.recorded_state_schema(paths)
@@ -143,6 +147,13 @@ def promotion_problems(paths: Paths, manifest: Manifest, sha: str, *, keep: int)
             iv.retained_version(paths, manifest, target)
         except iv.VersionError as error:
             problems.append(f"rollback target {target} does not verify: {error}")
+            continue
+        # Content the planner cannot turn into an activation could never be rolled back to.
+        plan = iv.plan_activation(paths, manifest, target)
+        unsupported = [c for c in plan.conflicts if c.kind in (ip.INVENTORY, ip.NO_REVISION)]
+        if unsupported:
+            detail = "; ".join(f"{c.harness}: {c.detail}" for c in unsupported)
+            problems.append(f"rollback target {target} cannot be activated: {detail}")
     return problems
 
 
@@ -162,6 +173,23 @@ def promote_cli(paths: Paths, manifest: Manifest, sha: str, *, keep: int) -> lis
     if points.create_launcher or points.replace_launcher:
         ib.place_launcher(paths, launcher)
     return []
+
+
+def settle_promotion(paths: Paths, writer: it.Writer, sha: str) -> None:
+    """Drop the pending promotion of `sha` from state, once it was promoted or can no longer be.
+
+    Best effort: if the lock or state cannot be used now, or a journal is
+    pending, which only a mutating command recovers, the marker stays, and
+    the next update settles it.
+    """
+    if os.path.lexists(paths.journal):
+        return
+    try:
+        with it.session(paths, writer) as tx:
+            if tx.manifest.promotion == sha:
+                tx.record(dataclasses.replace(tx.manifest, promotion=None))
+    except (install_state.StateError, install_state.LockHeldError, it.TransactionError, OSError):
+        pass
 
 
 # ---------------------------------------------------------------- journal dispatch
@@ -192,7 +220,25 @@ def journal_writer(paths: Paths) -> it.Writer | None:
 
 
 def verified_writer(paths: Paths, writer: it.Writer) -> Path:
-    """The retained version directory of `writer`, checked against its journaled tree digest."""
+    """The retained version directory of `writer`, checked against its journaled and recorded tree digests.
+
+    The writer must be a version the manifest records, with the digest the
+    journal names, and its directory must still hash to it. A schema 1
+    manifest recorded no digest, so there the journaled one alone decides.
+    """
+    try:
+        manifest = install_state.read_manifest(paths)
+    except install_state.StateError as error:
+        raise DispatchError(f"{error}; the journal is preserved at {paths.journal}", EXIT_MANUAL) from None
+    record = manifest.versions.get(writer.revision) if manifest is not None else None
+    if record is None:
+        raise DispatchError(f"the unfinished transaction names installer {writer.revision}, which is not a version "
+                            f"the manifest records; nothing was run and the journal is preserved at "
+                            f"{paths.journal}", EXIT_MANUAL)
+    if record.digest is not None and record.digest != writer.tree_digest:
+        raise DispatchError(f"the unfinished transaction names installer {writer.revision} with digest "
+                            f"{writer.tree_digest}, but its recorded digest is {record.digest}; nothing was run "
+                            f"and the journal is preserved at {paths.journal}", EXIT_MANUAL)
     root = paths.version(writer.revision)
     if root.is_symlink() or not root.is_dir():
         raise DispatchError(f"the unfinished transaction was written by installer {writer.revision}, which is "
@@ -206,18 +252,36 @@ def verified_writer(paths: Paths, writer: it.Writer) -> Path:
 
 
 def dispatch_recovery(paths: Paths, running: it.Writer, environ: Mapping[str, str], *,
-                      runner=run_installer) -> int | None:
+                      argv: Sequence[str] = (), runner=run_installer) -> int | None:
     """Send a pending transaction written by another installer to that writer for recovery.
 
     Returns None when nothing was dispatched (no journal, an unreadable one,
     or one this installer wrote itself), otherwise the writer's exit code;
-    only 0 lets the caller go on. Raises DispatchError (exit 4) when the
-    writer is missing or does not verify.
+    only 0 lets the caller go on. The `--lock-file` of the command in `argv`
+    goes with it, so the writer may restore that pin file. Raises
+    DispatchError (exit 4) when the writer is missing or does not verify.
     """
     writer = journal_writer(paths)
     if writer is None or writer == running:
         return None
     root = verified_writer(paths, writer)
+    lock = lock_file_argument(argv)
     print(f"agent-suite: recovering the unfinished transaction with its writer {writer.revision}",
           file=sys.stderr)
-    return runner(root, ["recover"], environ)
+    code = runner(root, ["recover", *(["--lock-file", os.path.abspath(lock)] if lock else [])], environ)
+    if code == EXIT_USAGE:
+        raise DispatchError(f"installer {writer.revision} could not run recover (exit {code}); it may predate "
+                            f"that command. The journal is preserved at {paths.journal}; let that installer "
+                            f"recover it with `python3 {root / ib.ENTRY_SCRIPT} repair`",
+                            EXIT_MANUAL)
+    return code
+
+
+def lock_file_argument(argv: Sequence[str]) -> str | None:
+    """The value of `--lock-file` in a command line, or None."""
+    for index, item in enumerate(argv):
+        if item == "--lock-file" and index + 1 < len(argv):
+            return argv[index + 1]
+        if item.startswith("--lock-file="):
+            return item.partition("=")[2]
+    return None

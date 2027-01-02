@@ -3,18 +3,18 @@
 
     install.py install [--harness NAME]... [--revision REV] [--lock-file PATH] [--dotfiles-root PATH]
                        [--dry-run] [--json]
-    install.py repair [--harness NAME]... [--dotfiles-root PATH] [--dry-run] [--json]
-    install.py uninstall --harness NAME [--harness NAME]... [--dry-run] [--json]
+    install.py repair [--harness NAME]... [--lock-file PATH] [--dotfiles-root PATH] [--dry-run] [--json]
+    install.py uninstall --harness NAME [--harness NAME]... [--lock-file PATH] [--dry-run] [--json]
     install.py check [--harness NAME]... [--lock-file PATH] [--dotfiles-root PATH] [--json]
     install.py status [--harness NAME]... [--lock-file PATH] [--dotfiles-root PATH] [--upstream] [--json]
     install.py update [--lock-file PATH] [--dry-run] [--json]
     install.py rollback [--revision SHA] [--lock-file PATH] [--dry-run] [--json]
     install.py versions [--lock-file PATH] [--upstream] [--json]
-    install.py prune [--dry-run] [--json]
-    install.py dev enable NAME --source PATH [--dry-run] [--json]
-    install.py dev disable NAME [--dry-run] [--json]
+    install.py prune [--lock-file PATH] [--dry-run] [--json]
+    install.py dev enable NAME --source PATH [--lock-file PATH] [--dry-run] [--json]
+    install.py dev disable NAME [--lock-file PATH] [--dry-run] [--json]
     install.py dev status [--harness NAME]... [--lock-file PATH] [--json]
-    install.py recover [--json]
+    install.py recover [--lock-file PATH] [--json]
 
 Exit codes: 0 success or healthy, 1 drift, validation failure or conflict,
 2 invalid arguments, configuration or missing prerequisite, 3 the operation
@@ -314,7 +314,21 @@ def _emit(outcome: Outcome, as_json: bool, stdout: TextIO, stderr: TextIO) -> in
     return outcome.exit_code
 
 
+def parse_args(argv: Sequence[str]) -> argparse.Namespace | None:
+    """The parsed command line, or None when it is invalid; `run` reports why."""
+    try:
+        return _parser().parse_args(list(argv))
+    except _Stop:
+        return None
+
+
 class _Parser(argparse.ArgumentParser):
+    """Exits 2 through `_Stop` on a usage error and accepts no abbreviated option."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        kwargs.setdefault("allow_abbrev", False)
+        super().__init__(*args, **kwargs)
+
     def error(self, message: str) -> NoReturn:
         raise _Stop(EXIT_USAGE, f"{message} (see --help)")
 
@@ -333,6 +347,9 @@ def _parser() -> argparse.ArgumentParser:
     planned.add_argument("--dry-run", action="store_true", help="plan and report without writing anything")
     pinned = argparse.ArgumentParser(add_help=False)
     pinned.add_argument("--lock-file", metavar="PATH", help="the pin file to verify against or update")
+    recovering = argparse.ArgumentParser(add_help=False)
+    recovering.add_argument("--lock-file", metavar="PATH",
+                            help="the pin file an interrupted transaction changed; recovery restores no other")
     legacy = argparse.ArgumentParser(add_help=False)
     legacy.add_argument("--dotfiles-root", metavar="PATH",
                         help="the dotfiles checkout whose legacy links to adopt or report")
@@ -343,11 +360,11 @@ def _parser() -> argparse.ArgumentParser:
     parser = _Parser(prog="agent-suite", description="Install and verify the agent suite.")
     commands = parser.add_subparsers(dest="command", required=True, parser_class=_Parser)
     install = commands.add_parser("install", parents=[mutating, pinned, legacy],
-                                  help="install selected harnesses (default: all)")
+                                  help="install selected harnesses (default: the installed ones, or all on a fresh machine)")
     install.add_argument("--revision", metavar="REV", help="install this commit, branch or tag")
-    commands.add_parser("repair", parents=[mutating, legacy],
+    commands.add_parser("repair", parents=[mutating, recovering, legacy],
                         help="reconcile installed harnesses against their active source")
-    commands.add_parser("uninstall", parents=[mutating],
+    commands.add_parser("uninstall", parents=[mutating, recovering],
                         help="remove verified suite entries of the selected harnesses")
     commands.add_parser("check", parents=[common, pinned, legacy], help="verify installed harnesses without repairing")
     commands.add_parser("status", parents=[common, pinned, upstream, legacy],
@@ -359,15 +376,15 @@ def _parser() -> argparse.ArgumentParser:
     rollback.add_argument("--revision", metavar="SHA", help="the full commit ID of a retained version")
     commands.add_parser("versions", parents=[output, pinned, upstream],
                         help="list installed versions and what protects them")
-    commands.add_parser("prune", parents=[planned], help="remove verified versions nothing needs")
-    commands.add_parser("recover", parents=[output], help="finish an interrupted transaction")
+    commands.add_parser("prune", parents=[planned, pinned], help="remove verified versions nothing needs")
+    commands.add_parser("recover", parents=[output, recovering], help="finish an interrupted transaction")
 
     dev = commands.add_parser("dev", help="manage per-harness development overrides")
     actions = dev.add_subparsers(dest="dev_command", required=True, parser_class=_Parser)
-    enable = actions.add_parser("enable", parents=[planned], help="point a harness at a suite checkout")
+    enable = actions.add_parser("enable", parents=[planned, recovering], help="point a harness at a suite checkout")
     enable.add_argument("harness", choices=HARNESSES)
     enable.add_argument("--source", required=True, metavar="PATH", help="the suite checkout to use")
-    disable = actions.add_parser("disable", parents=[planned], help="return a harness to the stable version")
+    disable = actions.add_parser("disable", parents=[planned, recovering], help="return a harness to the stable version")
     disable.add_argument("harness", choices=HARNESSES)
     actions.add_parser("status", parents=[common, pinned],
                        help="report each harness's mode, source, revision and health")
@@ -397,11 +414,13 @@ def _install_version(outcome: Outcome, args: argparse.Namespace, ctx: Context, m
         # Without an offered version, reuse `current` as recovery left it.
         revision = version.sha if version is not None else manifest.current
         if revision is None:
-            raise _Stop(EXIT_USAGE, f"no suite version is materialized under {paths.versions}; "
+            raise _Stop(EXIT_USAGE, "no suite version is installed or offered to install; "
                                     "install from a suite checkout with its bootstrap")
         if not paths.version(revision).is_dir():
             raise _Stop(EXIT_USAGE, f"version {revision} is not materialized at {paths.version(revision)}")
-        return ip.Request(install=tuple(args.harness) or HARNESSES, revision=revision)
+        # An existing installation keeps its harnesses; only a fresh machine gets all of them.
+        installed = tuple(h for h in HARNESSES if h in manifest.harnesses)
+        return ip.Request(install=tuple(args.harness) or installed or HARNESSES, revision=revision)
 
     _mutate(outcome, args, paths, ctx.writer, request, new_versions=new_versions, seed=True)
 
@@ -527,7 +546,9 @@ def _update(outcome: Outcome, args: argparse.Namespace, ctx: Context) -> None:
     outcome.revision.update({"pinned": pin.revision if pin else None, "installed": manifest.current,
                              "candidate": candidate.sha, "upstream": upstream.sha,
                              "development": _development(manifest)})
-    plan = iv.plan_activation(paths, manifest, candidate.sha)
+    # Every installed stable harness is planned, so an unchanged revision still shows drift.
+    stable = tuple(h for h, r in sorted(manifest.harnesses.items()) if r.mode == "stable")
+    plan = iv.plan_activation(paths, manifest, candidate.sha, install=stable)
     outcome.record_plan(plan)
     outcome.pin = _pin_json(args, pin, candidate.sha)
     for harness, source in _development(manifest).items():
@@ -536,8 +557,18 @@ def _update(outcome: Outcome, args: argparse.Namespace, ctx: Context) -> None:
         outcome.fail(EXIT_DRIFT, f"blocked by {len(plan.conflicts)} conflicts; nothing was written")
         return
     pin_moves = outcome.pin is not None and outcome.pin["changes"]
-    if (candidate.sha == manifest.current and _linked_version(paths, paths.current) == manifest.current
-            and not plan.changes and not pin_moves and outcome.pending_recovery is None):
+    if candidate.sha == manifest.current and not pin_moves and outcome.pending_recovery is None:
+        recorded = manifest.versions[candidate.sha].digest
+        if recorded != candidate.digest:
+            outcome.fail(EXIT_DRIFT, f"up to date at {candidate.sha}, but its recorded digest {recorded} is not "
+                                     f"the verified {candidate.digest}; reinstall with `python3 scripts/install.py "
+                                     "install` from a checkout; nothing was changed")
+            return
+        if plan.changes or _linked_version(paths, paths.current) != manifest.current:
+            outcome.fail(EXIT_DRIFT, f"up to date at {candidate.sha}, but the installation drifted "
+                                     f"({len(plan.changes)} changes needed); run `agent-suite repair` to "
+                                     "reconcile it; nothing was changed")
+            return
         promoted = not args.dry_run and ctx.writer is not None and _finish_promotion(outcome, ctx, candidate.sha)
         rest = "only the CLI promotion was finished" if promoted else "nothing was changed"
         outcome.messages.append(f"up to date: {candidate.sha} is installed and healthy; {rest}")
@@ -566,7 +597,7 @@ def _rollback(outcome: Outcome, args: argparse.Namespace, ctx: Context) -> None:
     version = iv.retained_version(paths, manifest, target)
     pin = _read_pin(args, required=False)
     if args.lock_file:
-        version = dataclasses.replace(version, provenance=_trust(ctx, manifest, version.sha, version.provenance))
+        version = dataclasses.replace(version, provenance=_recheck_for_pin(outcome, ctx, manifest, version.sha))
     outcome.revision.update({"pinned": pin.revision if pin else None, "installed": manifest.current,
                              "target": target, "development": _development(manifest)})
     outcome.pin = _pin_json(args, pin, target)
@@ -591,7 +622,8 @@ def _versions(outcome: Outcome, args: argparse.Namespace, ctx: Context) -> None:
     pin = _read_pin(args, required=False)
     cli = _linked_version(paths, paths.cli)
     last_activated = {a.revision: a.activated_at for a in manifest.history}
-    found = iv.survey(paths, manifest, writers=(writer.revision,) if writer else ())
+    found = iv.survey(paths, manifest, writers=(writer.revision,) if writer else (),
+                      pinned=pin.revision if pin else None)
     for status in found.versions:
         record = manifest.versions.get(status.sha)
         marks = [mark for mark, holds in (("current", status.sha == manifest.current), ("cli", status.sha == cli),
@@ -613,15 +645,17 @@ def _prune(outcome: Outcome, args: argparse.Namespace, ctx: Context) -> None:
 
     paths = ctx.paths
     manifest = _read_manifest(paths)
+    pin = _read_pin(args, required=False)
+    pinned = pin.revision if pin else None
     if args.dry_run:
         _report_pending(outcome, paths)
-        found = iv.survey(paths, manifest, writers=(ctx.writer.revision,) if ctx.writer else ())
+        found = iv.survey(paths, manifest, writers=(ctx.writer.revision,) if ctx.writer else (), pinned=pinned)
         outcome.versions = found.to_json()
         outcome.messages.append(f"dry run: {len(found.of(iv.REMOVE))} versions would be removed; "
                                 "nothing was written")
         return
-    with it.session(paths, _require_writer(ctx)) as tx:
-        found = iv.prune(tx)
+    with it.session(paths, _require_writer(ctx), lock_file=_lock_path(args)) as tx:
+        found = iv.prune(tx, pinned=pinned)
     outcome.versions = found.to_json()
     outcome.messages.append(f"prune: removed {len(found.of(iv.REMOVE))} versions, "
                             f"forgot {len(found.of(iv.FORGET))} missing ones")
@@ -642,8 +676,10 @@ def _dev_enable(outcome: Outcome, args: argparse.Namespace, ctx: Context) -> Non
         plan = install_dev.plan_enable(ctx.paths, _read_manifest(ctx.paths), args.harness, checkout)
         _dev_dry_run(outcome, plan)
         return
-    with it.session(ctx.paths, _require_writer(ctx)) as tx:
-        change = install_dev.enable(tx, args.harness, checkout.root)
+    with it.session(ctx.paths, _require_writer(ctx), lock_file=_lock_path(args)) as tx:
+        plan = install_dev.plan_enable(tx.paths, tx.manifest, args.harness, checkout)
+        with _seeding(outcome, plan.settings) as seeds:
+            change = install_dev.enable(tx, args.harness, checkout.root, verifiers=[s.verify for s in seeds])
     _dev_changed(outcome, change.plan, f"{args.harness} now uses {checkout.root}")
 
 
@@ -659,8 +695,12 @@ def _dev_disable(outcome: Outcome, args: argparse.Namespace, ctx: Context) -> No
             return
         _dev_dry_run(outcome, install_dev.plan_disable(ctx.paths, manifest, args.harness))
         return
-    with it.session(ctx.paths, _require_writer(ctx)) as tx:
-        change = install_dev.disable(tx, args.harness)
+    with it.session(ctx.paths, _require_writer(ctx), lock_file=_lock_path(args)) as tx:
+        record = tx.manifest.harnesses.get(args.harness)
+        settings = (install_dev.plan_disable(tx.paths, tx.manifest, args.harness).settings
+                    if record is not None and record.mode == "development" else {})
+        with _seeding(outcome, settings) as seeds:
+            change = install_dev.disable(tx, args.harness, verifiers=[s.verify for s in seeds])
     _dev_changed(outcome, change.plan, f"{args.harness} is back on the stable version")
 
 
@@ -701,7 +741,8 @@ def _dev_status(outcome: Outcome, args: argparse.Namespace, ctx: Context) -> Non
 
 
 def _recover(outcome: Outcome, args: argparse.Namespace, ctx: Context) -> None:
-    result = it.recover(ctx.paths, _require_writer(ctx))
+    with _storage_errors():
+        result = it.recover(ctx.paths, _require_writer(ctx), lock_file=_lock_path(args))
     outcome.messages.append({None: "no unfinished transaction",
                              "committed": "the unfinished transaction had committed; its journal was removed",
                              "restored": "the unfinished transaction was rolled back"}[result])
@@ -744,12 +785,38 @@ def _trust(ctx: Context, manifest: Manifest, sha: str, provenance: str) -> str:
     return verified.provenance
 
 
+def _recheck_for_pin(outcome: Outcome, ctx: Context, manifest: Manifest, sha: str) -> str:
+    """`upstream`, once a fresh fetch of the default branch shows `sha` on it, before the pin names it.
+
+    A recorded `upstream` provenance is not enough while the upstream can be
+    reached: the check runs again. Offline, rollback still works, on a
+    recorded `upstream` provenance alone, and says so; a `local` version is
+    never pinned without the check.
+    """
+    import install_versions as iv
+
+    try:
+        verified = ctx.services.revision_store(ctx.paths).retrieve(sha, expected=sha)
+    except iv.RevisionRejected as error:
+        raise install_lock.PinUntrusted(f"{error}; a version is pinned only after it passes the "
+                                        "ancestry check") from None
+    except iv.RevisionUnavailable:
+        recorded = manifest.versions.get(sha)
+        if recorded is None or recorded.provenance != "upstream":
+            raise
+        outcome.messages.append(f"the upstream cannot be reached, so {sha} is pinned on its recorded upstream "
+                                "provenance without a fresh ancestry check")
+        return "upstream"
+    install_lock.require_trusted(sha, verified.provenance)
+    return verified.provenance
+
+
 def _activate(outcome: Outcome, args: argparse.Namespace, ctx: Context, version: Any) -> None:
     """Make `version` current in one transaction, writing the pin after verification when asked."""
     import install_versions as iv
 
     lock = _lock_path(args)
-    with it.session(ctx.paths, _require_writer(ctx)) as tx:
+    with it.session(ctx.paths, _require_writer(ctx), lock_file=_lock_path(args)) as tx:
         change = None
         if lock is not None:
             recorded = tx.manifest.versions.get(version.sha)
@@ -771,55 +838,72 @@ def _hand_off(outcome: Outcome, args: argparse.Namespace, ctx: Context, version:
     import install_launcher
     import install_versions as iv
 
+    import install_bootstrap as ib
+
     writer = _require_writer(ctx)
-    # Record what this CLI established, so the handed-over installer finds the provenance it needs.
-    with it.session(ctx.paths, writer) as tx:
+    found = ib.tree_digest(version.path)
+    if found != version.digest:  # checked again at use: nothing may change it between verification and running
+        raise _Stop(EXIT_MANUAL, f"{version.path} no longer matches its verified digest ({found}, verified "
+                                 f"{version.digest}); its installer was not run")
+    # Record what this CLI established, so the handed-over installer finds the provenance it needs, and
+    # mark the promotion pending, which keeps the candidate from pruning until it is settled.
+    with it.session(ctx.paths, writer, lock_file=_lock_path(args)) as tx:
         try:
-            tx.record(install_state.record_provenance(tx.manifest, version.sha, version.provenance, version.digest))
+            recorded = install_state.record_provenance(tx.manifest, version.sha, version.provenance, version.digest)
         except ValueError as error:
             raise _Stop(EXIT_DRIFT, str(error)) from None
+        tx.record(dataclasses.replace(recorded, promotion=version.sha))
     outcome.delegated = True
     code = ctx.services.run_installer(version.path, [*argv, *(["--json"] if args.json else [])], ctx.environ,
                                       handoff=version.sha)
     outcome.exit_code = code
     if code != EXIT_OK:
+        install_launcher.settle_promotion(ctx.paths, writer, version.sha)
         outcome.messages.append(f"the installer of {version.sha} exited {code}; the CLI stays at {writer.revision}")
         return
     problems = install_launcher.promote_cli(ctx.paths, _read_manifest(ctx.paths), version.sha,
                                             keep=iv.KEEP_PREVIOUS)
-    if problems:
+    if problems:  # still pending: the next update retries it
         outcome.messages.extend(f"the CLI stays at {writer.revision}: {problem}" for problem in problems)
     else:
+        install_launcher.settle_promotion(ctx.paths, writer, version.sha)
         outcome.messages.append(f"the CLI now runs the installer of {version.sha}")
 
 
 def _finish_promotion(outcome: Outcome, ctx: Context, sha: str) -> bool:
-    """Promote the already-active version `sha` to the CLI when an earlier update stopped before doing so.
+    """Promote the already-active version `sha` to the CLI when an earlier hand-off stopped before doing so.
 
-    A crash after the handed-off transaction committed leaves `cli` or the
-    launcher on the previous installer; with nothing left to activate, the
-    next update completes the promotion it would otherwise never retry.
-    Returns whether it promoted.
+    Only the version state records as pending promotion is promoted: a CLI
+    left on a newer installer after a rollback is never demoted. A pending
+    marker naming anything but `current` is stale and is dropped. Returns
+    whether it promoted.
     """
     import install_bootstrap as ib
     import install_launcher
     import install_versions as iv
 
     paths = ctx.paths
+    pending = _read_manifest(paths).promotion
+    if pending is None:
+        return False
+    writer = _require_writer(ctx)
+    if pending != sha:
+        install_launcher.settle_promotion(paths, writer, pending)
+        return False
     try:
         points = ib.inspect_entry_points(paths, sha, (paths.version(sha) / ib.LAUNCHER_SOURCE).read_bytes())
     except (ib.BootstrapError, OSError) as error:
         outcome.messages.append(f"the CLI was not checked against {sha}: {error}")
         return False
-    if not (points.create_cli or points.replace_cli or points.create_launcher or points.replace_launcher):
-        return False
-    problems = install_launcher.promote_cli(paths, _read_manifest(paths), sha, keep=iv.KEEP_PREVIOUS)
-    if problems:
-        outcome.messages.extend(f"the CLI stays at {_linked_version(paths, paths.cli)}: {problem}"
-                                for problem in problems)
-        return False
-    outcome.messages.append(f"the CLI now runs the installer of {sha}")
-    return True
+    if points.create_cli or points.replace_cli or points.create_launcher or points.replace_launcher:
+        problems = install_launcher.promote_cli(paths, _read_manifest(paths), sha, keep=iv.KEEP_PREVIOUS)
+        if problems:
+            outcome.messages.extend(f"the CLI stays at {_linked_version(paths, paths.cli)}: {problem}"
+                                    for problem in problems)
+            return False
+        outcome.messages.append(f"the CLI now runs the installer of {sha}")
+    install_launcher.settle_promotion(paths, writer, sha)
+    return points.create_cli or points.replace_cli or points.create_launcher or points.replace_launcher
 
 
 def _report_upstream(outcome: Outcome, ctx: Context, manifest: Manifest) -> None:
@@ -880,6 +964,8 @@ def _guard(outcome: Outcome) -> Iterator[None]:
         raise _Stop(EXIT_DRIFT, str(error)) from None
     except install_lock.PinError as error:
         raise _Stop(EXIT_USAGE, str(error)) from None
+    except install_settings.SettingsError as error:  # seeding failed; the seeds were removed
+        raise _Stop(EXIT_RESTORED, f"{error}; the previous state was restored") from None
     except it.TransactionAborted as error:
         raise _Stop(EXIT_RESTORED, f"{error}; the previous state was restored") from None
     except it.RecoveryError as error:
@@ -888,6 +974,8 @@ def _guard(outcome: Outcome) -> Iterator[None]:
         raise _Stop(EXIT_USAGE, str(error)) from None
     except install_state.StateError as error:
         raise _Stop(EXIT_USAGE, _state_help(error)) from None
+    except OSError as error:  # a transaction restores its own failures, so this came before any change
+        raise _Stop(EXIT_USAGE, f"installer storage cannot be used: {error}; nothing was changed") from None
 
 
 # ---------------------------------------------------------------- mutation
@@ -905,15 +993,49 @@ def _mutate(outcome: Outcome, args: argparse.Namespace, paths: Paths, writer: it
             return
         raise _Stop(EXIT_USAGE, "the installer identity is unknown, so no transaction can be journaled; "
                                 "run the installer through its bootstrap")
-    try:
-        with it.session(paths, writer) as tx:
+    with _storage_errors():
+        with it.session(paths, writer, lock_file=_lock_path(args)) as tx:
             _transact(outcome, paths, tx, request(tx.manifest), new_versions, seed, dotfiles)
+
+
+@contextlib.contextmanager
+def _storage_errors() -> Iterator[None]:
+    """Map what a locked operation raises outside a transaction to exit codes.
+
+    A transaction restores its own failures (exit 3), so an OSError that
+    reaches here came from the lock or storage before anything changed.
+    """
+    try:
+        yield
     except install_state.LockHeldError as error:
         raise _Stop(EXIT_USAGE, str(error)) from None
     except install_state.StateError as error:
         raise _Stop(EXIT_USAGE, _state_help(error)) from None
     except it.RecoveryError as error:
         raise _Stop(EXIT_MANUAL, str(error)) from None
+    except OSError as error:
+        raise _Stop(EXIT_USAGE, f"installer storage cannot be used: {error}; nothing was changed") from None
+
+
+def _unprotected_migration(requirements: SettingsRequirements, package: Path, prior: str) -> str | None:
+    """Why migrating `package` into an absent settings destination must wait; None when it may go ahead.
+
+    An absent destination would otherwise be seeded with the suite's
+    required rules, so a package copy lacking them would leave the machine
+    less protected than a plain install. A destination that already
+    reached the package through a link keeps its content, with the gaps
+    reported as remediation, like any existing settings file.
+    """
+    if prior != "missing":
+        return None
+    report = install_settings.check_settings(dataclasses.replace(requirements, destination=package))
+    if report.healthy:
+        return None
+    missing = [*report.missing_deny, *(f"hook {h.event}" for h in report.missing_hooks)]
+    detail = ", ".join(missing) or f"it is {report.state}"
+    return (f"{package} lacks settings the suite requires ({detail}), and would become "
+            f"{requirements.destination} without them. Add them to {package}, or move it aside so the suite "
+            "seeds its defaults, then rerun; nothing was written")
 
 
 def _dry_run(outcome: Outcome, paths: Paths, request: ip.Request, seed: bool, dotfiles: Path | None) -> None:
@@ -934,6 +1056,10 @@ def _dry_run(outcome: Outcome, paths: Paths, request: ip.Request, seed: bool, do
             if migrating is not None and requirements.destination == migrating.destination:
                 entry["remediation"] = [f"{report.destination}: would become a private local copy of "
                                         f"{migrating.package}, backed up under {paths.backups}"]
+                gap = (install_settings.package_problem(migrating.package)
+                       or _unprotected_migration(requirements, migrating.package, migrating.prior))
+                if gap is not None:
+                    outcome.fail(EXIT_DRIFT, gap)
             elif report.state == install_settings.ABSENT:
                 entry["remediation"] = [f"{report.destination}: would be seeded from the suite defaults"]
             outcome.settings.append(entry)
@@ -962,6 +1088,12 @@ def _transact(outcome: Outcome, paths: Paths, tx: it.Session, request: ip.Reques
     migration = None
     if seed and found is not None and found.settings is not None and im.CLAUDE in first.settings:
         legacy = found.settings
+        problem = install_settings.package_problem(legacy.package)
+        gap = (problem and f"{problem}; nothing was written") or _unprotected_migration(
+            first.settings[im.CLAUDE], legacy.package, legacy.prior)
+        if gap is not None:
+            outcome.fail(EXIT_DRIFT, gap)
+            return
         try:
             migration = install_settings.Migration.observe(legacy.destination, legacy.package,
                                                            legacy.prior, legacy.link_text)
@@ -989,6 +1121,13 @@ def _transact(outcome: Outcome, paths: Paths, tx: it.Session, request: ip.Reques
         _unseed(seeds)
         outcome.fail(EXIT_RESTORED, f"{error}; the previous state was restored")
         return
+    except OSError as error:  # seeding, or the first journal write, failed before any destination changed
+        _unseed(seeds)
+        if seeds:
+            outcome.fail(EXIT_RESTORED, f"{error}; the seeded settings were removed and the previous state kept")
+        else:
+            outcome.fail(EXIT_USAGE, f"installer storage cannot be used: {error}; nothing was changed")
+        return
 
     if migration is not None and tx.transaction is not None:
         backup = migration.backup(paths.backups, tx.transaction)
@@ -1007,8 +1146,10 @@ def _transact(outcome: Outcome, paths: Paths, tx: it.Session, request: ip.Reques
         outcome.settings.append(_settings_json(harness, dataclasses.replace(report, seeded=harness in seeded)))
     changed = len(plan.changes)
     target = plan.current_after or "-"
+    switched = f"current {plan.current_before} -> {target}" if plan.changes_current and plan.current_before \
+        else f"current {target}"
     outcome.messages.append(f"{outcome.command}: {changed} changes applied to "
-                            f"{', '.join(plan.harnesses) or 'no harness'} (current {target})")
+                            f"{', '.join(plan.harnesses) or 'no harness'} ({switched})")
 
 
 @dataclasses.dataclass(frozen=True)
@@ -1048,6 +1189,28 @@ def _seed(harness: str, requirements: SettingsRequirements, seeds: list[_Seed]) 
         raise
     if report.seeded:
         seeds.append(_Seed(harness, requirements, digest, created_parent))
+
+
+@contextlib.contextmanager
+def _seeding(outcome: Outcome, settings: Mapping[str, SettingsRequirements]) -> Iterator[list[_Seed]]:
+    """Seed absent settings files for the transaction run inside, as install and repair do.
+
+    The transaction verifies each seeded file through the yielded seeds'
+    `verify`; if it does not commit, the seeds are removed again. After it
+    commits, each harness's settings are reported.
+    """
+    seeds: list[_Seed] = []
+    try:
+        for harness, requirements in sorted(settings.items()):
+            _seed(harness, requirements, seeds)
+        yield seeds
+    except BaseException:
+        _unseed(seeds)
+        raise
+    seeded = {s.harness for s in seeds}
+    for harness, requirements in sorted(settings.items()):
+        report = install_settings.check_settings(requirements)
+        outcome.settings.append(_settings_json(harness, dataclasses.replace(report, seeded=harness in seeded)))
 
 
 def _unseed(seeds: Sequence[_Seed]) -> None:
@@ -1181,7 +1344,8 @@ def _report_pending(outcome: Outcome, paths: Paths) -> None:
     if pending.error:
         outcome.fail(EXIT_MANUAL, f"an unfinished transaction cannot be read: {pending.error}")
     elif outcome.command == "check":
-        outcome.fail(EXIT_DRIFT, "an unfinished transaction is pending; the next repair or install recovers it")
+        outcome.fail(EXIT_DRIFT, "an unfinished transaction is pending; run agent-suite recover, or any repair "
+                                 "or install, to finish it with the installer that wrote it")
 
 
 def _settings_json(harness: str, report: install_settings.SettingsReport) -> dict[str, Any]:

@@ -52,6 +52,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import install_git
 from install_harnesses import CODEX_SYSTEM_SKILLS, DesiredEntry
 from install_plan import Adoptable, Observed, StaleLink
 from install_state import HARNESSES, Manifest
@@ -492,9 +493,12 @@ def _tracked_children(checkout: Path, directory: str, kind: str) -> set[str] | N
     A skill counts by its tracked `SKILL.md`, an agent by its tracked file.
     The index and the working tree are never consulted.
     """
-    toplevel = _git(checkout, "rev-parse", "--show-toplevel")
-    if toplevel is None or toplevel.strip() != str(checkout):
+    found = _git(checkout, "rev-parse", "--show-toplevel", "--absolute-git-dir")
+    lines = found.splitlines() if found is not None else []
+    if len(lines) != 2 or lines[0] != str(checkout):
         return None  # not its own repository; never fall back to the dotfiles repository
+    if install_git.unsafe_config(Path(lines[1])):
+        return None  # configuration that would run a program or fetch: ownership stays unverified
     listing = _git(checkout, "ls-tree", "-r", "-z", "--full-tree", "HEAD", "--", f"{directory}/")
     if listing is None:
         return None
@@ -512,14 +516,13 @@ def _tracked_children(checkout: Path, directory: str, kind: str) -> set[str] | N
 
 
 def _git(checkout: Path, *args: str) -> str | None:
-    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-    env["GIT_CEILING_DIRECTORIES"] = str(checkout.parent)
+    """A local, read-only Git command in `checkout` under the installer's Git policy; None on failure."""
     try:
-        result = subprocess.run(["git", "--no-optional-locks", "-C", str(checkout), *args],
-                                capture_output=True, text=True, env=env, timeout=60, check=False)
+        result = install_git.run(args, work_tree=checkout, timeout=60,
+                                 environ={"GIT_CEILING_DIRECTORIES": str(checkout.parent)})
     except (OSError, subprocess.SubprocessError):
         return None
-    return result.stdout if result.returncode == 0 else None
+    return result.stdout.decode(errors="replace") if result.returncode == 0 else None
 
 
 def _claude_blockers(found: HarnessRecognition, root: Path) -> list[Blocker]:

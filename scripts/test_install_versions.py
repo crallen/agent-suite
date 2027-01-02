@@ -7,13 +7,15 @@ Each test bootstraps `python3 scripts/install.py install` from a disposable
 clone, then drives the installed `agent-suite` launcher as a subprocess,
 with a disposable HOME, XDG roots and a PATH holding only Git and Python
 (`test_install_integration.Installation`). A local bare repository stands in
-for the approved upstream: the disposable HOME's Git configuration rewrites
-the approved URL to it with `insteadOf`, so the installer code runs unchanged
-and nothing touches the network. Deleting that repository makes the upstream
-unreachable.
+for the approved upstream: the installer reads no user Git configuration, so
+the test interpreter's `sitecustomize` points the revision store at it
+(`AGENT_SUITE_TEST_UPSTREAM`), and nothing touches the network. Deleting that
+repository makes the upstream unreachable.
 
-Interruptions are injected through a `sitecustomize` module on PYTHONPATH,
-inherited by every installer the launcher starts. It replaces
+Interruptions are injected through a `sitecustomize` module in the
+site-packages of a throwaway virtual environment first on PATH, so every
+installer the launcher starts, isolated with `-E -s`, still loads it. It
+replaces
 `install_transaction._checkpoint`, as the integration tests do, and also
 wraps CLI promotion, so a test can kill the running CLI after the candidate
 committed but before the `cli` link or the launcher moved.
@@ -32,13 +34,14 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import install_bootstrap as ib  # noqa: E402
 import install_lock  # noqa: E402
 import install_state  # noqa: E402
-from test_install_integration import KILLED, Installation, git, tearDownModule  # noqa: E402,F401
+from test_install_integration import (  # noqa: E402,F401
+    HOOK_FINDER, HOOK_PREAMBLE, KILLED, CrashInterpreter, Installation, git, tearDownModule)
 
-APPROVED = "https://github.com/crallen/agent-suite.git"
 SKILL = "---\nname: {name}\ndescription: test skill\n---\nBody.\n"
-INCOMPATIBLE_META = '{"min_state_schema": 2, "max_state_schema": 2}\n'
+INCOMPATIBLE_META = '{"min_state_schema": 3, "max_state_schema": 3}\n'
 # A skill and every platform link to it, so the commit stays exportable.
 REMOVE_ARCHITECTURE = {"skills/architecture": None, "platforms/codex/skills/architecture": None,
                        "platforms/antigravity/skills/architecture": None}
@@ -46,30 +49,7 @@ REMOVE_ARCHITECTURE = {"skills/architecture": None, "platforms/codex/skills/arch
 # Replaces install_transaction._checkpoint, and fails CLI promotion at named points:
 # "promote:before" on entry to install_launcher.promote_cli, "promote:launcher" after
 # the `cli` link moved and before the launcher is replaced.
-HOOK = textwrap.dedent('''\
-    """Test-only: fail one transaction stage or one step of CLI promotion."""
-    import errno
-    import importlib.abc
-    import importlib.machinery
-    import os
-    import sys
-
-    STAGE = os.environ.get("AGENT_SUITE_TEST_FAIL_AT")
-    MODE = os.environ.get("AGENT_SUITE_TEST_FAIL_MODE", "kill")
-
-
-    def fail(stage):
-        if stage != STAGE:
-            return
-        if MODE == "kill":
-            sys.stdout.flush()
-            sys.stderr.flush()
-            os._exit(137)
-        raise OSError(errno.EIO, "injected failure at " + stage)
-
-
-    def patch_transaction(module):
-        module._checkpoint = fail
+HOOK = HOOK_PREAMBLE + textwrap.dedent('''\
 
 
     def patch_launcher(module):
@@ -93,30 +73,8 @@ HOOK = textwrap.dedent('''\
 
 
     PATCHES = {"install_transaction": patch_transaction, "install_launcher": patch_launcher,
-               "install_bootstrap": patch_bootstrap}
-
-
-    class Finder(importlib.abc.MetaPathFinder):
-        def find_spec(self, name, path, target=None):
-            patch = PATCHES.get(name)
-            if patch is None:
-                return None
-            spec = importlib.machinery.PathFinder.find_spec(name, path)
-            if spec is None:
-                return None
-            execute = spec.loader.exec_module
-
-            def exec_module(module):
-                execute(module)
-                patch(module)
-
-            spec.loader.exec_module = exec_module
-            return spec
-
-
-    if STAGE:
-        sys.meta_path.insert(0, Finder())
-''')
+               "install_bootstrap": patch_bootstrap, "install_versions": patch_versions}
+''') + HOOK_FINDER
 
 
 class Versions(Installation):
@@ -128,7 +86,8 @@ class Versions(Installation):
         self.first = self.sha
         self.upstream = self.root / "upstream.git"
         git(self.root, "clone", "--quiet", "--bare", str(self.checkout), str(self.upstream))
-        (self.home / ".gitconfig").write_text(f'[url "{self.upstream.as_uri()}"]\n\tinsteadOf = {APPROVED}\n')
+        self.environ = {**self.environ, "PATH": f"{CrashInterpreter.get(HOOK)}:{self.environ['PATH']}",
+                        "AGENT_SUITE_TEST_UPSTREAM": self.upstream.as_uri()}
         (self.root / "dotfiles").mkdir()
         self.lock = self.root / "dotfiles/agent-suite.lock"
         self.install()
@@ -143,10 +102,7 @@ class Versions(Installation):
                               capture_output=True, text=True, check=False)
 
     def failing_at(self, stage: str, mode: str = "kill") -> dict:
-        hook = self.root / "hook"
-        hook.mkdir(exist_ok=True)
-        (hook / "sitecustomize.py").write_text(HOOK)
-        return {**self.environ, "PYTHONPATH": str(hook),
+        return {**self.environ,
                 "AGENT_SUITE_TEST_FAIL_AT": stage, "AGENT_SUITE_TEST_FAIL_MODE": mode}
 
     def update(self, *argv: str) -> subprocess.CompletedProcess:
@@ -291,7 +247,8 @@ class PinTest(Versions):
                 self.assertExit(KILLED, result)
                 self.assertEqual(self.pin(), written)
 
-                self.assertExit(0, self.launcher("repair"))  # recovery restores the pin with everything else
+                # recovery restores the pin with everything else, once the owner names the pin file again
+                self.assertExit(0, self.launcher("repair", "--lock-file", str(self.lock)))
                 self.assertEqual(self.lock.read_bytes(), pinned)
                 self.assertStable(self.first)
 
@@ -316,8 +273,14 @@ class PinTest(Versions):
         self.assertExit(KILLED, self.launcher("update", "--lock-file", str(self.lock),
                                               environ=self.failing_at("pin:after")))
         self.assertEqual(self.pin(), newer)  # written, but not committed
+        journal = self.paths.journal.read_bytes()
 
-        self.assertExit(0, self.launcher("repair"))
+        unnamed = self.launcher("repair")  # the journal alone cannot prove which file is the pin
+        self.assertExit(4, unnamed)
+        self.assertIn(f"recover --lock-file {self.lock}", unnamed.stderr)
+        self.assertEqual((self.paths.journal.read_bytes(), self.pin()), (journal, newer))
+
+        self.assertExit(0, self.launcher("recover", "--lock-file", str(self.lock)))
         self.assertEqual(self.lock.read_bytes(), pinned)
         self.assertStable(self.first)
 
@@ -330,7 +293,7 @@ class PinTest(Versions):
         edited = self.write_pin("0123456789abcdef0123456789abcdef01234567")
         journal = self.paths.journal.read_bytes()
 
-        result = self.launcher("repair")
+        result = self.launcher("repair", "--lock-file", str(self.lock))
 
         self.assertExit(4, result)
         self.assertIn(str(self.lock), result.stderr)
@@ -483,7 +446,7 @@ class RetentionTest(Versions):
         preview = self.report(self.launcher("prune", "--dry-run", "--json"))
 
         first = next(v for v in preview["versions"] if v["revision"] == self.first)
-        self.assertEqual((first["action"], first["reasons"]), ("keep", ["journal writer"]))
+        self.assertEqual((first["action"], first["reasons"]), ("keep", ["pending CLI promotion", "journal writer"]))
         self.assertExit(0, self.launcher("repair"))  # dispatches recovery to that writer
         self.assertFalse(os.path.lexists(self.paths.journal))
         self.assertStable(fourth)
@@ -563,7 +526,7 @@ class CrossVersionTest(Versions):
         self.assertIn(original, cli)
         launcher = (self.checkout / "scripts/agent-suite").read_text()
         self.publish("second installer", {
-            "install-meta.json": '{"min_state_schema": 1, "max_state_schema": 2}\n',
+            "install-meta.json": '{"min_state_schema": 1, "max_state_schema": 3}\n',
             "scripts/install_cli.py": cli.replace(original, f'"restored": "the unfinished transaction was {self.RECOVERED}"'),
             "scripts/agent-suite": launcher + "# second installer\n",
         })
@@ -640,7 +603,7 @@ class CrossVersionTest(Versions):
         result = self.bootstrap("install")
 
         self.assertExit(2, result)
-        self.assertIn("state schema 1 is outside the range", result.stderr)
+        self.assertIn("state schema 2 is outside the range", result.stderr)
         self.assertFalse(os.path.lexists(self.paths.version(newer)))
         self.assertEqual(self.managed_identities(), before)
         self.assertEqual(self.paths.manifest.read_bytes(), manifest)
@@ -656,7 +619,7 @@ class CrossVersionTest(Versions):
         result = self.update("--lock-file", str(self.lock))
 
         self.assertFalse(ran.exists())  # the candidate's code never ran
-        self.assertIn("does not support state schema 1", result.stdout)
+        self.assertIn("does not support state schema 2", result.stdout)
         self.assertStable(candidate)
         self.assertEqual(self.pin(), candidate)
         self.assertEqual(self.cli_version(), self.first)
@@ -664,6 +627,59 @@ class CrossVersionTest(Versions):
         self.assertExit(0, self.launcher("check", "--lock-file", str(self.lock)))
         self.assertExit(0, self.launcher("rollback", "--lock-file", str(self.lock)))
         self.assertStable(self.first)
+
+
+# The first standalone installer, which writes state schema 1 with no version digests. CI checks out
+# full history so this commit is present; the migration from its state is what this tests.
+SCHEMA_1_INSTALLER = "842bb4fc453818aa2b5ffccd3509512e0afda9b6"
+
+
+class StateMigrationTest(Installation):
+    """Section 3: state written by the schema 1 installer is migrated by this one, also after an interruption."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.environ = {**self.environ, "PATH": f"{CrashInterpreter.get(HOOK)}:{self.environ['PATH']}"}
+        self.older = self.root / "older"
+        git(self.root, "clone", "--quiet", str(self.checkout), str(self.older))
+        git(self.older, "checkout", "--quiet", "--detach", SCHEMA_1_INSTALLER)
+
+    def test_schema_1_state_is_migrated_and_the_older_installer_then_refuses_it(self):
+        self.assertExit(0, self.run_script(self.older / "scripts/install.py", "install"))
+        raw = self.paths.manifest.read_bytes()
+        written = json.loads(raw)
+        self.assertEqual(written["schema_version"], 1)
+        self.assertEqual(written["versions"], {SCHEMA_1_INSTALLER: {"provenance": "local"}})
+
+        # Killed mid-migration: the manifest is still exactly what the older installer wrote.
+        self.assertExit(KILLED, self.bootstrap("install", environ={**self.environ,
+                                                                   "AGENT_SUITE_TEST_FAIL_AT": "state:migrate"}))
+        self.assertEqual(self.paths.manifest.read_bytes(), raw)
+        self.assertEqual(self.cli_version(), SCHEMA_1_INSTALLER)
+
+        self.install()
+        migrated = self.manifest()
+        self.assertEqual(json.loads(self.paths.manifest.read_text())["schema_version"], 2)
+        self.assertEqual(migrated.versions[SCHEMA_1_INSTALLER],
+                         install_state.VersionRecord("local", ib.tree_digest(self.paths.version(SCHEMA_1_INSTALLER))))
+        self.assertEqual(migrated.current, self.sha)
+        self.assertEqual(self.cli_version(), self.sha)
+
+        refused = self.run_script(self.older / "scripts/install.py", "install")
+        self.assertExit(2, refused)
+        self.assertIn("state schema 2", refused.stderr)
+
+        # Its version stays a verified, offline rollback target for the migrated state.
+        shutil.rmtree(self.paths.cache, ignore_errors=True)
+        self.assertExit(0, self.launcher("rollback"))
+        self.assertEqual(self.manifest().current, SCHEMA_1_INSTALLER)
+        self.assertEqual(self.cli_version(), self.sha)
+
+    def manifest(self) -> install_state.Manifest:
+        return install_state.read_manifest(self.paths)
+
+    def cli_version(self) -> str:
+        return Path(os.readlink(self.paths.cli)).name
 
 
 if __name__ == "__main__":

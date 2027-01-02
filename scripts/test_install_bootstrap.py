@@ -38,7 +38,7 @@ def git(cwd: Path, *args: str) -> str:
     environ.update({"GIT_AUTHOR_NAME": "Test", "GIT_AUTHOR_EMAIL": "test@example.com",
                     "GIT_COMMITTER_NAME": "Test", "GIT_COMMITTER_EMAIL": "test@example.com"})
     return subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True, check=True,
-                          env=environ).stdout.strip()
+                          env=environ, stdin=subprocess.DEVNULL).stdout.strip()
 
 
 class Template:
@@ -362,6 +362,198 @@ class RuntimeInputTest(unittest.TestCase):
         for path, expected in cases.items():
             with self.subTest(path=path):
                 self.assertEqual(ib.is_runtime_input(path), expected)
+
+
+def literal_tree(cwd: Path, entries: list[tuple[str, str, str]]) -> str:
+    """Write a tree object exactly as given, bypassing Git's path checks."""
+    def key(entry: tuple[str, str, str]) -> bytes:
+        return entry[1].encode() + (b"/" if entry[0] == "40000" else b"")
+    raw = b"".join(m.encode() + b" " + n.encode() + b"\0" + bytes.fromhex(o) for m, n, o in sorted(entries, key=key))
+    result = subprocess.run(["git", "-C", str(cwd), "hash-object", "-t", "tree", "--literally", "-w", "--stdin"],
+                            input=raw, capture_output=True, check=True)
+    return result.stdout.decode().strip()
+
+
+def tree_entries(cwd: Path, tree: str) -> list[tuple[str, str, str]]:
+    listing = git(cwd, "ls-tree", tree)
+    entries = []
+    for line in listing.splitlines():
+        header, name = line.split("\t", 1)
+        mode, _, oid = header.split(" ")
+        entries.append(("40000" if mode == "040000" else mode, name, oid))
+    return entries
+
+
+class HostileCommitTest(Bootstrap):
+    """Commits crafted with Git plumbing must never write outside the staging directory."""
+
+    def commit_tree(self, top: str) -> str:
+        sha = git(self.checkout, "commit-tree", top, "-p", "HEAD", "-m", "test: hostile tree")
+        git(self.checkout, "update-ref", "HEAD", sha)  # a checkout could not even hold these paths
+        return sha
+
+    def with_skills_entry(self, entry: tuple[str, str, str]) -> str:
+        top = tree_entries(self.checkout, "HEAD^{tree}")
+        skills = next(oid for mode, name, oid in top if name == "skills")
+        new_skills = literal_tree(self.checkout, [*tree_entries(self.checkout, skills), entry])
+        return literal_tree(self.checkout, [e if e[1] != "skills" else ("40000", "skills", new_skills) for e in top])
+
+    def assertNothingEscaped(self) -> None:
+        self.assertEqual([p for p in self.root.rglob("PWNED")], [])
+
+    def test_a_literal_dot_dot_tree_is_refused_before_anything_is_written(self):
+        blob = git(self.checkout, "hash-object", "-w", "/dev/null")  # the empty blob
+        tree = literal_tree(self.checkout, [("100644", "PWNED", blob)])
+        for _ in range(6):
+            tree = literal_tree(self.checkout, [("40000", "..", tree)])
+        self.commit_tree(self.with_skills_entry(("40000", "..", tree)))
+        result = self.bootstrap("install")
+        self.assertExit(1, result)
+        self.assertNothingEscaped()
+        self.assertFalse(os.path.lexists(self.paths.cli))
+        self.assertFalse(self.paths.versions.exists() and any(self.paths.versions.iterdir()))
+
+    def test_a_dot_git_component_is_refused(self):
+        blob = git(self.checkout, "hash-object", "-w", "/dev/null")
+        tree = literal_tree(self.checkout, [("100644", "config", blob)])
+        self.commit_tree(self.with_skills_entry(("40000", ".GIT", tree)))
+        self.assertExit(1, self.bootstrap("install"))
+        self.assertFalse(self.paths.versions.exists() and any(self.paths.versions.iterdir()))
+
+    def test_paths_that_collide_when_case_is_folded_are_refused(self):
+        os.symlink("architecture", self.checkout / "skills/Collide")
+        (self.checkout / "skills/collide").mkdir()
+        (self.checkout / "skills/collide/SKILL.md").write_text("x\n")
+        git(self.checkout, "add", "skills/Collide", "skills/collide/SKILL.md")
+        git(self.checkout, "commit", "--quiet", "-m", "test: case collision")
+        result = self.bootstrap("install")
+        self.assertExit(1, result)
+        self.assertIn("case", result.stderr)
+        self.assertFalse(os.path.lexists(self.paths.cli))
+
+    def test_a_link_chain_that_escapes_physically_is_refused(self):
+        skills = self.checkout / "platforms/codex/skills"
+        os.symlink("..", skills / "s1")
+        for index in range(2, 7):
+            os.symlink(f"s{index - 1}/..", skills / f"s{index}")
+        os.symlink("s6/../architecture", skills / "evil")
+        git(self.checkout, "add", "platforms/codex/skills")
+        git(self.checkout, "commit", "--quiet", "-m", "test: link chain")
+        result = self.bootstrap("install")
+        self.assertExit(1, result)
+        self.assertIn("link", result.stderr)
+        self.assertFalse(self.paths.version(git(self.checkout, "rev-parse", "HEAD")).exists())
+
+    def test_a_replaced_commit_exports_the_original_content(self):
+        original = (self.checkout / "skills/architecture/SKILL.md").read_bytes()
+        other = self.commit_change("skills/architecture/SKILL.md", "replacement\n")
+        git(self.checkout, "reset", "--quiet", "--hard", self.sha)
+        git(self.checkout, "replace", self.sha, other)
+        self.assertExit(0, self.bootstrap("install", "--dry-run"))
+        self.assertEqual((self.paths.version(self.sha) / "skills/architecture/SKILL.md").read_bytes(), original)
+
+    def test_the_checkouts_fsmonitor_hook_never_runs(self):
+        marker = self.root / "fsmonitor-ran"
+        hook = self.root / "fsmonitor.sh"
+        hook.write_text(f"#!/bin/sh\ntouch {marker}\n")
+        hook.chmod(0o755)
+        git(self.checkout, "config", "core.fsmonitor", str(hook))
+        self.assertExit(0, self.bootstrap("install", "--dry-run"))
+        self.assertFalse(marker.exists())
+
+
+class ArgumentTest(Bootstrap):
+    def test_an_abbreviated_option_is_a_usage_error_that_writes_nothing(self):
+        result = self.bootstrap("install", "--dry")
+        self.assertExit(2, result)
+        self.assertFalse(self.paths.data.exists())
+        self.assertFalse(os.path.lexists(self.paths.launcher))
+
+    def test_the_cli_is_promoted_only_when_the_new_version_became_current(self):
+        self.assertExit(0, self.bootstrap("install"))
+        newer = self.commit_change("skills/architecture/SKILL.md", "newer\n")
+        original = ib.run_version
+        ib.run_version = lambda root, argv, environ, handoff=None: 0  # succeeds without activating anything
+        self.addCleanup(setattr, ib, "run_version", original)
+        code = ib.bootstrap(["install"], self.environ, self.paths, self.checkout)
+        self.assertEqual(code, 0)
+        self.assertEqual(os.readlink(self.paths.cli), str(self.paths.version(self.sha)))
+        self.assertTrue(self.paths.version(newer).is_dir())
+
+    def test_a_storage_error_while_exporting_is_a_clean_exit_2(self):
+        from unittest import mock
+        with mock.patch.object(ib, "materialize", side_effect=OSError(28, "No space left on device")):
+            code = ib.main(["install"], self.environ, code_root=self.checkout)
+        self.assertEqual(code, 2)
+        self.assertFalse(os.path.lexists(self.paths.cli))
+
+    def test_the_launcher_ignores_python_environment_variables(self):
+        self.assertExit(0, self.bootstrap("install"))
+        shadow = self.root / "shadow"
+        shadow.mkdir()
+        (shadow / "argparse.py").write_text("raise SystemExit(97)\n")
+        result = self.run_script(self.paths.launcher, "status", environ={**self.environ, "PYTHONPATH": str(shadow)})
+        self.assertExit(0, result)
+
+
+class HandoverTest(Bootstrap):
+    def crash_upgrade(self) -> str:
+        """Install this commit, then leave a newer version's upgrade interrupted with its journal."""
+        from unittest import mock
+        import install_cli
+        import install_transaction as it
+
+        self.assertExit(0, self.bootstrap("install"))
+        newer = self.commit_change("skills/architecture/SKILL.md", "newer\n")
+        digest = ib.materialize(self.paths, self.checkout, newer)
+        ib._record_export(self.paths, newer, digest)  # as the bootstrap does before running the version
+
+        def crash(stage: str) -> None:
+            if stage == "apply:0:after":
+                raise KeyboardInterrupt(stage)
+        with mock.patch.object(it, "_checkpoint", crash), self.assertRaises(KeyboardInterrupt):
+            install_cli.run(["install"], environ=self.environ, version=install_cli.MaterializedVersion(newer, "local", digest),
+                            writer=it.Writer(newer, digest))
+        self.assertEqual(os.readlink(self.paths.current), str(self.paths.version(newer)))
+        self.assertEqual(os.readlink(self.paths.cli), str(self.paths.version(self.sha)))
+        return newer
+
+    def test_the_installed_cli_sends_recovery_to_the_journals_writer(self):
+        self.crash_upgrade()
+        check = self.launcher("check")
+        self.assertExit(1, check)
+        self.assertIn("agent-suite recover", check.stderr)
+        result = self.launcher("repair")
+        self.assertExit(0, result)
+        self.assertIn("recovering the unfinished transaction", result.stderr)
+        self.assertFalse(os.path.lexists(self.paths.journal))
+        self.assertEqual(os.readlink(self.paths.current), str(self.paths.version(self.sha)))
+        self.assertExit(0, self.launcher("check"))
+
+    def test_the_checkout_sends_recovery_to_the_journals_writer(self):
+        self.crash_upgrade()
+        self.assertExit(0, self.bootstrap("repair"))
+        self.assertFalse(os.path.lexists(self.paths.journal))
+
+    def test_a_writer_that_no_longer_matches_its_digest_keeps_the_journal(self):
+        newer = self.crash_upgrade()
+        version = self.paths.version(newer)
+        os.chmod(version, 0o700)
+        (version / "NOTICE").chmod(0o600)
+        (version / "NOTICE").write_text("changed\n")
+        result = self.launcher("repair")
+        self.assertExit(4, result)
+        self.assertIn("journal is preserved", result.stderr)
+        self.assertTrue(self.paths.journal.exists())
+
+    def test_a_blocked_first_install_finishes_through_the_launcher(self):
+        (self.home / ".codex").mkdir()
+        (self.home / ".codex/AGENTS.md").write_text("personal\n")
+        self.assertExit(1, self.bootstrap("install"))
+        self.assertEqual(os.readlink(self.paths.cli), str(self.paths.version(self.sha)))
+        (self.home / ".codex/AGENTS.md").unlink()
+        self.assertExit(0, self.launcher("install"))
+        self.assertEqual(install_state.read_manifest(self.paths).current, self.sha)
 
 
 class OlderPythonTest(Bootstrap):

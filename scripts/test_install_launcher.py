@@ -5,13 +5,15 @@
 
 The end-to-end tests install this repository's installer from a disposable
 clone, then run the installed `agent-suite` launcher as a subprocess. A local
-bare repository stands in for the approved upstream: the disposable HOME's
-Git configuration rewrites the approved URL to it with `insteadOf`, so the
-installer code runs unchanged and nothing touches the network.
+bare repository stands in for the approved upstream: the installer reads no
+user Git configuration, so the test interpreter's `sitecustomize` points the
+revision store at it (`AGENT_SUITE_TEST_UPSTREAM`), and nothing touches the
+network.
 """
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import os
 import shutil
@@ -29,9 +31,8 @@ import install_lock  # noqa: E402
 import install_state  # noqa: E402
 import install_transaction as it  # noqa: E402
 from test_install_bootstrap import Template, git  # noqa: E402
-from test_install_integration import CRASH_HOOK, KILLED  # noqa: E402
+from test_install_integration import KILLED, CrashInterpreter  # noqa: E402
 
-APPROVED = "https://github.com/crallen/agent-suite.git"
 
 
 def tearDownModule() -> None:
@@ -71,6 +72,15 @@ class ChooseInstallerTest(unittest.TestCase):
         self.record_schema(1)
         choice = il.choose_installer(self.paths, meta(self.root / "target", 2, 3), self.running)
         self.assertEqual(choice.installer, il.RUNNING)
+
+    def test_state_the_running_installer_migrates_is_judged_at_its_migrated_schema(self):
+        # A schema 1 manifest becomes schema 2 as soon as this installer opens it, before any hand-off,
+        # so an installer that reads only schema 1 must not be handed the operation.
+        self.record_schema(1)
+        choice = il.choose_installer(self.paths, meta(self.root / "target", 1, 1), ib.InstallMeta(1, 2))
+        self.assertEqual((choice.installer, choice.schema), (il.RUNNING, 2))
+        self.assertEqual(il.choose_installer(self.paths, meta(self.root / "other", 1, 2),
+                                             ib.InstallMeta(1, 2)).installer, il.TARGET)
 
     def test_a_target_without_readable_metadata_is_treated_as_unsupporting(self):
         self.record_schema(1)
@@ -114,8 +124,8 @@ class Installed(unittest.TestCase):
         self.first = git(self.checkout, "rev-parse", "HEAD")
         self.upstream = self.root / "upstream.git"
         git(self.root, "clone", "--quiet", "--bare", str(self.checkout), str(self.upstream))
-        (self.home / ".gitconfig").write_text(f'[url "{self.upstream.as_uri()}"]\n\tinsteadOf = {APPROVED}\n')
-        self.environ = {"PATH": os.environ.get("PATH", ""), "HOME": str(self.home)}
+        self.environ = {"PATH": f"{CrashInterpreter.get()}:{os.environ.get('PATH', '')}", "HOME": str(self.home),
+                        "AGENT_SUITE_TEST_UPSTREAM": self.upstream.as_uri()}
         self.paths = install_state.resolve_paths(self.environ)
         self.lock = self.root / "agent-suite.lock"
         self.assertExit(0, self.run_script(self.checkout / "scripts/install.py", "install"))
@@ -127,7 +137,9 @@ class Installed(unittest.TestCase):
         scratch.cleanup()
 
     def run_script(self, script: Path, *argv: str, environ: dict | None = None) -> subprocess.CompletedProcess:
-        return subprocess.run([sys.executable, str(script), *argv], env=environ or self.environ, cwd=self.root,
+        environ = environ or self.environ
+        python = shutil.which("python3", path=environ["PATH"]) or sys.executable
+        return subprocess.run([python, str(script), *argv], env=environ, cwd=self.root,
                               capture_output=True, text=True, check=False)
 
     def launcher(self, *argv: str, environ: dict | None = None) -> subprocess.CompletedProcess:
@@ -145,10 +157,7 @@ class Installed(unittest.TestCase):
         return git(self.checkout, "rev-parse", "HEAD")
 
     def failing_at(self, stage: str) -> dict:
-        hook = self.root / "hook"
-        hook.mkdir(exist_ok=True)
-        (hook / "sitecustomize.py").write_text(CRASH_HOOK)
-        return {**self.environ, "PYTHONPATH": str(hook), "AGENT_SUITE_TEST_FAIL_AT": stage}
+        return {**self.environ, "AGENT_SUITE_TEST_FAIL_AT": stage}
 
     def manifest(self) -> install_state.Manifest:
         return install_state.read_manifest(self.paths)
@@ -183,7 +192,9 @@ class UpdateHandoffTest(Installed):
     def test_an_update_with_nothing_to_activate_finishes_an_interrupted_cli_promotion(self):
         newer = self.publish("skills/architecture/SKILL.md", "newer\n")
         self.assertExit(0, self.launcher("update"))
-        ib.point_cli(self.paths, self.first)  # as if killed after the transaction, before promotion
+        # As if killed after the transaction committed, before promotion: the marker is still pending.
+        ib.point_cli(self.paths, self.first)
+        install_state.write_manifest(self.paths, dataclasses.replace(self.manifest(), promotion=newer))
 
         preview = self.launcher("update", "--dry-run")
         self.assertExit(0, preview)
@@ -279,6 +290,97 @@ class JournalDispatchTest(Installed):
         self.assertExit(4, result)
         self.assertIn("no longer at", result.stderr)
         self.assertTrue(self.paths.journal.exists())
+
+    def edit_manifest(self, change) -> None:
+        data = json.loads(self.paths.manifest.read_text())
+        change(data)
+        self.paths.manifest.write_text(json.dumps(data))
+
+    def test_a_writer_the_manifest_does_not_record_is_never_run(self):
+        newer = self.interrupted_bootstrap()
+        marker = self.paths.version(newer) / "scripts/install.py"
+        self.edit_manifest(lambda data: (data["versions"].pop(newer), data.update(promotion=None)))
+        journal = self.paths.journal.read_bytes()
+        result = self.launcher("repair")
+        self.assertExit(4, result)
+        self.assertIn("not a version the manifest records", result.stderr)
+        self.assertNotIn("recovering the unfinished transaction", result.stderr)
+        self.assertEqual(self.paths.journal.read_bytes(), journal)
+        self.assertTrue(marker.exists())
+
+    def test_a_writer_whose_recorded_digest_differs_from_the_journal_is_never_run(self):
+        newer = self.interrupted_bootstrap()
+        self.edit_manifest(lambda data: data["versions"][newer].update(digest="sha256:" + "0" * 64))
+        result = self.launcher("repair")
+        self.assertExit(4, result)
+        self.assertIn("recorded digest", result.stderr)
+        self.assertTrue(self.paths.journal.exists())
+
+    def test_the_running_version_must_match_its_recorded_digest(self):
+        target = self.paths.version(self.first) / "skills/architecture/SKILL.md"
+        os.chmod(target.parent, 0o700)
+        os.chmod(target, 0o600)
+        target.write_text("tampered\n")
+        result = self.launcher("status")
+        self.assertExit(4, result)
+        self.assertIn("no longer matches its recorded digest", result.stderr)
+
+
+class RunInstallerIsolationTest(unittest.TestCase):
+    """Every installer another installer starts ignores the caller's Python environment."""
+
+    def test_the_child_ignores_pythonpath_and_the_user_site_and_writes_no_bytecode(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, shadow, report = Path(tmp, "version"), Path(tmp, "shadow"), Path(tmp, "report.json")
+            (root / "scripts").mkdir(parents=True)
+            shadow.mkdir()
+            (shadow / "install_state.py").write_text("raise SystemExit('shadowed')\n")
+            (root / ib.ENTRY_SCRIPT).write_text(
+                "import json, os, sys\n"
+                "json.dump({'flags': [sys.flags.ignore_environment, sys.flags.no_user_site,\n"
+                "                     sys.flags.dont_write_bytecode],\n"
+                "           'path': sys.path, 'handoff': os.environ.get('AGENT_SUITE_BOOTSTRAP_REVISION'),\n"
+                "           'argv': sys.argv[1:]}, open(sys.argv[1], 'w'))\n")
+            environ = {**os.environ, "PYTHONPATH": str(shadow), ib.HANDOFF: "stale"}
+            self.assertEqual(il.run_installer(root, [str(report)], environ), 0)
+            seen = json.loads(report.read_text())
+            self.assertEqual(seen["flags"], [1, 1, 1])
+            self.assertNotIn(str(shadow), seen["path"])
+            self.assertEqual(seen["path"][0], str(root / "scripts"))
+            self.assertIsNone(seen["handoff"])
+            self.assertEqual(il.run_installer(root, [str(report)], environ, handoff="abc"), 0)
+            self.assertEqual(json.loads(report.read_text())["handoff"], "abc")
+            self.assertFalse(list(root.rglob("__pycache__")))
+
+
+class DispatchUnitTest(unittest.TestCase):
+    def setUp(self) -> None:
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.root = Path(os.path.realpath(scratch.name))
+        (self.root / "home").mkdir()
+        self.paths = install_state.resolve_paths({"HOME": str(self.root / "home")})
+        self.sha = "ab" * 20
+        version = meta(self.paths.version(self.sha), 1, 2)
+        self.writer = it.Writer(self.sha, ib.tree_digest(version))
+        install_state.write_manifest(self.paths, install_state.Manifest(
+            versions={self.sha: install_state.VersionRecord("local", self.writer.tree_digest)}))
+        self.paths.journal.write_text(json.dumps({"writer": self.writer.to_json()}))
+        self.running = it.Writer("cd" * 20, "sha256:" + "ef" * 32)
+
+    def test_a_writer_that_cannot_run_recover_fails_clearly_and_keeps_the_journal(self):
+        with self.assertRaises(il.DispatchError) as raised:
+            il.dispatch_recovery(self.paths, self.running, {}, runner=lambda root, argv, environ: 2)
+        self.assertEqual(raised.exception.exit_code, 4)
+        self.assertIn("could not run recover", str(raised.exception))
+        self.assertTrue(self.paths.journal.exists())
+
+    def test_a_verified_recorded_writer_recovers_with_the_named_lock_file(self):
+        calls = []
+        code = il.dispatch_recovery(self.paths, self.running, {}, argv=["update", "--lock-file=pin.lock"],
+                                    runner=lambda root, argv, environ: calls.append((root, argv)) or 0)
+        self.assertEqual(code, 0)
+        self.assertEqual(calls, [(self.paths.version(self.sha), ["recover", "--lock-file", os.path.abspath("pin.lock")])])
 
 
 if __name__ == "__main__":

@@ -79,7 +79,11 @@ method per machine. On its own the standalone installer reports links that
 Claude settings kept in the Claude package into a private local file with a backup
 under `~/.local/state/agent-suite/backups/`, and stops with manual steps when a
 harness directory is folded into the package or Claude wrote its own entries into the
-old skills or agents directory. `--dry-run` previews the adoption.
+old skills or agents directory. When `~/.claude/settings.json` is absent and the
+package copy lacks the suite's required deny rules or hooks, it stops and names them
+instead of installing a less protected file. It also stops when the package copy is
+a hard link or belongs to another user, since moving it would carry another file's
+contents along. `--dry-run` previews the adoption.
 
 ### Prerequisites
 
@@ -100,8 +104,9 @@ python3 scripts/install.py install
 ```
 
 This installs the checkout's committed `HEAD` for Claude Code, Codex and
-Antigravity. Uncommitted changes are never installed. Add `--harness claude`,
-`--harness codex` or `--harness antigravity`, repeatable, to install only some,
+Antigravity on a machine without an installation; later runs keep to the harnesses
+already installed. Uncommitted changes are never installed. Add `--harness claude`,
+`--harness codex` or `--harness antigravity`, repeatable, to choose harnesses,
 `--revision <commit, branch or tag>` to install another commit of the checkout, and
 `--dry-run` to see the plan without changing anything.
 
@@ -138,6 +143,7 @@ directories, and exits 1. Move the file aside and run the command again.
 agent-suite status       # each harness's mode, revision and health, and any pending recovery
 agent-suite check        # verify every managed entry; exit 1 on any drift
 agent-suite repair       # restore missing or wrong suite links from the installed version
+agent-suite recover      # finish an interrupted transaction
 ```
 
 `status` and `check` write nothing and need no network. Each command accepts
@@ -174,28 +180,39 @@ running any new code. With `--lock-file`, `update` and `rollback` rewrite the pi
 only after the new version verifies, inside the same transaction, and never stage
 or commit it. `install --lock-file <path>` installs exactly the pinned version and
 never moves the pin. The installer keeps the current version and the two before it;
-`prune --dry-run` shows what else would go. A development override changes only
+`prune --dry-run` shows what else would go, and `prune --lock-file <path>` also keeps
+the version the pin names. A development override changes only
 the named harness and never the pin; `agent-suite repair --harness <name>`
 picks up skills added to or removed from the checkout. `status` and `dev status`
 accept `--lock-file` to report pin drift. Besides `update`, only `--upstream` on
-`status` or `versions`, installing a version that is not retained, and pinning a
-version exported from a local checkout, which must first be found on the default
-branch, reach the network.
+`status` or `versions`, installing a version that is not retained, and moving the
+pin with `rollback --lock-file`, which first checks the version is still on the
+default branch, reach the network. Offline, `rollback --lock-file` pins only a
+version recorded as coming from upstream, and says it skipped that check.
 
 ### Recovery
 
 Every change runs as a transaction. The installer takes a lock, writes a journal to
-`~/.local/state/agent-suite/journal.json` before touching anything, and keeps
-backups of replaced entries under `backups/` in the same directory. If a step fails,
-it restores the previous links and exits 3. If the process is interrupted, `status`
-and `check` report the unfinished transaction, and the next `install` or `repair`
-recovers it before doing anything else; `agent-suite recover` does only that. An
-unfinished transaction is always recovered by the installer version that wrote it,
-after checking that version's files still match; if that version is gone or
-changed, the installer keeps the journal and exits 4. When recovery finds a path changed by
-something other than the installer, it leaves that path alone, keeps the journal,
-names the affected paths and exits 4; resolve those paths by hand, then run
-`agent-suite repair`.
+`~/.local/state/agent-suite/journal.json` before touching anything, and names in
+it the installed version doing the work. If a step fails, it restores the previous
+links and exits 3. If the process is interrupted, `status` and `check` report the
+unfinished transaction, and `agent-suite recover`, or the next `install` or
+`repair`, finishes it before doing anything else, handing it to the version that
+wrote the journal when that is not the one running. If that version is missing
+or has changed since, nothing is touched and the command exits 4. When recovery
+finds a path changed by something other than the installer, it leaves that path
+alone, keeps the journal, names the affected paths and exits 4; resolve those
+paths by hand, then run `agent-suite repair`. An interrupted `update` or
+`rollback` that had already rewritten the pin is recovered only when you name
+the pin file again, as in `agent-suite recover --lock-file agent-suite.lock`;
+the journal alone never decides which file outside the installer's storage to
+restore.
+
+Before running, an installed version checks that its files still match the digest
+recorded when it was installed, and recovery runs only a journal writer the manifest
+records with that same digest; anything else exits 4 without running it. State
+written by an earlier installer is upgraded to the current format the first time a
+newer one changes anything; from then on the earlier installer refuses it.
 
 If the launcher is missing or broken, run `python3 scripts/install.py install` from
 a clone again.

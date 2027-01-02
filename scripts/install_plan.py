@@ -226,6 +226,8 @@ def plan(paths: Paths, manifest: Manifest, request: Request,
     for stale in stale_links:
         if records.get(stale.harness) is not None:
             planner.legacy(stale)
+    if current_after is not None:
+        planner.current(tuple(records) or HARNESSES[:1])
 
     return Plan(
         harnesses=tuple(records),
@@ -344,6 +346,14 @@ class _Planner:
         else:
             self._act(REMOVE_LINK, harness, path, observed, entry_type=None,
                       link_target=stale.link_text, reason=f"stale legacy link: {stale.evidence}")
+
+    def current(self, harnesses: Sequence[str]) -> None:
+        """`current` is replaced only while it is a link or absent; anything else is never touched."""
+        observed = _observe(self.paths.current)
+        if observed.kind not in ("missing", "link"):
+            for harness in harnesses:
+                self._conflict(UNSAFE_PATH, harness, self.paths.current,
+                               f"the stable content link holds a {observed.kind}, not a link")
 
     # ------------------------------------------------------------- entries
 

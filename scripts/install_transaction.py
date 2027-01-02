@@ -61,19 +61,23 @@ import install_plan as ip
 import install_settings
 from install_state import (
     DIRECTORY,
+    HARNESSES,
     DIRECTORY_LINK,
     FILE_LINK,
     Activation,
     Manifest,
     Paths,
     StateError,
+    UnsafePathError,
     VersionRecord,
     atomic_write_json,
     empty_manifest,
     manifest_from_json,
+    make_directories,
     manifest_to_json,
     operation_lock,
     read_manifest,
+    state_schema,
     write_manifest,
 )
 
@@ -84,6 +88,9 @@ PATH_RECORD = "path"
 
 _SHA = re.compile(r"[0-9a-f]{40}")
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
+# The only files a settings migration writes and retires, relative to HOME and the dotfiles root.
+CLAUDE_SETTINGS = ".claude/settings.json"
+PACKAGE_SETTINGS = "claude/.claude/settings.json"
 
 # A settings or other check run after the destinations verify; it returns
 # one message per problem, and any message fails the transaction.
@@ -148,21 +155,56 @@ class PendingRecovery:
 
 
 @contextlib.contextmanager
-def session(paths: Paths, writer: Writer) -> Iterator[Session]:
+def session(paths: Paths, writer: Writer, *, lock_file: Path | None = None) -> Iterator[Session]:
     """Hold the operation lock, recover any unfinished transaction, then yield.
 
-    Raises `install_state.LockHeldError` when another operation runs, and
+    `lock_file` is the pin file the command was given, the only one whose
+    journaled change recovery restores. Raises
+    `install_state.LockHeldError` when another operation runs, and
     `RecoveryError` when a pending transaction cannot be recovered here.
     """
     with operation_lock(paths):
-        _recover_pending(paths, writer)
+        _recover_pending(paths, writer, lock_file)
+        _migrate_state(paths)
         yield Session(paths, writer, read_manifest(paths) or empty_manifest())
 
 
-def recover(paths: Paths, writer: Writer) -> str | None:
+def recover(paths: Paths, writer: Writer, *, lock_file: Path | None = None) -> str | None:
     """Recover an unfinished transaction under the lock: "committed", "restored" or None."""
     with operation_lock(paths):
-        return _recover_pending(paths, writer)
+        return _recover_pending(paths, writer, lock_file)
+
+
+def _migrate_state(paths: Paths) -> None:
+    """Rewrite a schema 1 manifest as schema 2, recording each retained version's tree digest.
+
+    Runs under the lock after recovery, since a pending journal compares
+    the manifest byte for byte. A version directory still present gets the
+    digest of what is on disk now, which the first installer sealed; a
+    missing one is forgotten, as `prune` would, unless it is `current`.
+    The write is atomic: an interruption leaves schema 1 for the next
+    session to migrate again.
+    """
+    if state_schema(paths) != 1:
+        return
+    import install_bootstrap as ib  # deferred: the bootstrap builds on this module
+
+    manifest = read_manifest(paths)
+    assert manifest is not None
+    versions = {}
+    for sha, record in manifest.versions.items():
+        digest = record.digest
+        if digest is None:
+            root = paths.version(sha)
+            if root.is_symlink() or not root.is_dir():
+                if sha == manifest.current:
+                    raise StateError(f"{paths.manifest}: the current version {sha} is missing from {root}, "
+                                     "so its state cannot be migrated; reinstall from a checkout")
+                continue
+            digest = ib.tree_digest(root)
+        versions[sha] = VersionRecord(record.provenance, digest)
+    _checkpoint("state:migrate")
+    write_manifest(paths, dataclasses.replace(manifest, versions=versions))
 
 
 def pending_recovery(paths: Paths) -> PendingRecovery | None:
@@ -196,7 +238,7 @@ def next_manifest(manifest: Manifest, plan: ip.Plan, *, activated_at: str,
     history = manifest.history
     if plan.changes_current and plan.current_after is not None:
         history = (*history, Activation(plan.current_after, activated_at))
-    return Manifest(tuple(entries), versions, harnesses, plan.current_after, history)
+    return Manifest(tuple(entries), versions, harnesses, plan.current_after, history, manifest.promotion)
 
 
 class Session:
@@ -265,11 +307,15 @@ class Session:
             raise RecoveryError(f"{error}; both settings files are preserved", self.paths.journal,
                                 [str(settings.destination), str(settings.package)]) from None
         except Exception as error:
-            if _recover_journal(journal) == "committed":
+            if _recover_journal(journal, Path(pin.path) if pin is not None else None) == "committed":
                 self.manifest = after
                 return after
             raise TransactionAborted(f"transaction failed and was restored: {error}") from error
-        journal.remove()
+        try:
+            journal.remove()
+        except OSError as error:
+            raise RecoveryError(f"the transaction committed, but its journal cannot be removed ({error.strerror}); "
+                                "the next repair or install removes it", self.paths.journal) from None
         _checkpoint("commit:after-journal")
         self.manifest = after
         return after
@@ -315,7 +361,7 @@ class Session:
     def _mutate(self, journal: _Journal, index: int, step: _Step) -> None:
         path = step.path
         if step.kind in ("current", ip.SET_ACTIVATION):
-            path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)  # installer storage
+            _make_directories(self.paths, path.parent)  # installer storage
         if not _safe_ancestors(self.paths, path):
             raise _Mismatch(f"{path}: an ancestor is no longer a real directory")
         if _state(path) != step.observed:
@@ -330,7 +376,7 @@ class Session:
 
         if step.backup:
             backup = Path(before["backup"])
-            backup.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            _make_directories(self.paths, backup.parent)
             os.rename(path, backup)
             _checkpoint(f"apply:{index}:moved-aside")
         if step.kind == ip.ADOPT_DIRECTORY:
@@ -415,7 +461,7 @@ class Session:
 # ---------------------------------------------------------------- recovery
 
 
-def _recover_pending(paths: Paths, writer: Writer) -> str | None:
+def _recover_pending(paths: Paths, writer: Writer, lock_file: Path | None = None) -> str | None:
     if not os.path.lexists(paths.journal):
         return None
     journal = _Journal.read(paths)
@@ -424,19 +470,20 @@ def _recover_pending(paths: Paths, writer: Writer) -> str | None:
             f"the unfinished transaction was written by installer {journal.writer.revision} "
             f"({journal.writer.tree_digest}), which must recover it", paths.journal,
             [r.path for r in journal.records])
-    return _recover_journal(journal)
+    return _recover_journal(journal, lock_file)
 
 
-def _recover_journal(journal: _Journal) -> str:
+def _recover_journal(journal: _Journal, lock_file: Path | None = None) -> str:
     """Finish `journal`: keep a committed transaction, otherwise restore every path."""
     paths = journal.paths
     recorded = _manifest_json(paths)
     if journal.phase == COMMITTING and recorded == journal.manifest_after:
-        journal.remove()
+        _remove_journal(journal)
         return "committed"
     if recorded != journal.manifest_before:
         raise RecoveryError("the manifest changed since the transaction began", paths.journal,
                             [str(paths.manifest)])
+    _check_pins(journal, lock_file)
     conflicts = []
     for index, record in reversed(list(enumerate(journal.records))):
         _checkpoint(f"recover:{index}:before")
@@ -445,14 +492,25 @@ def _recover_journal(journal: _Journal) -> str:
         except OSError as error:
             restored, conflicts = False, [*conflicts, f"{record.path}: {error.strerror}"]
             continue
+        except ValueError as error:  # a state the transaction can never produce
+            restored, conflicts = False, [*conflicts, f"{record.path}: {error}"]
+            continue
         if not restored:
             conflicts.append(record.path)
         _checkpoint(f"recover:{index}:after")
     if conflicts:
         raise RecoveryError("recovery cannot safely restore these paths", paths.journal, conflicts)
-    journal.remove()
+    _remove_journal(journal)
     _checkpoint("recover:after-journal")
     return "restored"
+
+
+def _remove_journal(journal: _Journal) -> None:
+    try:
+        journal.remove()
+    except OSError as error:
+        raise RecoveryError(f"recovery finished, but the journal cannot be removed ({error.strerror})",
+                            journal.paths.journal) from None
 
 
 # ---------------------------------------------------------------- journal
@@ -588,6 +646,7 @@ class _Journal:
                 if kind not in _RECORD_TYPES:
                     raise _Malformed(f"record type {kind!r} is unknown to this installer")
                 records.append(_RECORD_TYPES[kind](record, transaction))
+            _check_records(paths, transaction, records, data["manifest_before"], data["manifest_after"])
             return cls(paths, transaction, Writer(writer["revision"], writer["tree_digest"]),
                        data["phase"], data["manifest_before"], data["manifest_after"], records)
         except (OSError, UnicodeDecodeError, json.JSONDecodeError, _Malformed, StateError, ValueError) as error:
@@ -601,6 +660,75 @@ class _Malformed(Exception):
 def _fields(value: object, expected: set[str], where: str) -> None:
     if not isinstance(value, dict) or value.keys() != expected:
         raise _Malformed(f"{where} must be an object with {', '.join(sorted(expected))}")
+
+
+def _check_records(paths: Paths, transaction: str, records: Sequence[Any],
+                   before: dict[str, Any] | None, after: dict[str, Any]) -> None:
+    """Accept only records a transaction could have written, so a tampered journal cannot steer recovery.
+
+    A record names `current`, an activation link, or a destination either
+    manifest owns; its intended state is one `apply` produces; a moved-aside
+    entry's backup is this transaction's own, numbered by the record.
+    """
+    managed = {str(paths.current), *(str(paths.active_link(h)) for h in HARNESSES)}
+    directories = set()
+    for data in (before, after):
+        if data is not None:
+            entries = manifest_from_json(data, paths.journal).entries
+            managed.update(e.destination for e in entries)
+            directories.update(e.destination for e in entries if e.entry_type == "directory")
+    for index, record in enumerate(records):
+        if isinstance(record, install_settings.LiveRecord):
+            expected = str(paths.home / CLAUDE_SETTINGS)
+            if record.path != expected:
+                raise _Malformed(f"record {index} writes settings at {record.path}, not {expected}")
+            continue
+        if isinstance(record, install_settings.RetireRecord):
+            _check_retire(paths, transaction, index, record, records[:index])
+            continue
+        if not isinstance(record, _PathRecord):
+            continue  # a pin record is bound to the --lock-file at recovery (_check_pins)
+        if record.path not in managed:
+            raise _Malformed(f"record {index} names {record.path}, which the transaction does not manage")
+        if record.after["kind"] not in ("link", "directory", "missing"):
+            raise _Malformed(f"record {index} intends a {record.after['kind']}, which no transaction produces")
+        if record.after["kind"] == "directory" and record.path not in directories:
+            raise _Malformed(f"record {index} makes {record.path} a directory, which neither manifest records")
+        backup = record.before.get("backup")
+        expected = str(paths.backups / transaction / f"{index:04d}-{Path(record.path).name}")
+        if backup is not None and backup != expected:
+            raise _Malformed(f"record {index} keeps its backup at {backup}, not {expected}")
+        if record.before["kind"] == "file" and backup is None:
+            raise _Malformed(f"record {index} replaced a file without moving it aside")
+
+
+def _check_retire(paths: Paths, transaction: str, index: int, record: install_settings.RetireRecord,
+                  earlier: Sequence[Any]) -> None:
+    """A package retirement follows the local write and only ever restores a dotfiles Claude package copy."""
+    if not any(isinstance(r, install_settings.LiveRecord) for r in earlier):
+        raise _Malformed(f"record {index} retires a package copy no settings write preceded")
+    if not record.path.endswith(f"/{PACKAGE_SETTINGS}"):
+        raise _Malformed(f"record {index} retires {record.path}, which is not a dotfiles {PACKAGE_SETTINGS}")
+    expected = str(paths.backups / transaction / "settings.json")
+    if record.backup != expected:
+        raise _Malformed(f"record {index} keeps its backup at {record.backup}, not {expected}")
+    if record.mode & ~0o777:
+        raise _Malformed(f"record {index} restores mode {record.mode:o}, which a package copy never has")
+
+
+def _check_pins(journal: _Journal, lock_file: Path | None) -> None:
+    """Refuse to restore a pin file other than the one this command was given with --lock-file.
+
+    The journal cannot prove where the pin it changed lives, so the owner
+    names it again; a mismatch keeps the journal (exit 4).
+    """
+    for index, record in enumerate(journal.records):
+        if isinstance(record, install_lock.PinRecord) and (lock_file is None or record.path != str(lock_file)):
+            given = f"; --lock-file names {lock_file}" if lock_file is not None else ""
+            raise RecoveryError(
+                f"the unfinished transaction changed the pin file {record.path} (record {index}){given}; "
+                f"recover it with `agent-suite recover --lock-file {record.path}` if that is your pin file",
+                journal.paths.journal, [record.path])
 
 
 def _path_state(value: object, backup: bool = False) -> dict[str, Any]:
@@ -702,6 +830,13 @@ def _discard_staged(path: Path, transaction: str) -> None:
     staged = _staged(path, transaction)
     if os.path.islink(staged):
         os.unlink(staged)
+
+
+def _make_directories(paths: Paths, directory: Path) -> None:
+    try:
+        make_directories(paths, directory)
+    except UnsafePathError as error:
+        raise _Mismatch(str(error)) from None
 
 
 def _safe_ancestors(paths: Paths, path: Path) -> bool:

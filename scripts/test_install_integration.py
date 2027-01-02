@@ -10,10 +10,12 @@ are disposable, and PATH holds only Git and Python, so no model CLI is
 reachable. Expected link membership comes from the clone's Git tree, not
 from the adapters that compute it.
 
-Interruptions are injected through a `sitecustomize` module on PYTHONPATH:
-it replaces `install_transaction._checkpoint` in the installed version's
-interpreter, then either kills the process at the named stage, the way a
-crash or power loss would, or raises an I/O error there.
+Interruptions are injected through a `sitecustomize` module in a disposable
+virtual environment's site-packages, since installed versions run with
+`-E -s` and ignore PYTHONPATH: it replaces `install_transaction._checkpoint`
+in the installed version's interpreter, then either kills the process at
+the named stage, the way a crash or power loss would, or raises an I/O
+error there.
 """
 
 from __future__ import annotations
@@ -39,8 +41,12 @@ MODEL_CLIS = ("claude", "codex", "gemini", "antigravity")
 KILLED = 137
 PERSONAL = b"synthetic personal content 0123\n"
 
-CRASH_HOOK = textwrap.dedent('''\
-    """Test-only: replace install_transaction._checkpoint to fail at one stage."""
+# Test-only interpreter hooks, installed as `sitecustomize` in a throwaway virtual
+# environment (`CrashInterpreter`). AGENT_SUITE_TEST_FAIL_AT fails one transaction
+# stage; AGENT_SUITE_TEST_UPSTREAM points the revision store at a local repository,
+# since the installer reads no user Git configuration that could redirect it.
+HOOK_PREAMBLE = textwrap.dedent('''\
+    """Test-only: fail one installer stage, or point the revision store at a local upstream."""
     import errno
     import importlib.abc
     import importlib.machinery
@@ -49,9 +55,10 @@ CRASH_HOOK = textwrap.dedent('''\
 
     STAGE = os.environ.get("AGENT_SUITE_TEST_FAIL_AT")
     MODE = os.environ.get("AGENT_SUITE_TEST_FAIL_MODE", "kill")
+    UPSTREAM = os.environ.get("AGENT_SUITE_TEST_UPSTREAM")
 
 
-    def checkpoint(stage):
+    def fail(stage):
         if stage != STAGE:
             return
         if MODE == "kill":
@@ -61,9 +68,28 @@ CRASH_HOOK = textwrap.dedent('''\
         raise OSError(errno.EIO, "injected failure at " + stage)
 
 
+    def patch_transaction(module):
+        module._checkpoint = fail
+
+
+    def patch_versions(module):
+        if not UPSTREAM:
+            return
+        store = module.RevisionStore
+
+        class RevisionStore(store):
+            def __init__(self, paths, repository=UPSTREAM, *, approved=UPSTREAM):
+                super().__init__(paths, repository, approved=approved)
+
+        module.RevisionStore = RevisionStore
+''')
+HOOK_FINDER = textwrap.dedent('''\
+
+
     class Finder(importlib.abc.MetaPathFinder):
         def find_spec(self, name, path, target=None):
-            if name != "install_transaction":
+            patch = PATCHES.get(name)
+            if patch is None:
                 return None
             spec = importlib.machinery.PathFinder.find_spec(name, path)
             if spec is None:
@@ -72,15 +98,20 @@ CRASH_HOOK = textwrap.dedent('''\
 
             def exec_module(module):
                 execute(module)
-                module._checkpoint = checkpoint
+                patch(module)
 
             spec.loader.exec_module = exec_module
             return spec
 
 
-    if STAGE:
+    if STAGE or UPSTREAM:
         sys.meta_path.insert(0, Finder())
 ''')
+CRASH_HOOK = HOOK_PREAMBLE + textwrap.dedent('''\
+
+
+    PATCHES = {"install_transaction": patch_transaction, "install_versions": patch_versions}
+''') + HOOK_FINDER
 
 
 def git(cwd: Path, *args: str) -> str:
@@ -91,9 +122,34 @@ def git(cwd: Path, *args: str) -> str:
         raise AssertionError(f"git {' '.join(args)} failed: {error.stderr}") from None
 
 
+class CrashInterpreter:
+    """Virtual environments whose site-packages hold a crash hook, one per hook, shared by every test.
+
+    The installer runs every version with `-E -s`, so a hook on PYTHONPATH
+    never reaches it; an interpreter first on PATH with the hook installed does.
+    """
+
+    directory: tempfile.TemporaryDirectory | None = None
+    made: dict[str, Path] = {}
+
+    @classmethod
+    def get(cls, hook: str = CRASH_HOOK) -> Path:
+        if cls.directory is None:
+            cls.directory = tempfile.TemporaryDirectory()
+        if hook not in cls.made:
+            venv = Path(os.path.realpath(cls.directory.name)) / f"venv{len(cls.made)}"
+            subprocess.run([sys.executable, "-m", "venv", "--without-pip", str(venv)], check=True)
+            site = subprocess.run([str(venv / "bin/python3"), "-c", "import site; print(site.getsitepackages()[0])"],
+                                  capture_output=True, text=True, check=True).stdout.strip()
+            (Path(site) / "sitecustomize.py").write_text(hook)
+            cls.made[hook] = venv / "bin"
+        return cls.made[hook]
+
+
 def tearDownModule() -> None:
-    if Template.directory is not None:
-        Template.directory.cleanup()
+    for holder in (Template, CrashInterpreter):
+        if holder.directory is not None:
+            holder.directory.cleanup()
 
 
 def tree(root: Path) -> dict[str, tuple]:
@@ -156,7 +212,9 @@ class Installation(unittest.TestCase):
     # ------------------------------------------------------------ running
 
     def run_script(self, script: Path, *argv: str, environ: dict | None = None) -> subprocess.CompletedProcess:
-        return subprocess.run([sys.executable, str(script), *argv], env=environ or self.environ,
+        environ = environ or self.environ
+        python = shutil.which("python3", path=environ["PATH"]) or sys.executable
+        return subprocess.run([python, str(script), *argv], env=environ,
                               cwd=self.root, capture_output=True, text=True, check=False)
 
     def bootstrap(self, *argv: str, environ: dict | None = None) -> subprocess.CompletedProcess:
@@ -169,10 +227,7 @@ class Installation(unittest.TestCase):
                               capture_output=True, text=True, check=False)
 
     def failing_at(self, stage: str, mode: str = "kill") -> dict:
-        hook = self.root / "hook"
-        hook.mkdir(exist_ok=True)
-        (hook / "sitecustomize.py").write_text(CRASH_HOOK)
-        return {**self.environ, "PYTHONPATH": str(hook),
+        return {**self.environ, "PATH": f"{CrashInterpreter.get()}:{self.environ['PATH']}",
                 "AGENT_SUITE_TEST_FAIL_AT": stage, "AGENT_SUITE_TEST_FAIL_MODE": mode}
 
     def report(self, result: subprocess.CompletedProcess) -> dict:
@@ -629,12 +684,10 @@ class RecoveryTest(Installation):
 
         result = self.launcher("install")
 
-        # No version was offered and none was ever committed, so only recovery runs.
-        self.assertExit(2, result)
-        self.assertIn("no suite version is materialized", result.stderr)
+        # Nothing was ever committed, so after recovery the launcher's own version installs.
+        self.assertExit(0, result)
         self.assertFalse(os.path.lexists(self.paths.journal))
-        self.assertEqual(self.suite_links(), [])
-        self.install()
+        self.assertEqual(install_state.read_manifest(self.paths).current, self.sha)
         self.assertExit(0, self.launcher("check"))
 
     def test_a_user_edit_between_the_crash_and_recovery_is_preserved_with_the_journal(self):
@@ -723,7 +776,10 @@ class ExitCodeTest(Installation):
         result = self.bootstrap("install", environ=self.failing_at("apply:1:after", mode="raise"))
 
         self.assertExit(3, result)
-        self.assertEqual(self.paths.manifest.read_bytes(), manifest)
+        # Only the exported version is recorded, before its installer ran, so recovery could dispatch to it.
+        restored = json.loads(self.paths.manifest.read_bytes())
+        self.assertEqual(restored["versions"].pop(newer)["provenance"], "local")
+        self.assertEqual(restored, json.loads(manifest))
         self.assertEqual(os.readlink(self.paths.current), str(self.paths.version(self.sha)))
         self.assertEqual(os.readlink(self.paths.cli), str(self.paths.version(self.sha)))
         self.assertFalse(os.path.lexists(self.home / ".claude/skills/zz-integration"))

@@ -63,6 +63,7 @@ from typing import Literal
 
 import install_bootstrap as ib
 import install_cli
+import install_git
 import install_lock
 import install_plan as ip
 import install_state
@@ -78,9 +79,12 @@ Provenance = Literal["upstream", "local"]
 _SHA = re.compile(r"[0-9a-f]{40}")
 _UPSTREAM_REF = "refs/agent-suite/upstream"
 _REQUESTED_REF = "refs/agent-suite/requested"
-_GIT_ENVIRONMENT = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
-                    "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_CEILING_DIRECTORIES",
-                    "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT")
+# The only configuration a cache repository may hold: what `git init --bare` writes.
+_CACHE_CONFIG = frozenset({"core.repositoryformatversion", "core.filemode", "core.bare", "core.ignorecase",
+                           "core.precomposeunicode", "core.logallrefupdates"})
+# Files that would make the cache read objects or history from somewhere else.
+_CACHE_REDIRECTS = ("objects/info/alternates", "objects/info/http-alternates", "info/grafts", "shallow",
+                    "commondir", "config.worktree")
 
 
 class VersionError(ib.BootstrapError):
@@ -241,16 +245,22 @@ class RevisionStore:
         return result.returncode == 0
 
     def _open_cache(self) -> Path:
-        """The cache repository, rebuilt when it is missing, shallow or not a bare repository."""
+        """The cache repository, rebuilt unless it is a plain bare repository only the installer configured.
+
+        Git ignores replace refs, grafts and commit graphs under the
+        installer's policy (`install_git`); configuration or alternates
+        planted here could still redirect a fetch, so such a cache is
+        discarded and fetched again.
+        """
         cache = self.cache
         if _is_usable_cache(cache):
             return cache
+        ib._make_directories(self.paths, cache.parent, 0o700)
         if os.path.lexists(cache):
             if cache.is_symlink() or not cache.is_dir():
                 os.unlink(cache)
             else:
                 ib.remove_tree(cache)
-        cache.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         staging = cache.parent / f".staging-{cache.name}-{secrets.token_hex(8)}"
         try:
             created = _git(None, "init", "--quiet", "--bare", str(staging))
@@ -419,11 +429,12 @@ class Survey:
 
 
 def survey(paths: Paths, manifest: Manifest, *, keep: int = KEEP_PREVIOUS,
-           writers: Iterable[str] = ()) -> Survey:
+           writers: Iterable[str] = (), pinned: str | None = None) -> Survey:
     """What `prune` would keep, remove, forget and skip. Reads only; needs no lock or network.
 
     `writers` names installer revisions that must survive, such as the one
-    running; the writer of an unfinished journal is always protected.
+    running; the writer of an unfinished journal is always protected, and so
+    is `pinned`, the revision a given pin file names.
     """
     if keep < 0:
         raise ValueError("keep must not be negative")
@@ -439,6 +450,8 @@ def survey(paths: Paths, manifest: Manifest, *, keep: int = KEEP_PREVIOUS,
         protect(sha, "recent activation")
     protect(_version_named(paths, paths.current), "current link")
     protect(_version_named(paths, paths.cli), "cli")
+    protect(pinned, "pinned")
+    protect(manifest.promotion, "pending CLI promotion")
     for writer in writers:
         protect(writer, "running installer")
     pending = it.pending_recovery(paths)
@@ -474,7 +487,7 @@ def survey(paths: Paths, manifest: Manifest, *, keep: int = KEEP_PREVIOUS,
     return Survey(tuple(statuses))
 
 
-def prune(tx: it.Session, *, keep: int = KEEP_PREVIOUS) -> Survey:
+def prune(tx: it.Session, *, keep: int = KEEP_PREVIOUS, pinned: str | None = None) -> Survey:
     """Remove verified inactive versions and drop their records; return the survey it acted on.
 
     Each directory is first renamed aside within the version store, so a
@@ -484,7 +497,7 @@ def prune(tx: it.Session, *, keep: int = KEEP_PREVIOUS) -> Survey:
     renamed-aside directory, which it removes.
     """
     _discard_pruned(tx.paths)
-    found = survey(tx.paths, tx.manifest, keep=keep, writers=(tx.writer.revision,))
+    found = survey(tx.paths, tx.manifest, keep=keep, writers=(tx.writer.revision,), pinned=pinned)
     for sha in found.of(REMOVE):
         aside = tx.paths.versions / f"{_PRUNING}{sha}-{secrets.token_hex(8)}"
         os.rename(tx.paths.version(sha), aside)
@@ -526,16 +539,22 @@ def _version_named(paths: Paths, path: Path) -> str | None:
 def _is_usable_cache(cache: Path) -> bool:
     if cache.is_symlink() or not cache.is_dir():
         return False
+    if any(os.path.lexists(cache / name) for name in _CACHE_REDIRECTS):
+        return False
+    config = cache / "config"
+    if config.is_symlink() or not config.is_file():
+        return False
+    listing = install_git.run(["config", "--file", str(config), "--no-includes", "--name-only", "--list", "-z"])
+    keys = {key.lower() for key in listing.stdout.decode(errors="replace").split("\0") if key}
+    if listing.returncode != 0 or not keys <= {key.lower() for key in _CACHE_CONFIG}:
+        return False
     result = _git(cache, "rev-parse", "--is-bare-repository", "--is-shallow-repository")
     return result.returncode == 0 and result.stdout.split() == [b"true", b"false"]
 
 
 def _git(git_dir: Path | None, *args: str) -> subprocess.CompletedProcess:
-    """Run Git against `git_dir` exactly, never a repository found by searching upward."""
-    environ = {k: v for k, v in os.environ.items() if k not in _GIT_ENVIRONMENT}
-    environ["GIT_TERMINAL_PROMPT"] = "0"
-    prefix = ["git"] if git_dir is None else ["git", f"--git-dir={git_dir}"]
-    return subprocess.run([*prefix, *args], capture_output=True, env=environ, check=False)
+    """Run Git against `git_dir` exactly, under the installer's Git policy, with network access."""
+    return install_git.run(args, git_dir=git_dir, network=True)
 
 
 def _detail(result: subprocess.CompletedProcess) -> str:

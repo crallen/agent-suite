@@ -10,8 +10,14 @@ Standard library only, Python 3.12+.
 `resolve_paths` canonicalizes HOME and each XDG root once; every other
 location derives from those roots. `read_manifest` returns None when no
 manifest exists and raises `StateError` for anything it cannot read exactly:
-malformed JSON, a wrong shape, or a schema version other than
-`STATE_SCHEMA_VERSION` (`IncompatibleStateError`). It never guesses.
+malformed JSON, a wrong shape, or a schema version outside
+`READABLE_SCHEMAS` (`IncompatibleStateError`). It never guesses.
+
+Schema 2 records every retained version's tree digest. Schema 1, written by
+the first standalone installer, recorded provenance alone; it reads with
+each missing digest as None, and `write_manifest` only ever writes schema 2,
+so a manifest with an unknown digest cannot be written. The transaction
+session migrates schema 1 once, under the lock (`install_transaction`).
 """
 
 from __future__ import annotations
@@ -24,12 +30,14 @@ import fcntl
 import json
 import os
 import re
+import stat
 import tempfile
 from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Any, Literal
 
-STATE_SCHEMA_VERSION = 1
+STATE_SCHEMA_VERSION = 2  # the schema this installer writes
+READABLE_SCHEMAS = (1, 2)
 
 HARNESSES = ("claude", "codex", "antigravity")
 # A link's type records what its resolved target must be, so verification
@@ -59,7 +67,7 @@ class IncompatibleStateError(StateError):
         self.found = found
         super().__init__(
             f"{path}: state schema version {found!r} is not supported "
-            f"(this installer reads version {STATE_SCHEMA_VERSION})")
+            f"(this installer reads versions {', '.join(map(str, READABLE_SCHEMAS))})")
 
 
 class PathConfigError(Exception):
@@ -68,6 +76,10 @@ class PathConfigError(Exception):
 
 class LockHeldError(Exception):
     """Another installer operation holds the operation lock."""
+
+
+class UnsafePathError(Exception):
+    """A storage ancestor is not a real directory, so the suite does not write through it."""
 
 
 # ---------------------------------------------------------------- locations
@@ -199,7 +211,7 @@ class VersionRecord:
     """
 
     provenance: Literal["upstream", "local"]
-    digest: str  # "sha256:<64 hex>"
+    digest: str | None  # "sha256:<64 hex>"; None only as read from a schema 1 manifest
 
 
 @dataclasses.dataclass(frozen=True)
@@ -225,6 +237,9 @@ class Manifest:
     harnesses: Mapping[str, HarnessRecord] = dataclasses.field(default_factory=dict)
     current: str | None = None
     history: tuple[Activation, ...] = ()
+    # A version handed an operation whose installer is not yet the CLI: kept from pruning,
+    # and the only version a later update may promote to the CLI. Schema 2 only.
+    promotion: str | None = None
 
 
 def empty_manifest() -> Manifest:
@@ -273,6 +288,16 @@ def retained_activations(manifest: Manifest, previous: int) -> tuple[str, ...]:
     return tuple(kept)
 
 
+def state_schema(paths: Paths) -> int | None:
+    """The schema version the recorded manifest declares; None without one or when it cannot be read."""
+    try:
+        data = json.loads(paths.manifest.read_bytes())
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    version = data.get("schema_version") if isinstance(data, dict) else None
+    return version if type(version) is int else None
+
+
 def read_manifest(paths: Paths) -> Manifest | None:
     """The recorded manifest, or None when none exists. Raises StateError otherwise."""
     path = paths.manifest
@@ -316,6 +341,7 @@ def manifest_to_json(manifest: Manifest) -> dict[str, Any]:
         "harnesses": {name: {"mode": h.mode, "source": h.source} for name, h in sorted(manifest.harnesses.items())},
         "current": manifest.current,
         "history": [{"revision": a.revision, "activated_at": a.activated_at} for a in manifest.history],
+        "promotion": manifest.promotion,
     }
 
 
@@ -324,10 +350,10 @@ def manifest_from_json(data: object, path: Path) -> Manifest:
     if not isinstance(data, dict):
         raise StateError(f"{path}: state must be a JSON object")
     version = data.get("schema_version")
-    if type(version) is not int or version != STATE_SCHEMA_VERSION:
+    if type(version) is not int or version not in READABLE_SCHEMAS:
         raise IncompatibleStateError(path, version)
     try:
-        return _parse_manifest(data)
+        return _parse_manifest(data, version)
     except _Malformed as error:
         raise StateError(f"{path}: malformed state: {error}") from None
 
@@ -336,15 +362,20 @@ class _Malformed(Exception):
     pass
 
 
-def _parse_manifest(data: dict[str, Any]) -> Manifest:
-    _keys(data, {"schema_version", "entries", "versions", "harnesses", "current", "history"}, "manifest")
+def _parse_manifest(data: dict[str, Any], schema: int = STATE_SCHEMA_VERSION) -> Manifest:
+    keys = {"schema_version", "entries", "versions", "harnesses", "current", "history"}
+    _keys(data, keys if schema == 1 else keys | {"promotion"}, "manifest")
 
     versions: dict[str, VersionRecord] = {}
     for sha, record in _mapping(data["versions"], "versions").items():
         _sha(sha, f"versions key {sha!r}")
+        if schema == 1 and isinstance(record, dict) and "digest" not in record:
+            record = {**record, "digest": None}  # schema 1 recorded no digest: unknown until migrated
         record = _object(record, {"provenance", "digest"}, f"versions[{sha}]")
+        digest = record["digest"]
         versions[sha] = VersionRecord(_choice(record["provenance"], PROVENANCES, f"versions[{sha}].provenance"),
-                                      _digest(record["digest"], f"versions[{sha}].digest"))
+                                      None if digest is None and schema == 1
+                                      else _digest(digest, f"versions[{sha}].digest"))
 
     harnesses: dict[str, HarnessRecord] = {}
     for name, record in _mapping(data["harnesses"], "harnesses").items():
@@ -406,7 +437,13 @@ def _parse_manifest(data: dict[str, Any]) -> Manifest:
             _timestamp(record["activated_at"], f"history[{index}].activated_at"),
         ))
 
-    return Manifest(tuple(entries), versions, harnesses, current, tuple(history))
+    promotion = data.get("promotion")
+    if promotion is not None:
+        _sha(promotion, "promotion")
+        if promotion not in versions:
+            raise _Malformed(f"promotion {promotion} is not a retained version")
+
+    return Manifest(tuple(entries), versions, harnesses, current, tuple(history), promotion)
 
 
 def _keys(record: dict[str, Any], expected: set[str], where: str) -> None:
@@ -485,6 +522,32 @@ def _require_harness(value: str, where: str) -> None:
 
 
 # ---------------------------------------------------------------- writes and locking
+
+
+def make_directories(paths: Paths, directory: Path, mode: int = 0o700) -> None:
+    """Create `directory` and its missing ancestors one component at a time, never through a link.
+
+    Components below the deepest existing storage root (HOME or an XDG
+    root) are created or checked in order, each with `lstat`, so a link
+    planted anywhere on the way raises `UnsafePathError` instead of being
+    followed.
+    """
+    roots = sorted({paths.home, paths.data_home, paths.state_home, paths.cache_home},
+                   key=lambda r: len(r.parts), reverse=True)
+    candidates = [r for r in roots if directory.is_relative_to(r)]
+    if not candidates or os.path.normpath(directory) != str(directory):
+        raise UnsafePathError(f"{directory}: is outside the installer's storage roots")
+    root = next((r for r in candidates if os.path.isdir(r) and not os.path.islink(r)), None)
+    if root is None:  # a configured root outside HOME that does not exist yet
+        root = candidates[-1]
+        os.makedirs(root, mode=mode, exist_ok=True)
+    current = root
+    for part in directory.relative_to(root).parts:
+        current = current / part
+        with contextlib.suppress(FileExistsError):
+            os.mkdir(current, mode)
+        if not stat.S_ISDIR(os.lstat(current).st_mode):
+            raise UnsafePathError(f"{current}: is not a real directory; the suite does not write through it")
 
 
 def atomic_write_json(path: Path, data: object) -> None:

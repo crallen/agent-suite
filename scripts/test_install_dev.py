@@ -280,6 +280,31 @@ class Diagnose(Sandbox):
         self.assertEqual(found.checkout.changes, 2)
         self.assertTrue(found.to_json()["dirty"])
 
+    def test_status_in_the_checkout_never_runs_its_file_system_monitor(self):
+        self.enable()
+        marker = self.root / "monitor-ran"
+        monitor = self.root / "monitor.sh"
+        monitor.write_text(f"#!/bin/sh\ntouch '{marker}'\n")
+        monitor.chmod(0o755)
+        git(self.checkout, "config", "core.fsmonitor", str(monitor))
+        (self.checkout / "scratch.txt").write_text("new\n")
+        found = self.diagnosis()
+        self.assertFalse(marker.exists())
+        self.assertEqual(found.checkout.changes, 1)
+        dev.inspect_checkout(self.checkout)
+        self.assertFalse(marker.exists())
+
+    def test_a_checkout_with_a_clean_filter_is_not_inspected_for_changes(self):
+        self.enable()
+        marker = self.root / "filter-ran"
+        git(self.checkout, "config", "filter.mark.clean", f"touch '{marker}'; cat")
+        (self.checkout / ".gitattributes").write_text("*.md filter=mark\n")
+        (self.checkout / "skills/alpha/SKILL.md").write_text("edited\n")
+        found = self.diagnosis()
+        self.assertFalse(marker.exists())
+        self.assertIsNone(found.checkout.changes)
+        self.assertIsNone(found.to_json()["dirty"])
+
     def test_a_branch_switch_shows_drift_until_reconciled(self):
         self.enable()
         git(self.checkout, "switch", "--quiet", "-c", "feature")
@@ -361,6 +386,22 @@ class Disable(Sandbox):
         before = self.world()
         self.assertIsNone(self.disable().plan)
         self.assertEqual(self.world(), before)
+
+    def test_without_a_stable_version_the_remedy_is_uninstall_not_disable(self):
+        self.home = self.root / "dev-only-home"
+        self.home.mkdir()
+        self.paths = install_state.resolve_paths({"HOME": str(self.home)})
+        self.enable()
+        self.assertIsNone(self.manifest().current)
+        with self.assertRaises(dev.DevError) as raised:
+            self.disable()
+        self.assertIn("agent-suite uninstall --harness codex", str(raised.exception))
+        self.assertNotIn("dev disable", str(raised.exception))
+        os.rename(self.checkout, self.root / "moved")
+        found = self.diagnosis()
+        self.assertEqual(found.health, dev.BROKEN_OVERRIDE)
+        self.assertIn("agent-suite uninstall --harness codex", found.remedy)
+        self.assertNotIn("dev disable", found.remedy)
 
     def test_disabling_an_uninstalled_harness_is_refused(self):
         with it.session(self.paths, WRITER) as tx:

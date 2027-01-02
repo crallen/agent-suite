@@ -42,16 +42,13 @@ from typing import Any
 
 import install_bootstrap as ib
 import install_cli
+import install_git
 import install_plan as ip
 import install_transaction as it
 from install_state import HARNESSES, HarnessRecord, Manifest, Paths
 
 REQUIRED = ("skills", "platforms/claude", "scripts/validate-config.py")
 CLONE_URL = "https://github.com/crallen/agent-suite.git"
-
-_GIT_ENVIRONMENT = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
-                    "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_CEILING_DIRECTORIES",
-                    "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT", "GIT_COMMON_DIR")
 
 # Health of one harness, as `diagnose` reports it.
 HEALTHY = "healthy"
@@ -77,12 +74,12 @@ class InvalidCheckout(DevError):
 class BrokenOverride(DevError):
     """A harness in development whose checkout is missing or invalid; return to stable is offered."""
 
-    def __init__(self, harness: str, source: str, reason: str) -> None:
+    def __init__(self, harness: str, source: str, reason: str, stable: bool = True) -> None:
         self.harness = harness
         self.source = source
         self.problem = f"development checkout {source} {reason}"
         super().__init__(f"{harness} is in development on {source}, which {reason}. "
-                         f"{return_to_stable(harness)}", install_cli.EXIT_DRIFT)
+                         f"{return_to_stable(harness, stable)}", install_cli.EXIT_DRIFT)
 
 
 class OverrideBlocked(DevError):
@@ -99,9 +96,22 @@ class NotInstalled(DevError):
         super().__init__(f"{harness} is not installed", install_cli.EXIT_DRIFT)
 
 
-def return_to_stable(harness: str) -> str:
+def return_to_stable(harness: str, stable: bool = True) -> str:
+    """The way back for a harness whose override is broken; without a stable version, removal."""
+    if not stable:
+        return (f"No stable version is installed to return it to: restore the checkout and run "
+                f"`agent-suite repair --harness {harness}`, or run `agent-suite uninstall --harness {harness}` "
+                "to remove it.")
     return (f"Run `agent-suite dev disable {harness}` to return it to the stable version, or restore "
             f"the checkout and run `agent-suite repair --harness {harness}`.")
+
+
+class NoStableVersion(DevError):
+    """A development harness cannot return to stable because no stable version is installed."""
+
+    def __init__(self, harness: str) -> None:
+        super().__init__(f"{harness} cannot return to a stable version because none is installed. "
+                         f"{return_to_stable(harness, stable=False)}", install_cli.EXIT_DRIFT)
 
 
 # ---------------------------------------------------------------- checkouts
@@ -133,12 +143,13 @@ class Checkout:
     git_dir: Path            # the resolved Git directory
     revision: str | None     # HEAD's commit, None before the first commit
     branch: str | None       # None when HEAD is detached
-    changes: int             # paths with uncommitted changes, untracked included
+    changes: int | None      # paths with uncommitted changes, untracked included; None when not inspected
     nested: NestedGitDir | None
 
     @property
-    def dirty(self) -> bool:
-        return self.changes > 0
+    def dirty(self) -> bool | None:
+        """Whether it has uncommitted changes; None when its configuration would run a program to tell."""
+        return None if self.changes is None else self.changes > 0
 
     def to_json(self) -> dict[str, Any]:
         return {"root": str(self.root), "git_dir": str(self.git_dir), "revision": self.revision,
@@ -169,10 +180,12 @@ def inspect_checkout(source: Path | str) -> Checkout:
     head = _git(root, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
     revision = head.stdout.decode().strip() if head.returncode == 0 else None
     branch = _git(root, "symbolic-ref", "--quiet", "--short", "HEAD")
-    status = _git(root, "status", "--porcelain=v1", "--untracked-files=normal")
-    if status.returncode != 0:
-        raise InvalidCheckout(root, f"git status failed: {_detail(status)}")
-    changes = len(status.stdout.splitlines())  # one line per path; names with newlines are quoted
+    changes = None  # a clean filter or an include would run with status, so such a checkout is not asked
+    if not install_git.unsafe_config(git_dir):
+        status = _git(root, "status", "--porcelain=v1", "--untracked-files=normal")
+        if status.returncode != 0:
+            raise InvalidCheckout(root, f"git status failed: {_detail(status)}")
+        changes = len(status.stdout.splitlines())  # one line per path; names with newlines are quoted
     return Checkout(root, git_dir, revision or None,
                     branch.stdout.decode().strip() if branch.returncode == 0 else None,
                     changes, nested_git_dir(root, git_dir))
@@ -249,7 +262,7 @@ def reconcile(tx: it.Session, harness: str, *, verifiers: Sequence[it.Verifier] 
     if record.mode != "development":
         raise DevError(f"{harness} is not in development; repair reconciles stable harnesses",
                        install_cli.EXIT_DRIFT)
-    checkout = _override_checkout(harness, record)
+    checkout = _override_checkout(harness, record, tx.manifest.current is not None)
     plan = ip.plan(tx.paths, tx.manifest, ip.Request(install=(harness,)))
     return Change(harness, _apply(tx, plan, verifiers, now), tx.manifest, checkout)
 
@@ -264,6 +277,8 @@ def disable(tx: it.Session, harness: str, *, verifiers: Sequence[it.Verifier] = 
     record = _record(tx.manifest, harness)
     if record.mode != "development":
         return Change(harness, None, tx.manifest)
+    if tx.manifest.current is None:
+        raise NoStableVersion(harness)
     plan = plan_disable(tx.paths, tx.manifest, harness)
     return Change(harness, _apply(tx, plan, verifiers, now), tx.manifest)
 
@@ -286,14 +301,15 @@ def _record(manifest: Manifest, harness: str) -> HarnessRecord:
     return record
 
 
-def _override_checkout(harness: str, record: HarnessRecord) -> Checkout:
+def _override_checkout(harness: str, record: HarnessRecord, stable: bool = True) -> Checkout:
     assert record.source is not None
     try:
         checkout = inspect_checkout(record.source)
     except InvalidCheckout as error:
-        raise BrokenOverride(harness, record.source, f"is no longer usable: {error.reason}") from None
+        raise BrokenOverride(harness, record.source, f"is no longer usable: {error.reason}", stable) from None
     if str(checkout.root) != record.source:
-        raise BrokenOverride(harness, record.source, f"now resolves to another checkout root, {checkout.root}")
+        raise BrokenOverride(harness, record.source, f"now resolves to another checkout root, {checkout.root}",
+                             stable)
     return checkout
 
 
@@ -347,10 +363,11 @@ def diagnose(paths: Paths, manifest: Manifest, harnesses: Sequence[str] = HARNES
             found.append(_planned(paths, manifest, harness, record, manifest.current, None))
         else:
             try:
-                checkout = _override_checkout(harness, record)
+                checkout = _override_checkout(harness, record, manifest.current is not None)
             except BrokenOverride as error:
                 found.append(Diagnosis(harness, record.mode, record.source, None, BROKEN_OVERRIDE,
-                                       (error.problem,), remedy=return_to_stable(harness)))
+                                       (error.problem,),
+                                       remedy=return_to_stable(harness, manifest.current is not None)))
                 continue
             found.append(_planned(paths, manifest, harness, record, checkout.revision, checkout))
     return tuple(found)
@@ -373,11 +390,8 @@ def _planned(paths: Paths, manifest: Manifest, harness: str, record: HarnessReco
 
 
 def _git(work_tree: Path, *args: str) -> subprocess.CompletedProcess:
-    """Run a read-only Git command in `work_tree`, never taking optional locks or prompting."""
-    environ = {k: v for k, v in os.environ.items() if k not in _GIT_ENVIRONMENT}
-    environ.update(GIT_OPTIONAL_LOCKS="0", GIT_TERMINAL_PROMPT="0")
-    return subprocess.run(["git", "--no-optional-locks", "-C", str(work_tree), *args],
-                          capture_output=True, env=environ, check=False)
+    """Run a local, read-only Git command in `work_tree` under the installer's Git policy."""
+    return install_git.run(args, work_tree=work_tree)
 
 
 def _detail(result: subprocess.CompletedProcess) -> str:

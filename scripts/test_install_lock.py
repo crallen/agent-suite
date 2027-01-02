@@ -289,7 +289,7 @@ class RecoverPinTest(PinSandbox):
                 self.doCleanups()
                 self.setUp()
                 self.crash_pin_tx(stage)
-                with it.session(self.paths, WRITER):
+                with it.session(self.paths, WRITER, lock_file=self.lock):
                     pass
                 committed = stage in ("commit:after-manifest", "commit:after-journal")
                 self.assertPin(REVISION_2 if committed else REVISION_1)
@@ -298,7 +298,7 @@ class RecoverPinTest(PinSandbox):
     def test_a_crash_after_creating_the_lock_file_removes_it(self):
         self.lock.unlink()
         self.crash_pin_tx("pin:after")
-        self.assertEqual(it.recover(self.paths, WRITER), "restored")
+        self.assertEqual(it.recover(self.paths, WRITER, lock_file=self.lock), "restored")
         self.assertFalse(os.path.lexists(self.lock))
 
     def test_a_staged_pin_left_by_a_crash_is_discarded(self):
@@ -306,14 +306,14 @@ class RecoverPinTest(PinSandbox):
         transaction = json.loads(self.paths.journal.read_text())["transaction"]
         staged = self.dotfiles / f".agent-suite.lock.agent-suite-{transaction}.tmp"
         staged.write_text(il.Pin(REVISION_2).to_text())
-        self.assertEqual(it.recover(self.paths, WRITER), "restored")
+        self.assertEqual(it.recover(self.paths, WRITER, lock_file=self.lock), "restored")
         self.assertPin(REVISION_1)
 
     def test_an_already_restored_pin_is_left_alone(self):
         self.crash_pin_tx("pin:after")
         self.lock.write_text(pin_text())  # the owner put it back by hand
         self.lock.chmod(0o600)
-        self.assertEqual(it.recover(self.paths, WRITER), "restored")
+        self.assertEqual(it.recover(self.paths, WRITER, lock_file=self.lock), "restored")
         self.assertEqual(stat.S_IMODE(self.lock.stat().st_mode), 0o600)
         self.assertPin(REVISION_1)
 
@@ -337,7 +337,7 @@ class RecoverPinTest(PinSandbox):
                 after_change = (os.path.lexists(self.lock), os.path.islink(self.lock),
                                 self.lock.read_bytes() if self.lock.exists() else None)
                 with self.assertRaises(it.RecoveryError) as caught:
-                    with it.session(self.paths, WRITER):
+                    with it.session(self.paths, WRITER, lock_file=self.lock):
                         self.fail("a session must not start before recovery")
                 self.assertEqual(caught.exception.exit_code, 4)
                 self.assertIn(str(self.lock), caught.exception.affected)
@@ -354,7 +354,7 @@ class RecoverPinTest(PinSandbox):
         self.dotfiles.symlink_to(self.root / "decoy")
         (self.root / "decoy/agent-suite.lock").write_text(il.Pin(REVISION_2).to_text())
         with self.assertRaises(it.RecoveryError) as caught:
-            it.recover(self.paths, WRITER)
+            it.recover(self.paths, WRITER, lock_file=self.lock)
         self.assertIn(str(self.lock), caught.exception.affected)
         self.assertEqual((self.root / "decoy/agent-suite.lock").read_text(), il.Pin(REVISION_2).to_text())
 
@@ -362,9 +362,9 @@ class RecoverPinTest(PinSandbox):
         self.crash_pin_tx("pin:after")
         self.lock.write_text(pin_text(revision=REVISION_3))
         with self.assertRaises(it.RecoveryError):
-            it.recover(self.paths, WRITER)
+            it.recover(self.paths, WRITER, lock_file=self.lock)
         self.lock.write_text(pin_text())
-        self.assertEqual(it.recover(self.paths, WRITER), "restored")
+        self.assertEqual(it.recover(self.paths, WRITER, lock_file=self.lock), "restored")
         self.assertNoJournal()
 
     def test_diagnostics_name_the_lock_file(self):
@@ -377,7 +377,7 @@ class RecoverPinTest(PinSandbox):
         journal["records"][-1]["before"]["text"] = pin_text(revision=REVISION_3)
         self.paths.journal.write_text(json.dumps(journal))
         with self.assertRaisesRegex(it.RecoveryError, "digest does not match"):
-            it.recover(self.paths, WRITER)
+            it.recover(self.paths, WRITER, lock_file=self.lock)
         self.assertPin(REVISION_2)
 
 

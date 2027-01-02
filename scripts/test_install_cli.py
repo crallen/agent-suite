@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import io
+import dataclasses
 import json
 import os
 import stat
@@ -162,6 +163,65 @@ class InstallTest(Sandbox):
                          [("real-entry", str(self.home / ".codex/AGENTS.md"))])
         self.assertNotIn(PRIVATE, json.dumps(report))
         self.assertEqual(self.without_storage(snapshot(self.root)), self.without_storage(before))
+
+
+class DefaultHarnessTest(Sandbox):
+    def test_install_without_harness_options_keeps_to_the_installed_harnesses(self):
+        self.assertExit(0, self.cli("install", "--harness", "codex"))
+        code, report = self.cli_json("install", version=SHA_B)
+        self.assertEqual(code, 0)
+        self.assertEqual(report["harnesses"], ["codex"])
+        self.assertEqual(set(install_state.read_manifest(self.paths).harnesses), {"codex"})
+        self.assertFalse(os.path.lexists(self.home / ".claude"))
+        self.assertFalse(os.path.lexists(self.home / ".gemini"))
+
+    def test_a_fresh_install_without_harness_options_installs_all(self):
+        self.install_all()
+        self.assertEqual(set(install_state.read_manifest(self.paths).harnesses), {"claude", "codex", "antigravity"})
+
+    def test_a_switch_of_current_is_reported(self):
+        self.assertExit(0, self.cli("install", "--harness", "codex"))
+        code, out, _ = self.cli("install", version=SHA_B)
+        self.assertEqual(code, 0)
+        self.assertIn(f"current {SHA_A} -> {SHA_B}", out)
+
+
+class StorageFailureTest(Sandbox):
+    def test_an_unwritable_lock_is_a_clean_exit_2(self):
+        error = PermissionError(13, "Permission denied", str(self.paths.lock))
+        with mock.patch.object(it, "operation_lock", side_effect=error):
+            code, _, err = self.cli("install", "--harness", "codex")
+        self.assertEqual(code, 2)
+        self.assertIn("Permission denied", err)
+        self.assertIn("nothing was changed", err)
+        self.assertIsNone(install_state.read_manifest(self.paths))
+
+    def test_a_journal_that_cannot_be_written_changes_nothing(self):
+        with mock.patch.object(it, "atomic_write_json", side_effect=OSError(28, "No space left on device")):
+            code, _, err = self.cli("install")
+        self.assertEqual(code, 3)
+        self.assertIn("No space left on device", err)
+        self.assertFalse(self.settings.exists())  # the seed was removed again
+        self.assertFalse(os.path.lexists(self.home / ".codex/skills"))
+        with mock.patch.object(it, "atomic_write_json", side_effect=OSError(28, "No space left on device")):
+            self.assertExit(2, self.cli("install", "--harness", "codex"))
+
+
+class RecoverCommandTest(Sandbox):
+    def test_recover_finishes_an_interrupted_transaction(self):
+        def crash(stage: str) -> None:
+            if stage == "apply:3:after":
+                raise Crash(stage)
+        with mock.patch.object(it, "_checkpoint", crash), self.assertRaises(Crash):
+            self.cli("install", "--harness", "codex")
+        code, _, err = self.cli("check")
+        self.assertEqual(code, 1)
+        self.assertIn("agent-suite recover", err)
+        code, out, _ = self.cli("recover")
+        self.assertEqual(code, 0)
+        self.assertIn("rolled back", out)
+        self.assertIsNone(it.pending_recovery(self.paths))
+        self.assertIn("no unfinished transaction", self.cli("recover")[1])
 
 
 class DryRunTest(Sandbox):
@@ -333,7 +393,7 @@ class RecoveryTest(Sandbox):
         self.crash_install()
         code, _, err = self.cli("install", version=None)
         self.assertEqual(code, 2)
-        self.assertIn("no suite version is materialized", err)
+        self.assertIn("no suite version is installed", err)
         self.assertIsNone(it.pending_recovery(self.paths))
 
     def test_a_journal_from_another_installer_needs_manual_recovery(self):
@@ -411,7 +471,7 @@ class UsageTest(Sandbox):
         result = subprocess.run([sys.executable, str(SCRIPT), "install", "--json"], env=environ,
                                 capture_output=True, text=True, check=False)
         self.assertEqual(result.returncode, 2, result.stderr)
-        self.assertIn("no suite version is materialized", json.loads(result.stdout)["errors"][0])
+        self.assertIn("no suite version is installed", json.loads(result.stdout)["errors"][0])
         self.assertFalse((self.root / "empty-home").exists())
 
 
@@ -479,7 +539,7 @@ class Versions(Sandbox):
             return self.cli(*argv, version=handoff, writer=writer)[0]
         return run
 
-    def give_installer(self, sha: str, min_schema: int = 1, max_schema: int = 1) -> None:
+    def give_installer(self, sha: str, min_schema: int = 1, max_schema: int = 2) -> None:
         """Make a synthetic version carry an installer's static files."""
         root = self.paths.version(sha)
         write(root / "install-meta.json", json.dumps({"min_state_schema": min_schema, "max_state_schema": max_schema}))
@@ -518,6 +578,28 @@ class UpdateTest(Versions):
         self.assertEqual(code, 0)
         self.assertIn("up to date", out)
         self.assertEqual(snapshot(self.root), before)
+
+    def test_an_up_to_date_installation_with_drift_is_reported_not_healthy(self):
+        self.install_all()
+        self.pin(SHA_A)
+        (self.home / ".codex/AGENTS.md").unlink()
+        before = snapshot(self.root)
+        code, out, err = self.update_to(SHA_A)
+        self.assertEqual(code, 1, err)
+        self.assertNotIn("healthy", out)
+        self.assertIn("agent-suite repair", out + err)
+        self.assertEqual(snapshot(self.root), before)
+
+    def test_an_up_to_date_version_whose_recorded_digest_differs_is_reported(self):
+        self.install_all()
+        self.pin(SHA_A)
+        manifest = self.manifest()
+        install_state.write_manifest(self.paths, dataclasses.replace(
+            manifest, versions={SHA_A: install_state.VersionRecord("upstream", "sha256:" + "0" * 64)}))
+        code, out, err = self.update_to(SHA_A)
+        self.assertEqual(code, 1, err)
+        self.assertNotIn("healthy", out)
+        self.assertIn("recorded digest", out + err)
 
     def test_a_dry_run_compares_pinned_installed_and_candidate_and_writes_nothing(self):
         self.install_all()
@@ -575,6 +657,38 @@ class UpdateTest(Versions):
         self.assertTrue(self.paths.launcher.is_file())
         self.assertIn("now runs the installer", err)
 
+    def test_a_prune_while_a_candidate_is_handed_over_keeps_the_candidate(self):
+        self.install_all()
+        ib.point_cli(self.paths, SHA_A)
+        self.give_installer(SHA_B)
+        candidate = self.candidate_runner()
+
+        def runner(root, argv, environ, *, handoff=None):
+            self.assertExit(0, self.cli("prune", version=None))  # another process, before the child locks
+            return candidate(root, argv, environ, handoff=handoff)
+
+        code, _, err = self.cli("update", version=None,
+                                services=self.services(FakeStore(self.paths, SHA_B), runner))
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.manifest().current, SHA_B)
+        self.assertIsNone(self.manifest().promotion)
+
+    def test_after_rolling_back_the_next_update_never_demotes_the_cli(self):
+        self.give_installer(SHA_A)
+        self.give_installer(SHA_B)
+        self.install_all()
+        ib.point_cli(self.paths, SHA_A)
+        self.assertExit(0, self.cli("update", version=None,
+                                    services=self.services(FakeStore(self.paths, SHA_B), self.candidate_runner())))
+        self.assertEqual(os.readlink(self.paths.cli), str(self.paths.version(SHA_B)))
+        self.assertExit(0, self.cli("rollback", version=None))
+        self.assertEqual(self.manifest().current, SHA_A)
+
+        code, out, err = self.cli("update", version=None, services=self.services(FakeStore(self.paths, SHA_A)))
+        self.assertEqual(code, 0, err)
+        self.assertIn("up to date", out)
+        self.assertEqual(os.readlink(self.paths.cli), str(self.paths.version(SHA_B)))
+
     def test_a_failed_candidate_keeps_the_previous_cli(self):
         self.install_all()
         ib.point_cli(self.paths, SHA_A)
@@ -599,10 +713,26 @@ class UpdateTest(Versions):
         self.assertEqual(os.readlink(self.paths.cli), str(self.paths.version(SHA_A)))
         self.assertIn(f"rollback target {SHA_A} does not verify", err)
 
+    def test_the_cli_is_not_promoted_while_a_rollback_target_cannot_be_planned(self):
+        self.install_all()
+        ib.point_cli(self.paths, SHA_A)
+        self.give_installer(SHA_B)
+        (self.paths.version(SHA_A) / "skills/broken").mkdir()  # a skill without SKILL.md: no inventory
+        manifest = self.manifest()
+        record = install_state.VersionRecord("upstream", ib.tree_digest(self.paths.version(SHA_A)))
+        install_state.write_manifest(self.paths, dataclasses.replace(
+            manifest, versions={**manifest.versions, SHA_A: record}))
+        code, _, err = self.cli("update", version=None,
+                                services=self.services(FakeStore(self.paths, SHA_B), self.candidate_runner()))
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.manifest().current, SHA_B)
+        self.assertEqual(os.readlink(self.paths.cli), str(self.paths.version(SHA_A)))
+        self.assertIn(f"rollback target {SHA_A} cannot be activated", err)
+
     def test_a_candidate_that_cannot_read_the_state_has_only_its_content_activated(self):
         self.install_all()
         ib.point_cli(self.paths, SHA_A)
-        self.give_installer(SHA_B, min_schema=2, max_schema=2)
+        self.give_installer(SHA_B, min_schema=3, max_schema=3)
         code, out, err = self.cli("update", version=None, services=self.services(FakeStore(self.paths, SHA_B)))
         self.assertEqual(code, 0, err)
         self.assertEqual(self.manifest().current, SHA_B)
@@ -644,6 +774,31 @@ class RollbackCommandTest(Versions):
         self.assertEqual(code, 0, err)
         self.assertEqual((self.manifest().current, self.pinned()), (SHA_A, SHA_A))
         self.assertEqual(self.manifest().versions[SHA_A].provenance, "upstream")
+
+    def test_a_recorded_upstream_version_is_rechecked_before_it_is_pinned(self):
+        manifest = self.manifest()
+        install_state.write_manifest(self.paths, dataclasses.replace(manifest, versions={
+            **manifest.versions, SHA_A: install_state.VersionRecord("upstream", manifest.versions[SHA_A].digest)}))
+        code, _, err = self.cli("rollback", "--lock-file", str(self.lock), version=None,
+                                services=self.services(FakeStore(self.paths, SHA_B)))  # A is not on the branch
+        self.assertEqual(code, 1, err)
+        self.assertIn("not on the default branch", err)
+        self.assertEqual((self.manifest().current, self.pinned()), (SHA_B, SHA_B))
+
+    def test_offline_a_recorded_upstream_version_is_pinned_on_its_record(self):
+        manifest = self.manifest()
+        install_state.write_manifest(self.paths, dataclasses.replace(manifest, versions={
+            **manifest.versions, SHA_A: install_state.VersionRecord("upstream", manifest.versions[SHA_A].digest)}))
+
+        class Offline(FakeStore):
+            def retrieve(self, revision, **kwargs):
+                raise iv.RevisionUnavailable("cannot fetch the default branch")
+
+        code, out, err = self.cli("rollback", "--lock-file", str(self.lock), version=None,
+                                  services=self.services(Offline(self.paths, SHA_B)))
+        self.assertEqual(code, 0, err)
+        self.assertEqual((self.manifest().current, self.pinned()), (SHA_A, SHA_A))
+        self.assertIn("recorded upstream provenance", out + err)
 
     def test_a_local_version_off_the_default_branch_is_never_pinned(self):
         code, _, err = self.cli("rollback", "--lock-file", str(self.lock), version=None,
@@ -771,6 +926,17 @@ class VersionsCommandTest(Versions):
         self.assertNotIn(SHA_A, self.manifest().versions)
         self.assertTrue(all(self.paths.version(sha).is_dir() for sha in self.SHAS))
 
+    def test_prune_and_versions_with_the_lock_file_protect_the_pinned_version(self):
+        self.pin(SHA_A)
+        code, report = self.cli_json("versions", "--lock-file", str(self.lock), version=None)
+        listed = {v["revision"]: v for v in report["versions"]}
+        self.assertEqual((listed[SHA_A]["action"], listed[SHA_A]["reasons"]), ("keep", ["pinned"]))
+        code, report = self.cli_json("prune", "--dry-run", "--lock-file", str(self.lock), version=None)
+        self.assertEqual([v["revision"] for v in report["versions"] if v["action"] == "remove"], [])
+        self.assertExit(0, self.cli("prune", "--lock-file", str(self.lock), version=None))
+        self.assertTrue(self.paths.version(SHA_A).is_dir())
+        self.assertIn(SHA_A, self.manifest().versions)
+
 
 class DevCommandTest(Versions):
     def setUp(self) -> None:
@@ -792,6 +958,19 @@ class DevCommandTest(Versions):
         self.assertEqual(self.manifest().harnesses["codex"].mode, "stable")
         self.assertFalse(os.path.lexists(self.home / ".codex/skills/dev-only"))
         self.assertEqual(self.lock.read_bytes(), pin)
+
+    def test_enabling_an_uninstalled_claude_seeds_and_verifies_its_settings(self):
+        self.assertExit(0, self.cli("uninstall", "--harness", "claude", version=None))
+        settings = self.home / ".claude/settings.json"
+        settings.unlink()
+        code, report = self.cli_json("dev", "enable", "claude", "--source", str(self.checkout), version=None)
+        self.assertEqual(code, 0, report)
+        self.assertEqual(stat.S_IMODE(settings.stat().st_mode), 0o600)
+        self.assertEqual([(s["harness"], s["seeded"]) for s in report["settings"]], [("claude", True)])
+        self.assertExit(0, self.cli("check", "--harness", "claude", version=None))
+        settings.unlink()
+        self.assertExit(0, self.cli("dev", "disable", "claude", version=None))
+        self.assertTrue(settings.exists())
 
     def test_enable_dry_run_writes_nothing(self):
         before = snapshot(self.home)
