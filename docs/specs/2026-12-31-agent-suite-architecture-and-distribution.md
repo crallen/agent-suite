@@ -696,7 +696,7 @@ callers. Keep existing installs functional and pass dotfiles CI.
 
 #### Phase 2 — Standalone installer (agent-suite)
 
-- [ ] **6. Define paths and state.** Create `scripts/install_state.py` for XDG paths, versioned manifests, activation records, operation locking and atomic state writes. Test malformed state and isolated homes in `scripts/test_install_state.py`.
+- [x] **6. Define paths and state.** Create `scripts/install_state.py` for XDG paths, versioned manifests, activation records, operation locking and atomic state writes. Test malformed state and isolated homes in `scripts/test_install_state.py`.
 - [ ] **7. Describe harness destinations.** Create `scripts/install_harnesses.py` to derive all three adapters' desired entries from canonical and platform views. Test individual Claude skill and agent links, writable runtime children, membership and mixed personal directories in `scripts/test_install_harnesses.py`.
 - [ ] **8. Plan reconciliation** (blocked by 6, 7). Create `scripts/install_plan.py` to compare desired, actual and owned entries. Test deterministic dry runs, conflicts, redirected ancestors, missing sources and verified removals in `scripts/test_install_plan.py`.
 - [ ] **9. Apply and recover plans** (blocked by 8). Create `scripts/install_transaction.py` to lock, journal, recheck ownership, atomically replace, verify and recover entries. Inject interruptions at every mutation stage in `scripts/test_install_transaction.py`.
