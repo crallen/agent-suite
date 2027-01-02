@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import dataclasses
 import importlib.util
 import io
 import json
@@ -51,6 +52,7 @@ def load_script(filename: str):
 run_evals = load_script("run-evals.py")
 
 import eval_harness as h
+import eval_reporting
 import eval_results
 import eval_scoring
 
@@ -1980,10 +1982,10 @@ class CombinedTest(unittest.TestCase):
         other.append(eval_scoring.Row("6", bad, good, initial="FIXED"))
         rows.append(eval_scoring.Row("6", good, good))
         results = {"codex": (other, []), "claude": (rows, [])}
-        self.assertEqual(run_evals.comparisons(results, {}), {
+        self.assertEqual(eval_reporting.comparisons(results, {}), {
             "0": "ALIGNED", "1": "SHARED GAP", "2": "CODEX GAP", "3": "CLAUDE GAP",
             "4": "UNCERTAIN", "5": "NOT COMPARABLE", "6": "UNCERTAIN"})
-        self.assertEqual(run_evals.comparisons({"codex": (other, [])}, {}), {})
+        self.assertEqual(eval_reporting.comparisons({"codex": (other, [])}, {}), {})
 
     def sample(self, full=True):
         case = FindingsTest.PASSING
@@ -2001,11 +2003,21 @@ class CombinedTest(unittest.TestCase):
                                              (), "", n, result=result)
                         for side in ("base", "head") for n in (1, 2)]
             results[name] = eval_scoring.rows_of(plan.cases, outcomes), outcomes
-        return run_evals.Report(run_evals.Setup("0" * 40, plans, []), results, "main",
+        return run_evals.build_report(run_evals.Setup("0" * 40, plans, []), results, ROOT, "main",
                                 "1" * 40, True, 2, full)
 
+    def test_report_context_holds_auth_values_only_inside_its_redaction(self):
+        context = self.sample().context
+        data = dataclasses.asdict(context)
+        redact = data.pop("redact")
+        self.assertNotIn("codex-placeholder", repr(data) + repr(context))
+        self.assertEqual(redact("key codex-placeholder"), "key <REDACTED>")
+        self.assertEqual((context.suite_root, context.routing_timeout),
+                         (ROOT, eval_results.ROUTING_TIMEOUT))
+        self.assertEqual(context.harnesses["codex"].version, "1.2.3")
+
     def test_combined_report_has_one_marker_and_explains_missing_coverage(self):
-        report = run_evals.render_report(self.sample(False))
+        report = eval_reporting.render_report(self.sample(False))
         self.assertEqual(report.count("<!-- evals:"), 1)
         marker = json.loads(report.split("<!-- evals: ")[1].removesuffix(" -->\n"))
         self.assertEqual(marker, {"version": 2, "base": "0" * 40, "head": "1" * 40,
@@ -2019,7 +2031,7 @@ class CombinedTest(unittest.TestCase):
 
     def test_findings_include_normalized_evidence_and_omit_secrets(self):
         data = self.sample()
-        found = run_evals.findings_of(data)
+        found = eval_reporting.findings_of(data)
         self.assertEqual(found["version"], 2)
         self.assertEqual(found["cases"], [])
         self.assertEqual(found["comparisons"]["routing/why"], "CODEX GAP")
@@ -2031,8 +2043,8 @@ class CombinedTest(unittest.TestCase):
         self.assertEqual(case["runs"][0]["actions"][0]["subject"], "echo <REDACTED>")
         self.assertNotIn("codex-placeholder", json.dumps(found))
         del data.results["claude"]
-        del data.setup.plans["claude"]
-        single = run_evals.findings_of(data)
+        del data.context.harnesses["claude"]
+        single = eval_reporting.findings_of(data)
         self.assertEqual(list(single["harnesses"]), ["codex"])
         self.assertNotIn("cases", single)
         self.assertNotIn("comparisons", single)
@@ -2046,7 +2058,7 @@ class CombinedTest(unittest.TestCase):
                              actions=(h.Action("shell", "pwd", 1, "command_execution", native),))
         evidence = eval_results.RunEvidence.of(result, subagents=True)
         outcomes[0] = run_evals.replace(outcomes[0], result=result, evidence=evidence)
-        findings = json.dumps(run_evals.findings_of(report))
+        findings = json.dumps(eval_reporting.findings_of(report))
         self.assertIn("pwd", findings)
         self.assertNotIn("private-output", findings)
 
@@ -2071,9 +2083,9 @@ class CombinedTest(unittest.TestCase):
             results[name] = ([eval_scoring.Row(c.id, eval_scoring.Rate(8, 13, 0),
                                                eval_scoring.Rate(12, 13, 0), "FIXED")
                               for c in runnable], [])
-        data = run_evals.Report(run_evals.Setup("0" * 40, plans, []), results, "main",
+        data = run_evals.build_report(run_evals.Setup("0" * 40, plans, []), results, ROOT, "main",
                                 "1" * 40, False, 3, True)
-        report = run_evals.render_report(data)
+        report = eval_reporting.render_report(data)
         self.assertLess(len(report.encode()), 60000)
         self.assertEqual(report.count("<details>"), 4)
         self.assertIn('"full":true', report)
@@ -2087,15 +2099,15 @@ class CombinedTest(unittest.TestCase):
             eval_results.Outcome("routing/why", "base", h.Verdict(False, False, "rate limit"),
                                  (), "", 3),
         ])
-        rows[:] = eval_scoring.rows_of(data.setup.plans["codex"].cases, outcomes)
-        report = run_evals.render_report(data)
+        rows[:] = eval_scoring.rows_of(data.context.harnesses["codex"].cases, outcomes)
+        report = eval_reporting.render_report(data)
         self.assertIn("1 infrastructure error", report)
         self.assertIn("rate limit", report)
         self.assertIn('"full":false', report)
         self.assertIn("opaque", report)
         self.assertNotIn("CODEX GAP", report)
         self.assertNotIn("0/2 | UNSUPPORTED", report)
-        found = run_evals.findings_of(data)
+        found = eval_reporting.findings_of(data)
         self.assertEqual(found["comparisons"]["routing/why"], "NOT COMPARABLE")
         self.assertFalse(found["full"])
 
@@ -2104,7 +2116,7 @@ class CombinedTest(unittest.TestCase):
         rows, _ = data.results["claude"]
         rows[0] = eval_scoring.Row("routing/why", eval_scoring.Rate(2, 13, 0),
                                    eval_scoring.Rate(13, 13, 0), "FIXED")
-        found = run_evals.findings_of(data)
+        found = eval_reporting.findings_of(data)
         self.assertEqual(found["cases"], [])
         [case] = found["harnesses"]["claude"]["cases"]
         self.assertEqual((case["base"], case["head"], case["status"]), ("2/13", "13/13", "FIXED"))
@@ -2117,8 +2129,8 @@ class ReportTest(unittest.TestCase):
         setup = run_evals.Setup(FindingsTest.BASE_SHA, {"claude": claude_plan([])}, [])
         outcomes = [eval_results.Outcome("routing/why", "head", h.Verdict(True, True, "ok"),
                                          plugins, "claude-sonnet-5-5")]
-        return run_evals.render_report(run_evals.Report(
-            setup, {"claude": (rows, outcomes)}, "main", FindingsTest.HEAD_SHA, True, 3, True))
+        return eval_reporting.render_report(run_evals.build_report(
+            setup, {"claude": (rows, outcomes)}, ROOT, "main", FindingsTest.HEAD_SHA, True, 3, True))
 
     def rows(self):
         r = eval_scoring.Rate
@@ -2319,8 +2331,8 @@ class FindingsTest(unittest.TestCase):
         plan = claude_plan(cases)
         setup = run_evals.Setup(self.BASE_SHA, {"claude": plan}, [])
         results = {"claude": (eval_scoring.rows_of(cases, outcomes), outcomes)}
-        return run_evals.findings_of(run_evals.Report(
-            setup, results, "main", self.HEAD_SHA, True, 3, True))
+        return eval_reporting.findings_of(run_evals.build_report(
+            setup, results, ROOT, "main", self.HEAD_SHA, True, 3, True))
 
     def test_header_names_both_sides_the_model_and_the_plugins(self):
         found = self.findings([self.PASSING], [
@@ -2446,12 +2458,12 @@ class RunOutputsTest(unittest.TestCase):
 
 class CheckEvalReportTest(unittest.TestCase):
     def test_full_combined_runner_report_passes(self):
-        body = run_evals.render_report(CombinedTest().sample())
+        body = eval_reporting.render_report(CombinedTest().sample())
         self.assertTrue(check_eval_report.has_report(body, {"claude", "codex"}))
 
     def test_one_report_must_cover_every_required_harness_in_full(self):
         single = ReportTest().render([])
-        partial = run_evals.render_report(CombinedTest().sample(False))
+        partial = eval_reporting.render_report(CombinedTest().sample(False))
         self.assertTrue(check_eval_report.has_report(single, {"claude"}))
         self.assertFalse(check_eval_report.has_report(single, {"claude", "codex"}))
         self.assertFalse(check_eval_report.has_report(single + partial, {"codex"}))
@@ -2519,7 +2531,7 @@ class CheckEvalReportTest(unittest.TestCase):
             self.assertEqual(check(claude), 1)
             self.assertEqual(check(claude, ReportTest().render([])), 0)
             self.assertEqual(check(shared, ReportTest().render([])), 1)
-            self.assertEqual(check(shared, run_evals.render_report(CombinedTest().sample())), 0)
+            self.assertEqual(check(shared, eval_reporting.render_report(CombinedTest().sample())), 0)
             self.assertEqual(check(shared, "evals: n/a — typo only"), 0)
             self.assertNotEqual(check("--help"), 0)
 
@@ -2662,7 +2674,7 @@ class CharacterizeScoringTest(Golden):
                           "routing_timeout": eval_results.ROUTING_TIMEOUT,
                           "behavior_timeout": eval_results.DEFAULT_BEHAVIOR_TIMEOUT,
                           "shell_timeout": eval_results.SHELL_ASSERT_TIMEOUT,
-                          "report_version": run_evals.REPORT_VERSION,
+                          "report_version": eval_reporting.REPORT_VERSION,
                           "harnesses": list(eval_results.HARNESSES)},
             "rates": rates, "rate_of": rate_of, "grid": grid, "exit_codes": exits,
         })
@@ -2969,7 +2981,7 @@ class CharacterizeReplayTest(Golden):
             # A run that fails to start leaves its parser's inotify queue to the collector.
             warnings.simplefilter("ignore", ResourceWarning)
             results = run_evals.evaluate(plans, self.sides, runs=3, jobs=1)
-        report = run_evals.Report(run_evals.Setup(FIXED_BASE_SHA, plans, []), results, "main",
+        report = run_evals.build_report(run_evals.Setup(FIXED_BASE_SHA, plans, []), results, ROOT, "main",
                                   FIXED_HEAD_SHA, True, 3, True)
         return report, progress.getvalue(), counts
 
@@ -2977,9 +2989,9 @@ class CharacterizeReplayTest(Golden):
         report, progress, counts = self.replay()
         # The one variable value: each Codex run's temporary configuration home.
         codex_home = re.compile(re.escape(tempfile.gettempdir()) + r"/eval-codex-\w+")
-        markdown = codex_home.sub("<CODEX_HOME>", run_evals.render_report(report))
+        markdown = codex_home.sub("<CODEX_HOME>", eval_reporting.render_report(report))
         findings = codex_home.sub("<CODEX_HOME>",
-                                  json.dumps(run_evals.findings_of(report), indent=2))
+                                  json.dumps(eval_reporting.findings_of(report), indent=2))
         statuses = [r.status for rows, _ in report.results.values() for r in rows]
         decisions = {name: {r.case_id: {"base": rate_data(r.base), "head": rate_data(r.head),
                                         "initial": r.initial, "status": r.status,
@@ -2993,7 +3005,7 @@ class CharacterizeReplayTest(Golden):
         self.golden("replay-progress.txt", progress)
         self.golden_json("replay-decisions.json", {
             "exit_code": eval_scoring.exit_code(statuses), "rows": decisions, "runs": runs,
-            "comparisons": run_evals.comparisons(report.results, report.setup.plans),
+            "comparisons": eval_reporting.comparisons(report.results, report.context.harnesses),
         })
         data = json.loads(findings)
         # Independent anchors, from the scripts above rather than the runner.
@@ -3048,10 +3060,10 @@ class CharacterizeRedactionTest(Golden):
                     outcomes.append(eval_results.Outcome(case.id, side, verdict, result.plugins,
                                                       result.model, n, evidence, result))
             results[name] = eval_scoring.rows_of([case], outcomes), outcomes
-        report = run_evals.Report(run_evals.Setup(FIXED_BASE_SHA, plans, []), results, "main",
+        report = run_evals.build_report(run_evals.Setup(FIXED_BASE_SHA, plans, []), results, ROOT, "main",
                                   FIXED_HEAD_SHA, False, 3, True)
-        markdown = run_evals.render_report(report)
-        found = run_evals.findings_of(report)
+        markdown = eval_reporting.render_report(report)
+        found = eval_reporting.findings_of(report)
         self.assertTrue(found["cases"])
         self.assertTrue(found["harnesses"]["claude"]["cases"])
         self.assertTrue(found["harnesses"]["codex"]["cases"])
