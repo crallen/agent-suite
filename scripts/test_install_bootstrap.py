@@ -53,6 +53,8 @@ class Template:
             cls.directory = tempfile.TemporaryDirectory()
             cls.path = Path(os.path.realpath(cls.directory.name)) / "template"
             git(REPOSITORY.parent, "clone", "--quiet", "--no-local", str(REPOSITORY), str(cls.path))
+            # Detached auto-maintenance after the commit below would race every hardlinking clone.
+            git(cls.path, "config", "maintenance.auto", "false")
             for relative in UNDER_TEST:
                 target = cls.path / relative
                 target.parent.mkdir(parents=True, exist_ok=True)
