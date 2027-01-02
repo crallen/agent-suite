@@ -430,11 +430,11 @@ class UnrecoverableTest(Sandbox):
     def test_a_record_type_this_installer_does_not_know_stops_recovery(self):
         self.interrupted_update()
         journal = json.loads(self.paths.journal.read_text())
-        journal["records"].append({"type": "pin", "path": "/tmp/agent-suite.lock"})
+        journal["records"].append({"type": "future", "path": "/tmp/agent-suite.lock"})
         self.paths.journal.write_text(json.dumps(journal))
         with self.assertRaises(it.RecoveryError) as caught:
             it.recover(self.paths, WRITER)
-        self.assertIn("'pin' is unknown", str(caught.exception))
+        self.assertIn("'future' is unknown", str(caught.exception))
         self.assertEqual(os.readlink(self.paths.current), str(self.paths.version(SHA_B)))
 
 

@@ -24,9 +24,10 @@ transaction wrote; anything else is preserved with the journal and reported
 by `RecoveryError` (exit 4). Restoring is idempotent, so an interrupted
 recovery is simply run again.
 
-The journal is a list of typed records. Only destination paths (`"path"`)
-exist today; another record type, such as a pin change, adds a parser and an
-undo entry, and an installer that meets a type it does not know stops with
+The journal is a list of typed records: destination paths (`"path"`) and a
+pin change (`"pin"`, `install_lock.PinRecord`), which `apply` writes after
+verification and before the commit point, so a failed pin write rolls back
+the activation. An installer that meets a type it does not know stops with
 exit 4 rather than guessing.
 
 Standard library only, Python 3.12+.
@@ -47,6 +48,7 @@ from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+import install_lock
 import install_plan as ip
 from install_state import (
     DIRECTORY,
@@ -197,8 +199,12 @@ class Session:
         self.manifest = manifest
 
     def apply(self, plan: ip.Plan, *, new_versions: Mapping[str, VersionRecord] | None = None,
-              verifiers: Sequence[Verifier] = (), now: datetime.datetime | None = None) -> Manifest:
-        """Apply, verify and commit `plan`; return the committed manifest.
+              verifiers: Sequence[Verifier] = (), now: datetime.datetime | None = None,
+              pin: install_lock.PinRecord | None = None) -> Manifest:
+        """Apply, verify and commit `plan`, and replace the lock file when `pin` is given.
+
+        `pin` comes from `install_lock.plan_change`; it is written only after
+        verification passes and restored with everything else on failure.
 
         Raises ValueError for a blocked plan before anything is written,
         `TransactionAborted` when it failed and was restored, and
@@ -211,7 +217,7 @@ class Session:
         after = manifest_from_json(manifest_to_json(after), self.paths.manifest)  # canonical order
         steps = self._steps(plan)
         before_json = _manifest_json(self.paths)
-        if not steps and before_json == manifest_to_json(after):
+        if not steps and pin is None and before_json == manifest_to_json(after):
             problems = self._verify(plan, verifiers)  # nothing to change, but never report drift as success
             if problems:
                 raise TransactionAborted(f"nothing was changed: {_VerificationFailed(problems)}")
@@ -227,6 +233,8 @@ class Session:
             problems = self._verify(plan, verifiers)
             if problems:
                 raise _VerificationFailed(problems)
+            if pin is not None:
+                self._replace_pin(journal, pin)
             journal.phase = COMMITTING
             journal.write()
             _checkpoint("commit:before-manifest")
@@ -286,6 +294,18 @@ class Session:
             _checkpoint(f"apply:{index}:moved-aside")
         _reach(path, step.after, journal.transaction)
         _checkpoint(f"apply:{index}:after")
+
+    def _replace_pin(self, journal: _Journal, pin: install_lock.PinRecord) -> None:
+        record = dataclasses.replace(pin, transaction=journal.transaction)
+        try:
+            record.recheck()  # before journaling, so a foreign value is never mistaken for ours
+        except install_lock.PinConflict as error:
+            raise _Mismatch(str(error)) from None
+        journal.records.append(record)
+        journal.write()
+        _checkpoint("pin:before")
+        record.apply()
+        _checkpoint("pin:after")
 
     # ------------------------------------------------------------ verification
 
@@ -410,7 +430,10 @@ class _PathRecord:
         return True
 
 
-_RECORD_TYPES: dict[str, Callable[[dict[str, Any], str], Any]] = {PATH_RECORD: _PathRecord.from_json}
+_RECORD_TYPES: dict[str, Callable[[dict[str, Any], str], Any]] = {
+    PATH_RECORD: _PathRecord.from_json,
+    install_lock.PIN_RECORD: install_lock.PinRecord.from_json,
+}
 
 
 @dataclasses.dataclass
@@ -421,7 +444,7 @@ class _Journal:
     phase: str
     manifest_before: dict[str, Any] | None
     manifest_after: dict[str, Any]
-    records: list[_PathRecord]
+    records: list[_PathRecord | install_lock.PinRecord]
 
     def write(self) -> None:
         atomic_write_json(self.paths.journal, {
