@@ -73,8 +73,17 @@ There are two ways to install the suite. A standalone installation, described
 below, needs only this repository. The `dotfiles` repository still consumes the
 suite as a Git submodule and links it into each harness with GNU Stow; machines set
 up that way keep working as before, and nothing here is stowed directly. Use one
-method per machine: the standalone installer does not adopt links that `dotfiles`
-created, so it reports them as conflicts and changes nothing.
+method per machine. On its own the standalone installer reports links that
+`dotfiles` created as conflicts and changes nothing. Given the checkout with
+`--dotfiles-root <path>`, it adopts the links it can prove `dotfiles` created, moves
+Claude settings kept in the Claude package into a private local file with a backup
+under `~/.local/state/agent-suite/backups/`, and stops with manual steps when a
+harness directory is folded into the package or Claude wrote its own entries into the
+old skills or agents directory. When `~/.claude/settings.json` is absent and the
+package copy lacks the suite's required deny rules or hooks, it stops and names them
+instead of installing a less protected file. It also stops when the package copy is
+a hard link or belongs to another user, since moving it would carry another file's
+contents along. `--dry-run` previews the adoption.
 
 ### Prerequisites
 
@@ -151,6 +160,36 @@ commit is left unchanged.
 | 3 | The operation failed and the previous state was restored |
 | 4 | Recovery needs manual intervention |
 
+### Versions and development overrides
+
+```sh
+agent-suite update --lock-file agent-suite.lock   # install the upstream default branch and pin it
+agent-suite rollback                              # return to the previous stable version, offline
+agent-suite rollback --revision <sha>             # or to a specific retained version
+agent-suite versions                              # installed versions and what keeps each one
+agent-suite prune                                 # remove versions nothing needs any more
+agent-suite dev enable codex --source "$PWD"      # run one harness from a suite checkout
+agent-suite dev status                            # each harness's mode, source and health
+agent-suite dev disable codex                     # back to the stable version
+```
+
+`update` fetches the upstream default branch once, verifies the candidate, and
+lets that candidate's own installer make the change; the launcher switches to the
+new installer only after it succeeded. `--dry-run` previews the plan without
+running any new code. With `--lock-file`, `update` and `rollback` rewrite the pin
+only after the new version verifies, inside the same transaction, and never stage
+or commit it. `install --lock-file <path>` installs exactly the pinned version and
+never moves the pin. The installer keeps the current version and the two before it;
+`prune --dry-run` shows what else would go, and `prune --lock-file <path>` also keeps
+the version the pin names. A development override changes only
+the named harness and never the pin; `agent-suite repair --harness <name>`
+picks up skills added to or removed from the checkout. `status` and `dev status`
+accept `--lock-file` to report pin drift. Besides `update`, only `--upstream` on
+`status` or `versions`, installing a version that is not retained, and moving the
+pin with `rollback --lock-file`, which first checks the version is still on the
+default branch, reach the network. Offline, `rollback --lock-file` pins only a
+version recorded as coming from upstream, and says it skipped that check.
+
 ### Recovery
 
 Every change runs as a transaction. The installer takes a lock, writes a journal to
@@ -163,7 +202,17 @@ wrote the journal when that is not the one running. If that version is missing
 or has changed since, nothing is touched and the command exits 4. When recovery
 finds a path changed by something other than the installer, it leaves that path
 alone, keeps the journal, names the affected paths and exits 4; resolve those
-paths by hand, then run `agent-suite repair`.
+paths by hand, then run `agent-suite repair`. An interrupted `update` or
+`rollback` that had already rewritten the pin is recovered only when you name
+the pin file again, as in `agent-suite recover --lock-file agent-suite.lock`;
+the journal alone never decides which file outside the installer's storage to
+restore.
+
+Before running, an installed version checks that its files still match the digest
+recorded when it was installed, and recovery runs only a journal writer the manifest
+records with that same digest; anything else exits 4 without running it. State
+written by an earlier installer is upgraded to the current format the first time a
+newer one changes anything; from then on the earlier installer refuses it.
 
 If the launcher is missing or broken, run `python3 scripts/install.py install` from
 a clone again.

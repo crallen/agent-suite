@@ -23,7 +23,8 @@ must be a Git checkout of the suite, the bootstrap:
 6. Run the exported `scripts/install.py` in a fresh interpreter, telling it
    to install its own revision with `local` provenance.
 7. After it succeeds, point `cli` and the launcher at the new version when
-   they still select an older one.
+   they still select an older one and every retained rollback target
+   verifies (`install_launcher.promotion_problems`).
 
 A dry run materializes the immutable version, which is never activated, so
 the exported installer can plan against it; it places no launcher or `cli`
@@ -56,6 +57,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 
 import install_cli
+import install_git
 import install_state
 import install_transaction as it
 from install_state import Paths
@@ -78,8 +80,6 @@ _INSTALLER_MODULE = re.compile(r"scripts/install_[a-z_]+\.py")
 # Written by Claude at runtime, or never meant to leave a machine.
 _EXCLUDED_SKILL_CHILDREN = frozenset({"synced", ".trash"})
 # Git runs with only these variables, so nothing in the caller's environment redirects its objects.
-_GIT_ENVIRONMENT = ("PATH", "HOME", "XDG_CONFIG_HOME", "LANG", "TMPDIR")
-_GIT_SETTINGS = ("-c", "core.useReplaceRefs=false", "-c", "core.fsmonitor=false")
 TREE_MODE = "40000"  # a subtree, as a raw tree object records it
 # Only these trees can hold runtime inputs, so the export reads no others.
 _RUNTIME_DIRECTORIES = ("skills", "platforms", "scripts")
@@ -336,12 +336,7 @@ def recorded_state_schema(paths: Paths) -> int | None:
 
     An unreadable manifest is left for the installer to report.
     """
-    try:
-        data = json.loads(paths.manifest.read_bytes())
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
-        return None
-    version = data.get("schema_version") if isinstance(data, dict) else None
-    return version if type(version) is int else None
+    return install_state.state_schema(paths)
 
 
 def _check_state_compatible(paths: Paths, meta: InstallMeta, sha: str) -> None:
@@ -636,28 +631,57 @@ def run_installed(argv: Sequence[str], environ: Mapping[str, str], paths: Paths,
     """Run a command with this installed version as the journal writer.
 
     A mutation first sends an unfinished transaction written by another
-    installer to that writer's `recover`. Given the bootstrap's handoff
-    naming this revision, or with no `current` recorded yet (a first
-    install that stopped after placing the CLI), `install` activates this
-    version with `local` provenance; otherwise it keeps the recorded
+    installer to that writer (`install_launcher.dispatch_recovery`).
+    Given the bootstrap's handoff naming this revision, or with no `current`
+    recorded yet (a first install that stopped after placing the CLI),
+    `install` activates this version with `local` provenance; otherwise it
+    keeps the recorded
     `current`.
     """
+    import install_launcher  # deferred: it builds on this module
+
     sha = root.name
-    writer = it.Writer(sha, tree_digest(root))
+    digest = tree_digest(root)
+    problem = _recorded_digest_problem(paths, sha, digest, just_exported=environ.get(HANDOFF) == sha)
+    if problem is not None:
+        return _error(problem, install_cli.EXIT_MANUAL)
     offered = environ.get(HANDOFF) == sha or _recorded_current(paths) is None
-    version = install_cli.MaterializedVersion(sha, "local") if offered else None
-    args = install_cli.parse_args(argv)
-    if args is not None and args.command in _MUTATING and not getattr(args, "dry_run", False):
+    version = install_cli.MaterializedVersion(sha, "local", digest) if offered else None
+    writer = it.Writer(sha, digest)
+    if install_launcher.is_mutating(argv):
+        # An unfinished transaction of another installer goes to that exact writer first.
         try:
-            code = _dispatch_recovery(paths, writer, environ)
-        except BootstrapError as error:
+            code = install_launcher.dispatch_recovery(paths, writer, environ, argv=argv)
+        except install_launcher.DispatchError as error:
             return _error(str(error), error.exit_code)
         if code not in (None, install_cli.EXIT_OK):
             return code
     return install_cli.run(argv, environ=environ, version=version, writer=writer)
 
 
-_MUTATING = frozenset({"install", "repair", "uninstall", "recover"})
+def _recorded_digest_problem(paths: Paths, sha: str, digest: str, *, just_exported: bool) -> str | None:
+    """Why the installed version `sha`, whose tree now digests to `digest`, must not run; None when it may.
+
+    Its directory must match the digest the manifest recorded for it. A
+    version the manifest does not record yet runs only as the bootstrap's
+    hand-off, which exported and verified it in the same run. An
+    unreadable manifest is left for the CLI to report.
+    """
+    try:
+        manifest = install_state.read_manifest(paths)
+    except install_state.StateError:
+        return None
+    record = manifest.versions.get(sha) if manifest is not None else None
+    if record is None:
+        if just_exported or manifest is None:
+            return None
+        return (f"installed version {sha} is not recorded in {paths.manifest}; reinstall it with "
+                "`python3 scripts/install.py install` from a checkout")
+    if record.digest is not None and record.digest != digest:
+        return (f"{paths.version(sha)} no longer matches its recorded digest ({digest}, recorded "
+                f"{record.digest}); nothing was run. Reinstall with `python3 scripts/install.py install` "
+                "from a checkout of the suite")
+    return None
 
 
 def _recorded_current(paths: Paths) -> str | None:
@@ -667,30 +691,6 @@ def _recorded_current(paths: Paths) -> str | None:
     except install_state.StateError:
         return "unreadable"
     return manifest.current if manifest is not None else None
-
-
-def _dispatch_recovery(paths: Paths, running: it.Writer, environ: Mapping[str, str]) -> int | None:
-    """Run `recover` in the installer that wrote a pending journal, when that is not this one.
-
-    Returns None when there is nothing to dispatch (no journal, an
-    unreadable header, or this installer's own), else the writer's exit
-    code. A writer that is missing or no longer matches its journaled
-    digest leaves the journal in place: exit 4.
-    """
-    try:
-        header = json.loads(paths.journal.read_bytes())["writer"]
-        writer = it.Writer(header["revision"], header["tree_digest"])
-    except (OSError, ValueError, TypeError, KeyError):
-        return None  # the running installer reports an unreadable journal and preserves it
-    if writer == running:
-        return None
-    root = paths.version(writer.revision)
-    if root.is_symlink() or not root.is_dir() or tree_digest(root) != writer.tree_digest:
-        raise BootstrapError(f"the unfinished transaction was written by installer {writer.revision}, which is "
-                             f"missing or no longer matches its digest at {root}; the journal is preserved at "
-                             f"{paths.journal}", install_cli.EXIT_MANUAL)
-    _note(f"recovering the unfinished transaction with its writer {writer.revision}")
-    return _run_version(root / ENTRY_SCRIPT, ["recover"], {k: v for k, v in environ.items() if k != HANDOFF})
 
 
 def bootstrap(argv: Sequence[str], environ: Mapping[str, str], paths: Paths, checkout: Path) -> int:
@@ -703,7 +703,7 @@ def bootstrap(argv: Sequence[str], environ: Mapping[str, str], paths: Paths, che
         installed = _installed_entry(paths)
         if installed is None:
             return install_cli.run(argv, environ=environ)  # help, usage errors, reports on no install
-        return _run_version(installed, argv, {k: v for k, v in environ.items() if k != HANDOFF})
+        return run_version(installed, argv, environ)
 
     if "-h" in argv or "--help" in argv:
         return install_cli.run(argv, environ=environ)
@@ -726,22 +726,74 @@ def bootstrap(argv: Sequence[str], environ: Mapping[str, str], paths: Paths, che
     version = paths.version(sha)
     launcher_source = version / LAUNCHER_SOURCE
     _note(f"exported {sha} from {checkout} (local provenance) to {version} [{digest}]")
-    if _git(checkout, "status", "--porcelain", "--untracked-files=no", check=False).stdout.strip():
+    status = _git(checkout, "status", "--porcelain", "--untracked-files=no", "--ignore-submodules=all", check=False)
+    if status.stdout.strip():
         _note("uncommitted changes in the checkout are not installed")
 
     if not dry_run:
+        _record_export(paths, sha, digest, promote=points.replace_cli or points.replace_launcher)
         if points.create_cli:
             point_cli(paths, sha)
         if points.create_launcher:
             place_launcher(paths, launcher_source)
-    code = _run_version(version / ENTRY_SCRIPT, argv, {**environ, HANDOFF: sha})
-    if code == install_cli.EXIT_OK and not dry_run and _is_current(paths, sha):
-        # The previous CLI stays until the new version has installed, verified and become current.
-        if points.replace_cli:
-            point_cli(paths, sha)
-        if points.replace_launcher:
-            place_launcher(paths, launcher_source)
+    code = run_version(version, argv, environ, handoff=sha)
+    if not dry_run and (points.replace_cli or points.replace_launcher):
+        _promote(paths, sha, digest, launcher_source, points, succeeded=code == install_cli.EXIT_OK)
     return code
+
+
+def _promote(paths: Paths, sha: str, digest: str, launcher_source: Path, points: EntryPoints, *,
+             succeeded: bool) -> None:
+    """Point `cli` and the launcher at the bootstrapped version once it is current and verifies.
+
+    Until then the previous CLI stays, and state keeps the promotion
+    pending for the next update to finish; a failed run settles it.
+    """
+    import install_launcher
+
+    writer = it.Writer(sha, digest)
+    if not succeeded or not _is_current(paths, sha):
+        install_launcher.settle_promotion(paths, writer, sha)
+        return
+    # The previous CLI also stays while any retained rollback target fails to verify for the new one.
+    import install_versions
+
+    try:
+        manifest = install_state.read_manifest(paths) or install_state.empty_manifest()
+        problems = install_launcher.promotion_problems(paths, manifest, sha, keep=install_versions.KEEP_PREVIOUS)
+    except install_state.StateError as error:
+        problems = [str(error)]
+    for problem in problems:
+        _note(f"the CLI stays at the previous version: {problem}")
+    if problems:
+        return
+    if points.replace_cli:
+        point_cli(paths, sha)
+    if points.replace_launcher:
+        place_launcher(paths, launcher_source)
+    install_launcher.settle_promotion(paths, writer, sha)
+
+
+def _record_export(paths: Paths, sha: str, digest: str, *, promote: bool = False) -> None:
+    """Record the exported version before its installer runs, so any journal it writes names a recorded writer.
+
+    Recovery dispatch runs only a writer the manifest records with the
+    journaled digest, and an existing installation's CLI would dispatch an
+    interrupted upgrade to this version. A fresh machine needs no record:
+    its CLI is this version, which recovers its own journal. With a journal
+    already pending, nothing is recorded here: the version's installer
+    sends that journal to its own writer first. Any other failure is left
+    for that installer to report. `promote` also marks the version pending
+    promotion to the CLI, settled once it is promoted or has failed.
+    """
+    if os.path.lexists(paths.journal) or not os.path.lexists(paths.manifest):
+        return
+    try:
+        with it.session(paths, it.Writer(sha, digest)) as tx:
+            recorded = install_state.record_provenance(tx.manifest, sha, "local", digest)
+            tx.record(dataclasses.replace(recorded, promotion=sha) if promote else recorded)
+    except (install_state.StateError, install_state.LockHeldError, it.TransactionError, ValueError, OSError):
+        pass
 
 
 def _is_current(paths: Paths, sha: str) -> bool:
@@ -769,21 +821,27 @@ def _take_revision(argv: list[str]) -> tuple[list[str], str | None]:
 
 
 def _installed_entry(paths: Paths) -> Path | None:
+    """The version directory `cli` selects, when it holds an installer."""
     version = Path(os.path.realpath(paths.cli))
-    entry = version / ENTRY_SCRIPT
-    if version.parent == paths.versions and entry.is_file():
-        return entry
+    if version.parent == paths.versions and (version / ENTRY_SCRIPT).is_file():
+        return version
     return None
 
 
-def _run_version(entry: Path, argv: Sequence[str], environ: Mapping[str, str]) -> int:
-    """Run an exported installer in a fresh interpreter that writes no bytecode.
+def run_version(root: Path, argv: Sequence[str], environ: Mapping[str, str], *, handoff: str | None = None) -> int:
+    """Run the installer of the exported version at `root` in a fresh interpreter that writes no bytecode.
 
-    `-E -s` keep PYTHONPATH and the user site directory from shadowing its
-    modules; the script's own directory stays first on the import path.
+    The one way any installer runs another: the bootstrap, a handoff and
+    recovery dispatch. `-E -s` keep PYTHONPATH and the user site directory
+    from shadowing its modules; the script's own directory stays first on
+    the import path. `handoff` names the version's own SHA when it is to
+    activate itself; otherwise no handoff is passed on.
     """
-    child = {**environ, "PYTHONDONTWRITEBYTECODE": "1"}
-    result = subprocess.run([sys.executable, "-E", "-s", "-B", str(entry), *argv], env=child, check=False)
+    child = {k: v for k, v in environ.items() if k != HANDOFF}
+    child["PYTHONDONTWRITEBYTECODE"] = "1"
+    if handoff is not None:
+        child[HANDOFF] = handoff
+    result = subprocess.run([sys.executable, "-E", "-s", "-B", str(root / ENTRY_SCRIPT), *argv], env=child, check=False)
     return result.returncode
 
 
@@ -798,13 +856,10 @@ def _require_checkout(checkout: Path) -> None:
 
 
 def _git(repository: Path, *args: str, stdin: bytes | None = None, check: bool = True) -> subprocess.CompletedProcess:
-    environ = {k: v for k, v in os.environ.items() if k in _GIT_ENVIRONMENT or k.startswith("LC_")}
-    environ["GIT_NO_REPLACE_OBJECTS"] = "1"
-    result = subprocess.run(["git", *_GIT_SETTINGS, "-C", str(repository), *args], input=stdin,
-                            capture_output=True, env=environ, check=False)
+    """Run a local Git command in `repository` under the installer's Git policy (`install_git`)."""
+    result = install_git.run(args, work_tree=repository, stdin=stdin)
     if check and result.returncode != 0:
-        detail = result.stderr.decode(errors="replace").strip()
-        raise BootstrapError(f"git {args[0]} failed in {repository}: {detail}")
+        raise BootstrapError(f"git {args[0]} failed in {repository}: {install_git.detail(result)}")
     return result
 
 

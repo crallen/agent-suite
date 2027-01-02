@@ -41,8 +41,12 @@ MODEL_CLIS = ("claude", "codex", "gemini", "antigravity")
 KILLED = 137
 PERSONAL = b"synthetic personal content 0123\n"
 
-CRASH_HOOK = textwrap.dedent('''\
-    """Test-only: replace install_transaction._checkpoint to fail at one stage."""
+# Test-only interpreter hooks, installed as `sitecustomize` in a throwaway virtual
+# environment (`CrashInterpreter`). AGENT_SUITE_TEST_FAIL_AT fails one transaction
+# stage; AGENT_SUITE_TEST_UPSTREAM points the revision store at a local repository,
+# since the installer reads no user Git configuration that could redirect it.
+HOOK_PREAMBLE = textwrap.dedent('''\
+    """Test-only: fail one installer stage, or point the revision store at a local upstream."""
     import errno
     import importlib.abc
     import importlib.machinery
@@ -51,9 +55,10 @@ CRASH_HOOK = textwrap.dedent('''\
 
     STAGE = os.environ.get("AGENT_SUITE_TEST_FAIL_AT")
     MODE = os.environ.get("AGENT_SUITE_TEST_FAIL_MODE", "kill")
+    UPSTREAM = os.environ.get("AGENT_SUITE_TEST_UPSTREAM")
 
 
-    def checkpoint(stage):
+    def fail(stage):
         if stage != STAGE:
             return
         if MODE == "kill":
@@ -63,9 +68,28 @@ CRASH_HOOK = textwrap.dedent('''\
         raise OSError(errno.EIO, "injected failure at " + stage)
 
 
+    def patch_transaction(module):
+        module._checkpoint = fail
+
+
+    def patch_versions(module):
+        if not UPSTREAM:
+            return
+        store = module.RevisionStore
+
+        class RevisionStore(store):
+            def __init__(self, paths, repository=UPSTREAM, *, approved=UPSTREAM):
+                super().__init__(paths, repository, approved=approved)
+
+        module.RevisionStore = RevisionStore
+''')
+HOOK_FINDER = textwrap.dedent('''\
+
+
     class Finder(importlib.abc.MetaPathFinder):
         def find_spec(self, name, path, target=None):
-            if name != "install_transaction":
+            patch = PATCHES.get(name)
+            if patch is None:
                 return None
             spec = importlib.machinery.PathFinder.find_spec(name, path)
             if spec is None:
@@ -74,15 +98,20 @@ CRASH_HOOK = textwrap.dedent('''\
 
             def exec_module(module):
                 execute(module)
-                module._checkpoint = checkpoint
+                patch(module)
 
             spec.loader.exec_module = exec_module
             return spec
 
 
-    if STAGE:
+    if STAGE or UPSTREAM:
         sys.meta_path.insert(0, Finder())
 ''')
+CRASH_HOOK = HOOK_PREAMBLE + textwrap.dedent('''\
+
+
+    PATCHES = {"install_transaction": patch_transaction, "install_versions": patch_versions}
+''') + HOOK_FINDER
 
 
 def git(cwd: Path, *args: str) -> str:
@@ -94,22 +123,27 @@ def git(cwd: Path, *args: str) -> str:
 
 
 class CrashInterpreter:
-    """A virtual environment whose site-packages holds the crash hook, shared by every test."""
+    """Virtual environments whose site-packages hold a crash hook, one per hook, shared by every test.
+
+    The installer runs every version with `-E -s`, so a hook on PYTHONPATH
+    never reaches it; an interpreter first on PATH with the hook installed does.
+    """
 
     directory: tempfile.TemporaryDirectory | None = None
-    bin: Path
+    made: dict[str, Path] = {}
 
     @classmethod
-    def get(cls) -> Path:
+    def get(cls, hook: str = CRASH_HOOK) -> Path:
         if cls.directory is None:
             cls.directory = tempfile.TemporaryDirectory()
-            venv = Path(os.path.realpath(cls.directory.name)) / "venv"
+        if hook not in cls.made:
+            venv = Path(os.path.realpath(cls.directory.name)) / f"venv{len(cls.made)}"
             subprocess.run([sys.executable, "-m", "venv", "--without-pip", str(venv)], check=True)
-            cls.bin = venv / "bin"
-            site = subprocess.run([str(cls.bin / "python3"), "-c", "import site; print(site.getsitepackages()[0])"],
+            site = subprocess.run([str(venv / "bin/python3"), "-c", "import site; print(site.getsitepackages()[0])"],
                                   capture_output=True, text=True, check=True).stdout.strip()
-            (Path(site) / "sitecustomize.py").write_text(CRASH_HOOK)
-        return cls.bin
+            (Path(site) / "sitecustomize.py").write_text(hook)
+            cls.made[hook] = venv / "bin"
+        return cls.made[hook]
 
 
 def tearDownModule() -> None:
@@ -219,9 +253,9 @@ class Installation(unittest.TestCase):
         git(self.checkout, "commit", "--quiet", "-m", f"test: add {relative}")
         return git(self.checkout, "rev-parse", "HEAD")
 
-    def expected_links(self, harness: str) -> dict[Path, str]:
-        """Destination -> path inside the suite tree, read from the clone's Git tree."""
-        listing = git(self.checkout, "ls-tree", "-r", "--full-tree", "--name-only", "HEAD").splitlines() \
+    def expected_links(self, harness: str, revision: str = "HEAD") -> dict[Path, str]:
+        """Destination -> path inside the suite tree, read from the clone's Git tree at `revision`."""
+        listing = git(self.checkout, "ls-tree", "-r", "--full-tree", "--name-only", revision).splitlines() \
             if self.checkout.exists() else self.listing
         claude, codex, gemini = self.home / ".claude", self.home / ".codex", self.home / ".gemini/config"
         if harness == "claude":
@@ -269,7 +303,7 @@ class Installation(unittest.TestCase):
         active = self.paths.active_link(harness)
         self.assertEqual(os.readlink(active), str(self.paths.current))
         self.assertEqual(os.readlink(self.paths.current), str(version))
-        expected = self.expected_links(harness)
+        expected = self.expected_links(harness, sha)
         self.assertTrue(expected)
         for destination, relative in expected.items():
             with self.subTest(destination=str(destination)):
@@ -742,7 +776,10 @@ class ExitCodeTest(Installation):
         result = self.bootstrap("install", environ=self.failing_at("apply:1:after", mode="raise"))
 
         self.assertExit(3, result)
-        self.assertEqual(self.paths.manifest.read_bytes(), manifest)
+        # Only the exported version is recorded, before its installer ran, so recovery could dispatch to it.
+        restored = json.loads(self.paths.manifest.read_bytes())
+        self.assertEqual(restored["versions"].pop(newer)["provenance"], "local")
+        self.assertEqual(restored, json.loads(manifest))
         self.assertEqual(os.readlink(self.paths.current), str(self.paths.version(self.sha)))
         self.assertEqual(os.readlink(self.paths.cli), str(self.paths.version(self.sha)))
         self.assertFalse(os.path.lexists(self.home / ".claude/skills/zz-integration"))

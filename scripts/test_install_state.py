@@ -23,6 +23,7 @@ from install_state import (  # noqa: E402
 )
 
 SHA_A = "a" * 40
+DIGEST = "sha256:" + "0" * 64
 SHA_B = "0123456789abcdef0123456789abcdef01234567"
 # Entries serialize sorted by destination: the Claude directory, then the Codex link.
 DIRECTORY, SYMLINK = 0, 1
@@ -116,7 +117,7 @@ def sample_manifest() -> Manifest:
                 origin="adopted",
             ),
         ),
-        versions={SHA_A: VersionRecord("upstream"), SHA_B: VersionRecord("local")},
+        versions={SHA_A: VersionRecord("upstream", DIGEST), SHA_B: VersionRecord("local", DIGEST)},
         harnesses={
             "codex": HarnessRecord("stable"),
             "claude": HarnessRecord("development", "/home/example/projects/agent-suite"),
@@ -153,7 +154,7 @@ class ManifestTest(IsolatedHome):
     def test_the_document_records_the_schema_version_and_is_deterministic(self) -> None:
         install_state.write_manifest(self.paths, sample_manifest())
         first = self.paths.manifest.read_bytes()
-        self.assertEqual(json.loads(first)["schema_version"], 1)
+        self.assertEqual(json.loads(first)["schema_version"], 2)
         reordered = sample_manifest()
         reordered = Manifest(tuple(reversed(reordered.entries)), dict(reversed(list(reordered.versions.items()))),
                              reordered.harnesses, reordered.current, reordered.history)
@@ -173,7 +174,7 @@ class ManifestTest(IsolatedHome):
                     install_state.read_manifest(self.paths)
 
     def test_other_schema_versions_are_incompatible(self) -> None:
-        for version in (0, 2, "1", 1.0, True, None):
+        for version in (0, 3, "2", 2.0, True, None):
             with self.subTest(version=version):
                 document = self.valid_document()
                 document["schema_version"] = version
@@ -181,6 +182,27 @@ class ManifestTest(IsolatedHome):
                 with self.assertRaises(IncompatibleStateError) as raised:
                     install_state.read_manifest(self.paths)
                 self.assertEqual(raised.exception.found, version)
+
+    def test_a_schema_1_manifest_reads_with_unknown_digests(self) -> None:
+        document = self.valid_document()
+        document["schema_version"] = 1
+        del document["promotion"]
+        document["versions"][SHA_A] = {"provenance": "upstream"}  # as the first standalone installer wrote it
+        self.write_raw(json.dumps(document))
+        loaded = install_state.read_manifest(self.paths)
+        self.assertEqual(loaded.versions[SHA_A], VersionRecord("upstream", None))
+        self.assertEqual(loaded.versions[SHA_B], VersionRecord("local", DIGEST))
+        self.assertEqual(install_state.state_schema(self.paths), 1)
+
+    def test_schema_2_requires_every_digest_and_an_unknown_one_is_never_written(self) -> None:
+        document = self.valid_document()
+        document["versions"][SHA_A] = {"provenance": "upstream"}
+        self.write_raw(json.dumps(document))
+        with self.assertRaises(StateError):
+            install_state.read_manifest(self.paths)
+        unknown = Manifest(versions={SHA_A: VersionRecord("upstream", None)})
+        with self.assertRaises(StateError):
+            install_state.write_manifest(self.paths, unknown)
 
     def test_a_missing_schema_version_is_incompatible(self) -> None:
         document = self.valid_document()
@@ -211,8 +233,11 @@ class ManifestTest(IsolatedHome):
             "short revision": mutate(lambda d: d["entries"][SYMLINK]["source"].update(value="abc123")),
             "branch revision": mutate(lambda d: d["entries"][SYMLINK]["source"].update(value="main")),
             "relative development source": mutate(lambda d: d["entries"][DIRECTORY]["source"].update(value=".")),
-            "uppercase version key": mutate(lambda d: d["versions"].update({"A" * 40: {"provenance": "local"}})),
+            "uppercase version key": mutate(lambda d: d["versions"].update(
+                {"A" * 40: {"provenance": "local", "digest": DIGEST}})),
             "unknown provenance": mutate(lambda d: d["versions"][SHA_A].update(provenance="trusted")),
+            "version without digest": mutate(lambda d: d["versions"][SHA_A].pop("digest")),
+            "malformed digest": mutate(lambda d: d["versions"][SHA_A].update(digest="sha256:abc")),
             "development without source": mutate(lambda d: d["harnesses"]["claude"].update(source=None)),
             "stable with source": mutate(lambda d: d["harnesses"]["codex"].update(source="/x")),
             "unknown mode": mutate(lambda d: d["harnesses"]["codex"].update(mode="uninstalled")),

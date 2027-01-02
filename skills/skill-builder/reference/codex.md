@@ -16,8 +16,12 @@ An installer link resolves into an installed, read-only version of the suite,
 which carries no Git metadata and none of the suite's scripts. A workflow skill
 that runs suite scripts or writes into the suite therefore works from a suite
 checkout: the working directory's Git root, when it holds `skills/`,
-`platforms/claude/` and `scripts/validate-config.py`. Anywhere else it stops
-before running a script or writing a file.
+`platforms/claude/` and `scripts/validate-config.py`. Failing that, it falls
+back to Codex's development override, the link
+`${XDG_DATA_HOME:-$HOME/.local/share}/agent-suite/active/codex`, when it
+resolves outside the installer's `versions/` directory to a checkout whose Git
+root passes the same test. Anywhere else it stops before running a script or
+writing a file.
 
 ## Skill Frontmatter
 

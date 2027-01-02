@@ -126,6 +126,7 @@ class FreshInstallTest(Bootstrap):
         manifest = install_state.read_manifest(self.paths)
         self.assertEqual(manifest.current, self.sha)
         self.assertEqual(manifest.versions[self.sha].provenance, "local")
+        self.assertEqual(manifest.versions[self.sha].digest, ib.tree_digest(version))
         self.assertEqual(set(manifest.harnesses), {"claude", "codex", "antigravity"})
 
     def test_the_installation_works_after_the_checkout_and_cache_are_removed(self):
@@ -478,9 +479,9 @@ class ArgumentTest(Bootstrap):
     def test_the_cli_is_promoted_only_when_the_new_version_became_current(self):
         self.assertExit(0, self.bootstrap("install"))
         newer = self.commit_change("skills/architecture/SKILL.md", "newer\n")
-        original = ib._run_version
-        ib._run_version = lambda entry, argv, environ: 0  # succeeds without activating anything
-        self.addCleanup(setattr, ib, "_run_version", original)
+        original = ib.run_version
+        ib.run_version = lambda root, argv, environ, handoff=None: 0  # succeeds without activating anything
+        self.addCleanup(setattr, ib, "run_version", original)
         code = ib.bootstrap(["install"], self.environ, self.paths, self.checkout)
         self.assertEqual(code, 0)
         self.assertEqual(os.readlink(self.paths.cli), str(self.paths.version(self.sha)))
@@ -512,12 +513,13 @@ class HandoverTest(Bootstrap):
         self.assertExit(0, self.bootstrap("install"))
         newer = self.commit_change("skills/architecture/SKILL.md", "newer\n")
         digest = ib.materialize(self.paths, self.checkout, newer)
+        ib._record_export(self.paths, newer, digest)  # as the bootstrap does before running the version
 
         def crash(stage: str) -> None:
             if stage == "apply:0:after":
                 raise KeyboardInterrupt(stage)
         with mock.patch.object(it, "_checkpoint", crash), self.assertRaises(KeyboardInterrupt):
-            install_cli.run(["install"], environ=self.environ, version=install_cli.MaterializedVersion(newer, "local"),
+            install_cli.run(["install"], environ=self.environ, version=install_cli.MaterializedVersion(newer, "local", digest),
                             writer=it.Writer(newer, digest))
         self.assertEqual(os.readlink(self.paths.current), str(self.paths.version(newer)))
         self.assertEqual(os.readlink(self.paths.cli), str(self.paths.version(self.sha)))
