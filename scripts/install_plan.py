@@ -145,11 +145,16 @@ class Request:
     `revision` is the stable revision `current` selects afterward (None keeps
     the recorded one). When `revision` changes `current`, every installed
     stable harness is planned too, so stable harnesses never diverge.
+    `modes` switches a planned harness between stable and development; the
+    plan's `harness_records` carry the new mode to the commit.
     """
 
     install: tuple[str, ...] = ()
     uninstall: tuple[str, ...] = ()
     revision: str | None = None
+    # Harness records to plan with in place of the recorded ones, to enter or
+    # leave development; every harness named here must also be in `install`.
+    modes: Mapping[str, HarnessRecord] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -197,7 +202,7 @@ def plan(paths: Paths, manifest: Manifest, request: Request,
     records: dict[str, HarnessRecord | None] = {}
     for harness in HARNESSES:
         if harness in install:
-            records[harness] = planner.install(harness, current_after)
+            records[harness] = planner.install(harness, current_after, request.modes.get(harness))
         elif harness in uninstall:
             records[harness] = None
             planner.uninstall(harness)
@@ -221,6 +226,15 @@ def _validate(request: Request) -> tuple[set[str], set[str]]:
                          f"expected one of {', '.join(HARNESSES)}")
     if install & uninstall:
         raise ValueError(f"cannot install and uninstall {', '.join(sorted(install & uninstall))} at once")
+    unplanned = set(request.modes) - install
+    if unplanned:
+        raise ValueError(f"a mode change needs the harness installed too: {', '.join(sorted(unplanned))}")
+    for harness, record in request.modes.items():
+        if (record.mode == "development") != (record.source is not None):
+            raise ValueError(f"{harness}: a development mode carries a source and a stable mode none")
+        if record.source is not None and (not os.path.isabs(record.source)
+                                          or os.path.normpath(record.source) != record.source):
+            raise ValueError(f"{harness}: development source must be a normalized absolute path")
     if request.revision is not None:
         if len(request.revision) != 40 or any(c not in "0123456789abcdef" for c in request.revision):
             raise ValueError(f"revision must be a full 40-character lowercase commit ID, got {request.revision!r}")
@@ -246,8 +260,8 @@ class _Planner:
 
     # ------------------------------------------------------------ harnesses
 
-    def install(self, harness: str, revision: str | None) -> HarnessRecord | None:
-        record = self.harness_records.get(harness) or HarnessRecord("stable")
+    def install(self, harness: str, revision: str | None, mode: HarnessRecord | None = None) -> HarnessRecord | None:
+        record = mode or self.harness_records.get(harness) or HarnessRecord("stable")
         if record.mode == "development":
             source, root, active_text = Source("development", record.source), Path(record.source), record.source
         elif revision is None:

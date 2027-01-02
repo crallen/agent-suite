@@ -98,8 +98,10 @@ mind:
   `LICENSE` and `NOTICE`. The validator, the evals and the doctor audit stay in
   the checkout. So the suite-maintenance workflows, `skill-review` and
   `eval-triage`, use the working directory's Git root only when it holds
-  `skills/`, `platforms/claude/` and `scripts/validate-config.py`, and otherwise
-  stop with a message that they need a suite checkout.
+  `skills/`, `platforms/claude/` and `scripts/validate-config.py`. Failing that,
+  they use the checkout the invoking harness's development override
+  (`active/<harness>`) points at, checked the same way, and otherwise stop with
+  a message that they need a suite checkout.
 - The installer is `scripts/install.py`, the `scripts/install_*.py` modules and
   the `scripts/agent-suite` launcher: standard-library Python 3.12+, with the
   entry script and launcher kept parseable by any Python 3 so an older interpreter

@@ -15,9 +15,14 @@ edit nothing.
 
 1. Find the suite checkout: the working directory's Git root
    (`git rev-parse --show-toplevel`), accepted only when it holds `skills/`,
-   `platforms/claude/` and `scripts/validate-config.py`. Otherwise stop before
+   `platforms/claude/` and `scripts/validate-config.py`. When it is not, fall
+   back to the development override of the harness running the review
+   (`claude`, `codex` or `antigravity`): the link
+   `${XDG_DATA_HOME:-$HOME/.local/share}/agent-suite/active/<harness>`, used
+   only when it resolves to a directory outside that `agent-suite/versions/`
+   and that directory's Git root passes the same test. Otherwise stop before
    running anything and report that the review needs a suite checkout: run it
-   from inside a clone of agent-suite.
+   from inside a clone of agent-suite, or enable a development override.
 2. List the existing agents and skills from that checkout.
 3. Run `scripts/validate-config.py -q` from the checkout root and report its
    failures first.
