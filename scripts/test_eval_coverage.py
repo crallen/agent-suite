@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 from test_evals import ROOT, run_evals
 from test_eval_codex import replay
+import eval_assertions
 from eval_coverage import validate_coverage
 from eval_claude import ClaudeHarness
 from eval_harness import Action, Configuration, Options, RunResult, UnsupportedAssertion
@@ -108,7 +109,7 @@ class MigrationTests(unittest.TestCase):
                             for i, name in enumerate(names))
             result = RunResult((), (), text, "result", 0, "none", (), "", actions,
                                CodexHarness.capabilities)
-            return run_evals.judge(case, result, ROOT, {})
+            return eval_assertions.judge(case, result, ROOT, {})
         names = ["security", "code-review"]
         finding = "SQL injection at db.py:25"
         self.assertTrue(judge(names, finding).passed)
@@ -125,7 +126,7 @@ class MigrationTests(unittest.TestCase):
                      Action("file_edit", "cache.py", fix, "file_change"))
             result = RunResult((), (), "", "result", 0, "none", (), "", edits,
                                CodexHarness.capabilities)
-            return run_evals.check_assertion(order, result, ROOT, {})
+            return eval_assertions.check_assertion(order, result, ROOT, {})
         self.assertIsNone(check(1, 2))
         self.assertIsNotNone(check(2, 1))
         with self.assertRaises(UnsupportedAssertion):
@@ -136,7 +137,7 @@ class MigrationTests(unittest.TestCase):
         def judge(actions, capabilities=CodexHarness.capabilities):
             result = RunResult((), (), "Which discounts?", "result", 0, "none", (), "",
                                actions, capabilities)
-            return run_evals.judge(case, result, ROOT, {})
+            return eval_assertions.judge(case, result, ROOT, {})
         self.assertTrue(judge(()).passed)
         verdict = judge((Action("file_edit", "service.py", 1, "file_change"),))
         self.assertTrue(verdict.counted)
