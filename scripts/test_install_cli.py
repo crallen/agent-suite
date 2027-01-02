@@ -869,6 +869,17 @@ class VersionsCommandTest(Versions):
         self.assertNotIn(SHA_A, self.manifest().versions)
         self.assertTrue(all(self.paths.version(sha).is_dir() for sha in self.SHAS))
 
+    def test_prune_and_versions_with_the_lock_file_protect_the_pinned_version(self):
+        self.pin(SHA_A)
+        code, report = self.cli_json("versions", "--lock-file", str(self.lock), version=None)
+        listed = {v["revision"]: v for v in report["versions"]}
+        self.assertEqual((listed[SHA_A]["action"], listed[SHA_A]["reasons"]), ("keep", ["pinned"]))
+        code, report = self.cli_json("prune", "--dry-run", "--lock-file", str(self.lock), version=None)
+        self.assertEqual([v["revision"] for v in report["versions"] if v["action"] == "remove"], [])
+        self.assertExit(0, self.cli("prune", "--lock-file", str(self.lock), version=None))
+        self.assertTrue(self.paths.version(SHA_A).is_dir())
+        self.assertIn(SHA_A, self.manifest().versions)
+
 
 class DevCommandTest(Versions):
     def setUp(self) -> None:

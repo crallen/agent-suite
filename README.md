@@ -176,7 +176,8 @@ running any new code. With `--lock-file`, `update` and `rollback` rewrite the pi
 only after the new version verifies, inside the same transaction, and never stage
 or commit it. `install --lock-file <path>` installs exactly the pinned version and
 never moves the pin. The installer keeps the current version and the two before it;
-`prune --dry-run` shows what else would go. A development override changes only
+`prune --dry-run` shows what else would go, and `prune --lock-file <path>` also keeps
+the version the pin names. A development override changes only
 the named harness and never the pin; `agent-suite repair --harness <name>`
 picks up skills added to or removed from the checkout. `status` and `dev status`
 accept `--lock-file` to report pin drift. Besides `update`, only `--upstream` on

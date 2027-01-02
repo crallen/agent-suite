@@ -429,11 +429,12 @@ class Survey:
 
 
 def survey(paths: Paths, manifest: Manifest, *, keep: int = KEEP_PREVIOUS,
-           writers: Iterable[str] = ()) -> Survey:
+           writers: Iterable[str] = (), pinned: str | None = None) -> Survey:
     """What `prune` would keep, remove, forget and skip. Reads only; needs no lock or network.
 
     `writers` names installer revisions that must survive, such as the one
-    running; the writer of an unfinished journal is always protected.
+    running; the writer of an unfinished journal is always protected, and so
+    is `pinned`, the revision a given pin file names.
     """
     if keep < 0:
         raise ValueError("keep must not be negative")
@@ -449,6 +450,7 @@ def survey(paths: Paths, manifest: Manifest, *, keep: int = KEEP_PREVIOUS,
         protect(sha, "recent activation")
     protect(_version_named(paths, paths.current), "current link")
     protect(_version_named(paths, paths.cli), "cli")
+    protect(pinned, "pinned")
     for writer in writers:
         protect(writer, "running installer")
     pending = it.pending_recovery(paths)
@@ -484,7 +486,7 @@ def survey(paths: Paths, manifest: Manifest, *, keep: int = KEEP_PREVIOUS,
     return Survey(tuple(statuses))
 
 
-def prune(tx: it.Session, *, keep: int = KEEP_PREVIOUS) -> Survey:
+def prune(tx: it.Session, *, keep: int = KEEP_PREVIOUS, pinned: str | None = None) -> Survey:
     """Remove verified inactive versions and drop their records; return the survey it acted on.
 
     Each directory is first renamed aside within the version store, so a
@@ -494,7 +496,7 @@ def prune(tx: it.Session, *, keep: int = KEEP_PREVIOUS) -> Survey:
     renamed-aside directory, which it removes.
     """
     _discard_pruned(tx.paths)
-    found = survey(tx.paths, tx.manifest, keep=keep, writers=(tx.writer.revision,))
+    found = survey(tx.paths, tx.manifest, keep=keep, writers=(tx.writer.revision,), pinned=pinned)
     for sha in found.of(REMOVE):
         aside = tx.paths.versions / f"{_PRUNING}{sha}-{secrets.token_hex(8)}"
         os.rename(tx.paths.version(sha), aside)

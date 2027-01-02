@@ -622,7 +622,8 @@ def _versions(outcome: Outcome, args: argparse.Namespace, ctx: Context) -> None:
     pin = _read_pin(args, required=False)
     cli = _linked_version(paths, paths.cli)
     last_activated = {a.revision: a.activated_at for a in manifest.history}
-    found = iv.survey(paths, manifest, writers=(writer.revision,) if writer else ())
+    found = iv.survey(paths, manifest, writers=(writer.revision,) if writer else (),
+                      pinned=pin.revision if pin else None)
     for status in found.versions:
         record = manifest.versions.get(status.sha)
         marks = [mark for mark, holds in (("current", status.sha == manifest.current), ("cli", status.sha == cli),
@@ -644,15 +645,17 @@ def _prune(outcome: Outcome, args: argparse.Namespace, ctx: Context) -> None:
 
     paths = ctx.paths
     manifest = _read_manifest(paths)
+    pin = _read_pin(args, required=False)
+    pinned = pin.revision if pin else None
     if args.dry_run:
         _report_pending(outcome, paths)
-        found = iv.survey(paths, manifest, writers=(ctx.writer.revision,) if ctx.writer else ())
+        found = iv.survey(paths, manifest, writers=(ctx.writer.revision,) if ctx.writer else (), pinned=pinned)
         outcome.versions = found.to_json()
         outcome.messages.append(f"dry run: {len(found.of(iv.REMOVE))} versions would be removed; "
                                 "nothing was written")
         return
     with it.session(paths, _require_writer(ctx), lock_file=_lock_path(args)) as tx:
-        found = iv.prune(tx)
+        found = iv.prune(tx, pinned=pinned)
     outcome.versions = found.to_json()
     outcome.messages.append(f"prune: removed {len(found.of(iv.REMOVE))} versions, "
                             f"forgot {len(found.of(iv.FORGET))} missing ones")
