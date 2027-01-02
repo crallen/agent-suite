@@ -52,6 +52,7 @@ run_evals = load_script("run-evals.py")
 
 import eval_harness as h
 import eval_results
+import eval_scoring
 
 
 def read_recording(name: str, route_window: int | None = 3):
@@ -1785,8 +1786,8 @@ class JudgeTest(unittest.TestCase):
                 verdict = self.judge(self.routing(*targets), read_recording(name))
                 self.assertEqual((verdict.passed, verdict.counted), (passed, counted))
                 verdicts.append(verdict)
-        rate = run_evals.Rate.of(verdicts)
-        self.assertEqual(rate, run_evals.Rate(passes=2, counted=3, errors=3))
+        rate = eval_scoring.Rate.of(verdicts)
+        self.assertEqual(rate, eval_scoring.Rate(passes=2, counted=3, errors=3))
         self.assertTrue(rate.passing)
 
     def test_claude_behavior_recordings_include_child_calls_and_last_response(self):
@@ -1870,7 +1871,7 @@ class RunOneTest(unittest.TestCase):
         self.assertEqual((outcome.case_id, outcome.side), ("behavior/x", "head"))
         self.assertFalse(outcome.verdict.counted)
         self.assertIn("CalledProcessError", outcome.verdict.detail)
-        self.assertEqual(run_evals.Rate.of([outcome.verdict]).errors, 1)
+        self.assertEqual(eval_scoring.Rate.of([outcome.verdict]).errors, 1)
         self.assertEqual(outcome.n, 1)
         self.assertIsNone(outcome.evidence)
 
@@ -1965,89 +1966,19 @@ class RunOneTest(unittest.TestCase):
                                 "status": [" M db.py"], "commits": "1"})
 
 
-class StatusTest(unittest.TestCase):
-    def rate(self, passes: int, counted: int, errors: int = 0):
-        return run_evals.Rate(passes=passes, counted=counted, errors=errors)
-
-    def test_regression_when_base_passes_and_head_fails(self):
-        self.assertEqual(run_evals.status(self.rate(3, 3), self.rate(1, 3)), "REGRESSION")
-
-    def test_fixed_when_base_fails_and_head_passes(self):
-        self.assertEqual(run_evals.status(self.rate(0, 3), self.rate(2, 3)), "FIXED")
-
-    def test_pass_and_fail_when_both_sides_agree(self):
-        self.assertEqual(run_evals.status(self.rate(2, 3), self.rate(3, 3)), "PASS")
-        self.assertEqual(run_evals.status(self.rate(1, 3), self.rate(0, 3)), "FAIL")
-
-    def test_two_thirds_is_the_pass_line(self):
-        self.assertEqual(run_evals.status(self.rate(4, 5), self.rate(3, 5)), "REGRESSION")
-        self.assertEqual(run_evals.status(self.rate(2, 2, 1), self.rate(2, 3)), "PASS")
-
-    def test_fewer_than_two_counted_runs_is_inconclusive_never_regression(self):
-        self.assertEqual(run_evals.status(self.rate(3, 3), self.rate(0, 1, 2)), "INCONCLUSIVE")
-        self.assertEqual(run_evals.status(self.rate(0, 0, 3), self.rate(3, 3)), "INCONCLUSIVE")
-
-    def test_rate_excludes_errors_and_counts_timeouts_as_failures(self):
-        verdicts = [run_evals.Verdict(True, True, ""), run_evals.Verdict(False, True, "timeout"),
-                    run_evals.Verdict(False, False, "error")]
-        self.assertEqual(run_evals.Rate.of(verdicts), self.rate(1, 2, 1))
-
-    def test_gap_p_value_is_fishers_exact_test_two_sided(self):
-        # Published worked examples: the tea tasting (3/4 vs 1/4) and the
-        # dieting table (1/12 vs 9/12).
-        self.assertAlmostEqual(run_evals.gap_p_value(self.rate(3, 4), self.rate(1, 4)), 34 / 70)
-        self.assertAlmostEqual(run_evals.gap_p_value(self.rate(1, 12), self.rate(9, 12)),
-                               0.002759, places=6)
-        self.assertEqual(run_evals.gap_p_value(self.rate(5, 5), self.rate(5, 5)), 1.0)
-        self.assertEqual(run_evals.gap_p_value(self.rate(0, 5), self.rate(0, 5)), 1.0)
-
-    def test_confirmed_gap_must_be_wider_than_noise(self):
-        # Splits identical configs produced in practice are UNSTABLE either way round.
-        for low, high in ((self.rate(9, 15), self.rate(14, 15)),
-                          (self.rate(6, 10), self.rate(9, 10)),
-                          (self.rate(3, 8), self.rate(8, 8))):
-            self.assertEqual(run_evals.confirmed_status(low, high), "UNSTABLE")
-            self.assertEqual(run_evals.confirmed_status(high, low), "UNSTABLE")
-        self.assertEqual(run_evals.confirmed_status(self.rate(13, 13), self.rate(6, 13)),
-                         "REGRESSION")
-        self.assertEqual(run_evals.confirmed_status(self.rate(6, 13), self.rate(13, 13)), "FIXED")
-
-    def test_a_confirmed_case_on_one_side_of_the_line_keeps_its_plain_status(self):
-        self.assertEqual(run_evals.confirmed_status(self.rate(13, 13), self.rate(9, 13)), "PASS")
-        self.assertEqual(run_evals.confirmed_status(self.rate(8, 13), self.rate(0, 13)), "FAIL")
-        self.assertEqual(run_evals.confirmed_status(self.rate(13, 13), self.rate(0, 1, 12)),
-                         "INCONCLUSIVE")
-
-    def test_exit_code_is_one_only_with_a_regression(self):
-        self.assertEqual(
-            run_evals.exit_code(["PASS", "FIXED", "UNSTABLE", "INCONCLUSIVE", "FAIL"]), 0)
-        self.assertEqual(run_evals.exit_code(["PASS", "REGRESSION"]), 1)
-
-
 check_eval_report = load_script("check-eval-report.py")
 
 
 class CombinedTest(unittest.TestCase):
-    def test_runtime_evidence_loss_overrides_rates_and_regressions(self):
-        case = FindingsTest.PASSING
-        outcomes = [FindingsTest().outcome(case, side, n, side == "base")
-                    for side in ("base", "head") for n in (1, 2)]
-        outcomes.append(eval_results.Outcome(case.id, "head",
-                        h.UnsupportedAssertion("cannot observe").verdict(), (), "", 3))
-        [row] = run_evals.rows_of([case], outcomes)
-        self.assertEqual(row.status, "UNSUPPORTED")
-        self.assertEqual(row.head.errors, 0)
-        self.assertEqual(run_evals.exit_code(["REGRESSION", row.status]), 2)
-
     def test_compare_heads_only_after_coverage_and_uncertainty(self):
-        rate = run_evals.Rate
+        rate = eval_scoring.Rate
         good, bad, few = rate(3, 3, 0), rate(0, 3, 0), rate(1, 1, 0)
-        rows = [run_evals.Row(str(i), rate, rate)
+        rows = [eval_scoring.Row(str(i), rate, rate)
                 for i, rate in enumerate([good, bad, good, bad, few, few])]
-        other = [run_evals.Row(str(i), rate, rate)
+        other = [eval_scoring.Row(str(i), rate, rate)
                  for i, rate in enumerate([good, bad, bad, good, good])]
-        other.append(run_evals.Row("6", bad, good, initial="FIXED"))
-        rows.append(run_evals.Row("6", good, good))
+        other.append(eval_scoring.Row("6", bad, good, initial="FIXED"))
+        rows.append(eval_scoring.Row("6", good, good))
         results = {"codex": (other, []), "claude": (rows, [])}
         self.assertEqual(run_evals.comparisons(results, {}), {
             "0": "ALIGNED", "1": "SHARED GAP", "2": "CODEX GAP", "3": "CLAUDE GAP",
@@ -2067,9 +1998,9 @@ class CombinedTest(unittest.TestCase):
                 actions=(h.Action("shell", "echo codex-placeholder", 1, "command"),),
                 isolation_warnings=("warning codex-placeholder",))
             outcomes = [eval_results.Outcome(case.id, side, h.Verdict(name == "claude", True, "route"),
-                        (), "", n, result=result)
+                                             (), "", n, result=result)
                         for side in ("base", "head") for n in (1, 2)]
-            results[name] = run_evals.rows_of(plan.cases, outcomes), outcomes
+            results[name] = eval_scoring.rows_of(plan.cases, outcomes), outcomes
         return run_evals.Report(run_evals.Setup("0" * 40, plans, []), results, "main",
                                 "1" * 40, True, 2, full)
 
@@ -2137,8 +2068,9 @@ class CombinedTest(unittest.TestCase):
             plans[name] = run_evals.Plan(adapter, h.Options(), runnable, [],
                 {k: v for k, v in limits[name].items() if k in applicable},
                 {k: v for k, v in limits[name].items() if k not in applicable})
-            results[name] = ([run_evals.Row(c.id, run_evals.Rate(8, 13, 0),
-                              run_evals.Rate(12, 13, 0), "FIXED") for c in runnable], [])
+            results[name] = ([eval_scoring.Row(c.id, eval_scoring.Rate(8, 13, 0),
+                                               eval_scoring.Rate(12, 13, 0), "FIXED")
+                              for c in runnable], [])
         data = run_evals.Report(run_evals.Setup("0" * 40, plans, []), results, "main",
                                 "1" * 40, False, 3, True)
         report = run_evals.render_report(data)
@@ -2151,11 +2083,11 @@ class CombinedTest(unittest.TestCase):
         rows, outcomes = data.results["codex"]
         outcomes.extend([
             eval_results.Outcome("routing/why", "head", h.UnsupportedAssertion("opaque").verdict(),
-                              (), "", 3),
+                                 (), "", 3),
             eval_results.Outcome("routing/why", "base", h.Verdict(False, False, "rate limit"),
-                              (), "", 3),
+                                 (), "", 3),
         ])
-        rows[:] = run_evals.rows_of(data.setup.plans["codex"].cases, outcomes)
+        rows[:] = eval_scoring.rows_of(data.setup.plans["codex"].cases, outcomes)
         report = run_evals.render_report(data)
         self.assertIn("1 infrastructure error", report)
         self.assertIn("rate limit", report)
@@ -2170,8 +2102,8 @@ class CombinedTest(unittest.TestCase):
     def test_confirmed_fix_retains_combined_rates_and_p_value_outside_triage(self):
         data = self.sample()
         rows, _ = data.results["claude"]
-        rows[0] = run_evals.Row("routing/why", run_evals.Rate(2, 13, 0),
-                                run_evals.Rate(13, 13, 0), "FIXED")
+        rows[0] = eval_scoring.Row("routing/why", eval_scoring.Rate(2, 13, 0),
+                                   eval_scoring.Rate(13, 13, 0), "FIXED")
         found = run_evals.findings_of(data)
         self.assertEqual(found["cases"], [])
         [case] = found["harnesses"]["claude"]["cases"]
@@ -2184,16 +2116,16 @@ class ReportTest(unittest.TestCase):
     def render(self, rows, plugins=()):
         setup = run_evals.Setup(FindingsTest.BASE_SHA, {"claude": claude_plan([])}, [])
         outcomes = [eval_results.Outcome("routing/why", "head", h.Verdict(True, True, "ok"),
-                                     plugins, "claude-sonnet-5-5")]
+                                         plugins, "claude-sonnet-5-5")]
         return run_evals.render_report(run_evals.Report(
             setup, {"claude": (rows, outcomes)}, "main", FindingsTest.HEAD_SHA, True, 3, True))
 
     def rows(self):
-        r = run_evals.Rate
+        r = eval_scoring.Rate
         return [
-            run_evals.Row("routing/why", r(3, 3, 0), r(0, 3, 0)),
-            run_evals.Row("routing/none-1", r(3, 3, 0), r(3, 3, 0)),
-            run_evals.Row("behavior/spec-asks-first", r(1, 1, 2), r(3, 3, 0)),
+            eval_scoring.Row("routing/why", r(3, 3, 0), r(0, 3, 0)),
+            eval_scoring.Row("routing/none-1", r(3, 3, 0), r(3, 3, 0)),
+            eval_scoring.Row("behavior/spec-asks-first", r(1, 1, 2), r(3, 3, 0)),
         ]
 
     def test_single_harness_marker_names_only_that_harness(self):
@@ -2299,7 +2231,7 @@ class ConfirmationTest(unittest.TestCase):
             "routing/regression": ("13/13", "0/13", "REGRESSION", "REGRESSION"),
             "routing/fixed": ("0/13", "13/13", "FIXED", "FIXED"),
         })
-        self.assertEqual(run_evals.exit_code(r.status for r in rows.values()), 1)
+        self.assertEqual(eval_scoring.exit_code(r.status for r in rows.values()), 1)
         # Confirmation runs are numbered on from the main pass's.
         self.assertIn("head routing/fixed #13:", self.progress.getvalue())
         self.assertNotIn("#14:", self.progress.getvalue())
@@ -2310,7 +2242,7 @@ class ConfirmationTest(unittest.TestCase):
             "routing/noisy"]
         self.assertEqual((str(row.base), str(row.head)), ("8/13", "4/13"))
         self.assertEqual((row.status, row.initial, row.rechecked), ("FAIL", "REGRESSION", True))
-        self.assertEqual(run_evals.exit_code([row.status]), 0)
+        self.assertEqual(eval_scoring.exit_code([row.status]), 0)
 
     def test_a_flagged_case_still_across_the_line_by_a_noisy_gap_is_unstable(self):
         # base 12/13 passes and head 8/13 fails, but p is 0.16.
@@ -2318,7 +2250,7 @@ class ConfirmationTest(unittest.TestCase):
             "routing/noisy"]
         self.assertEqual((str(row.base), str(row.head)), ("12/13", "8/13"))
         self.assertEqual((row.status, row.initial), ("UNSTABLE", "REGRESSION"))
-        self.assertEqual(run_evals.exit_code([row.status]), 0)
+        self.assertEqual(eval_scoring.exit_code([row.status]), 0)
 
     def test_stop_signal_during_confirmation_unwinds_like_the_main_pass(self):
         saved = {s: signal.getsignal(s) for s in run_evals.STOP_SIGNALS}
@@ -2341,12 +2273,12 @@ class ConfirmationTest(unittest.TestCase):
                                       ("routing/regression", "head"): 3})
 
     def test_report_shows_combined_rates_and_marks_confirmed_cases(self):
-        r = run_evals.Rate
+        r = eval_scoring.Rate
         rows = [
-            run_evals.Row("routing/why", r(13, 13, 0), r(2, 13, 0), initial="REGRESSION"),
-            run_evals.Row("routing/noisy", r(8, 13, 0), r(4, 13, 0), initial="REGRESSION"),
-            run_evals.Row("routing/unstable", r(8, 13, 0), r(12, 13, 0), initial="FIXED"),
-            run_evals.Row("routing/none-1", r(3, 3, 0), r(3, 3, 0)),
+            eval_scoring.Row("routing/why", r(13, 13, 0), r(2, 13, 0), initial="REGRESSION"),
+            eval_scoring.Row("routing/noisy", r(8, 13, 0), r(4, 13, 0), initial="REGRESSION"),
+            eval_scoring.Row("routing/unstable", r(8, 13, 0), r(12, 13, 0), initial="FIXED"),
+            eval_scoring.Row("routing/none-1", r(3, 3, 0), r(3, 3, 0)),
         ]
         report = ReportTest().render(rows)
         self.assertIn("3 flagged cases re-run 10 more times per side", report)
@@ -2386,7 +2318,7 @@ class FindingsTest(unittest.TestCase):
     def findings(self, cases, outcomes):
         plan = claude_plan(cases)
         setup = run_evals.Setup(self.BASE_SHA, {"claude": plan}, [])
-        results = {"claude": (run_evals.rows_of(cases, outcomes), outcomes)}
+        results = {"claude": (eval_scoring.rows_of(cases, outcomes), outcomes)}
         return run_evals.findings_of(run_evals.Report(
             setup, results, "main", self.HEAD_SHA, True, 3, True))
 
@@ -2470,7 +2402,7 @@ class RunOutputsTest(unittest.TestCase):
             outcomes = [eval_results.Outcome(c.id, s, verdict, (), "claude-sonnet-5-5", n,
                                           eval_results.RunEvidence((), (), "reply"))
                         for c in cases for s in ("base", "head") for n in range(1, runs + 1)]
-            return {"claude": (run_evals.rows_of(cases, outcomes), outcomes)}
+            return {"claude": (eval_scoring.rows_of(cases, outcomes), outcomes)}
 
         out = tmp / f"report-{findings is not None}.md"
         args = argparse.Namespace(dry_run=False, only=None, base="main", env_file=None, runs=2, jobs=1,
@@ -2702,31 +2634,31 @@ class CharacterizeScoringTest(Golden):
              (2, 2, 1), (8, 13, 0), (12, 13, 0), (13, 13, 0), (2, 13, 0), (4, 13, 0), (0, 13, 0)]
 
     def test_status_p_value_and_confirmation_grid(self):
-        Rate = run_evals.Rate
+        Rate = eval_scoring.Rate
         grid = []
         for base in self.RATES:
             for head in self.RATES:
                 a, b = Rate(*base), Rate(*head)
                 grid.append({
-                    "base": str(a), "head": str(b), "status": run_evals.status(a, b),
-                    "confirmed_status": run_evals.confirmed_status(a, b),
-                    "p_value": run_evals.gap_p_value(a, b),
+                    "base": str(a), "head": str(b), "status": eval_scoring.status(a, b),
+                    "confirmed_status": eval_scoring.confirmed_status(a, b),
+                    "p_value": eval_scoring.gap_p_value(a, b),
                 })
         rates = {str(Rate(*r)): rate_data(Rate(*r)) for r in self.RATES}
         verdicts = [h.Verdict(True, True, "pass"), h.Verdict(False, True, "fail"),
                     h.Verdict(False, True, "timeout"), h.Verdict(False, False, "error"),
                     h.UnsupportedAssertion("cannot observe").verdict()]
-        rate_of = {"".join("PFTEU"[i] for i in chosen): rate_data(run_evals.Rate.of(
+        rate_of = {"".join("PFTEU"[i] for i in chosen): rate_data(eval_scoring.Rate.of(
                        verdicts[i] for i in chosen))
                    for chosen in ((0, 0, 1), (0, 2, 3), (3, 3, 0), (4, 0, 0), (4, 4, 4), (0, 1, 2, 3, 4))}
         statuses = ("PASS", "FAIL", "FIXED", "REGRESSION", "UNSTABLE", "INCONCLUSIVE", "UNSUPPORTED")
-        exits = {"+".join(combo) or "(none)": run_evals.exit_code(combo)
+        exits = {"+".join(combo) or "(none)": eval_scoring.exit_code(combo)
                  for combo in [(), *[(s,) for s in statuses], ("REGRESSION", "UNSUPPORTED"),
                                ("PASS", "REGRESSION"), ("FIXED", "UNSTABLE", "INCONCLUSIVE")]}
         self.golden_json("scoring.json", {
-            "constants": {"confirm_statuses": list(run_evals.CONFIRM_STATUSES),
-                          "confirm_runs": run_evals.CONFIRM_RUNS,
-                          "confirm_alpha": run_evals.CONFIRM_ALPHA,
+            "constants": {"confirm_statuses": list(eval_scoring.CONFIRM_STATUSES),
+                          "confirm_runs": eval_scoring.CONFIRM_RUNS,
+                          "confirm_alpha": eval_scoring.CONFIRM_ALPHA,
                           "routing_timeout": eval_results.ROUTING_TIMEOUT,
                           "behavior_timeout": eval_results.DEFAULT_BEHAVIOR_TIMEOUT,
                           "shell_timeout": eval_results.SHELL_ASSERT_TIMEOUT,
@@ -3060,7 +2992,7 @@ class CharacterizeReplayTest(Golden):
         self.golden("replay-findings.json", findings + "\n")
         self.golden("replay-progress.txt", progress)
         self.golden_json("replay-decisions.json", {
-            "exit_code": run_evals.exit_code(statuses), "rows": decisions, "runs": runs,
+            "exit_code": eval_scoring.exit_code(statuses), "rows": decisions, "runs": runs,
             "comparisons": run_evals.comparisons(report.results, report.setup.plans),
         })
         data = json.loads(findings)
@@ -3075,7 +3007,7 @@ class CharacterizeReplayTest(Golden):
         self.assertEqual(claude["behavior/claude-grants"]["status"], "UNSUPPORTED")
         self.assertEqual(runs["claude base fix the discount bug"], 13)
         self.assertEqual(runs["claude head what is a process"], 3)
-        self.assertEqual(run_evals.exit_code(statuses), 2)
+        self.assertEqual(eval_scoring.exit_code(statuses), 2)
         self.assertTrue(data["cases"], "Claude triage JSON lists the cases needing triage")
         self.assertIn("<REDACTED>", findings)
 
@@ -3115,7 +3047,7 @@ class CharacterizeRedactionTest(Golden):
                     evidence = eval_results.RunEvidence.of(result, subagents=True) if counted else None
                     outcomes.append(eval_results.Outcome(case.id, side, verdict, result.plugins,
                                                       result.model, n, evidence, result))
-            results[name] = run_evals.rows_of([case], outcomes), outcomes
+            results[name] = eval_scoring.rows_of([case], outcomes), outcomes
         report = run_evals.Report(run_evals.Setup(FIXED_BASE_SHA, plans, []), results, "main",
                                   FIXED_HEAD_SHA, False, 3, True)
         markdown = run_evals.render_report(report)
