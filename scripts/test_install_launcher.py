@@ -153,7 +153,9 @@ class Installed(unittest.TestCase):
         path = self.checkout / relative
         path.write_text(content)
         git(self.checkout, "commit", "--quiet", "-am", f"test: change {relative}")
-        git(self.checkout, "push", "--quiet", str(self.upstream), "HEAD")
+        # CI checks out a detached merge commit, so name the branch the upstream serves.
+        git(self.checkout, "push", "--quiet", str(self.upstream), "HEAD:refs/heads/main")
+        git(self.upstream, "symbolic-ref", "HEAD", "refs/heads/main")
         return git(self.checkout, "rev-parse", "HEAD")
 
     def failing_at(self, stage: str) -> dict:
