@@ -1017,6 +1017,27 @@ def _storage_errors() -> Iterator[None]:
         raise _Stop(EXIT_USAGE, f"installer storage cannot be used: {error}; nothing was changed") from None
 
 
+def _unprotected_migration(requirements: SettingsRequirements, package: Path, prior: str) -> str | None:
+    """Why migrating `package` into an absent settings destination must wait; None when it may go ahead.
+
+    An absent destination would otherwise be seeded with the suite's
+    required rules, so a package copy lacking them would leave the machine
+    less protected than a plain install. A destination that already
+    reached the package through a link keeps its content, with the gaps
+    reported as remediation, like any existing settings file.
+    """
+    if prior != "missing":
+        return None
+    report = install_settings.check_settings(dataclasses.replace(requirements, destination=package))
+    if report.healthy:
+        return None
+    missing = [*report.missing_deny, *(f"hook {h.event}" for h in report.missing_hooks)]
+    detail = ", ".join(missing) or f"it is {report.state}"
+    return (f"{package} lacks settings the suite requires ({detail}), and would become "
+            f"{requirements.destination} without them. Add them to {package}, or move it aside so the suite "
+            "seeds its defaults, then rerun; nothing was written")
+
+
 def _dry_run(outcome: Outcome, paths: Paths, request: ip.Request, seed: bool, dotfiles: Path | None) -> None:
     manifest = _read_manifest(paths)
     _report_pending(outcome, paths)
@@ -1035,6 +1056,9 @@ def _dry_run(outcome: Outcome, paths: Paths, request: ip.Request, seed: bool, do
             if migrating is not None and requirements.destination == migrating.destination:
                 entry["remediation"] = [f"{report.destination}: would become a private local copy of "
                                         f"{migrating.package}, backed up under {paths.backups}"]
+                gap = _unprotected_migration(requirements, migrating.package, migrating.prior)
+                if gap is not None:
+                    outcome.fail(EXIT_DRIFT, gap)
             elif report.state == install_settings.ABSENT:
                 entry["remediation"] = [f"{report.destination}: would be seeded from the suite defaults"]
             outcome.settings.append(entry)
@@ -1063,6 +1087,10 @@ def _transact(outcome: Outcome, paths: Paths, tx: it.Session, request: ip.Reques
     migration = None
     if seed and found is not None and found.settings is not None and im.CLAUDE in first.settings:
         legacy = found.settings
+        gap = _unprotected_migration(first.settings[im.CLAUDE], legacy.package, legacy.prior)
+        if gap is not None:
+            outcome.fail(EXIT_DRIFT, gap)
+            return
         try:
             migration = install_settings.Migration.observe(legacy.destination, legacy.package,
                                                            legacy.prior, legacy.link_text)

@@ -79,7 +79,9 @@ method per machine. On its own the standalone installer reports links that
 Claude settings kept in the Claude package into a private local file with a backup
 under `~/.local/state/agent-suite/backups/`, and stops with manual steps when a
 harness directory is folded into the package or Claude wrote its own entries into the
-old skills or agents directory. `--dry-run` previews the adoption.
+old skills or agents directory. When `~/.claude/settings.json` is absent and the
+package copy lacks the suite's required deny rules or hooks, it stops and names them
+instead of installing a less protected file. `--dry-run` previews the adoption.
 
 ### Prerequisites
 

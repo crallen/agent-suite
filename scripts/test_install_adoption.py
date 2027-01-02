@@ -495,6 +495,22 @@ class SettingsMigrationTest(Sandbox):
         self.assertFalse(entry["healthy"])
         self.assertTrue(entry["remediation"])
 
+    def test_an_absent_destination_is_never_given_settings_without_the_required_rules(self):
+        # With nothing at the destination, a plain install would seed the deny rules; migrating a
+        # package copy without them must not leave the machine less protected than that.
+        self.absent_layout()
+        gaps = json.dumps({"permissions": {"allow": [PRIVATE]}}).encode()
+        self.package_settings.write_bytes(gaps)
+        before = self.world()
+        code, out, err = self.cli("install", "--harness", "claude")
+        self.assertEqual(code, 1, err)
+        self.assertIn(str(self.package_settings), err)
+        self.assertIn("Read(./.env)", err)
+        self.assertEqual(self.world(), before)
+        self.assertEqual(self.package_settings.read_bytes(), gaps)
+        self.assertNoPrivateText(out, err)
+        self.assertEqual(self.cli("install", "--harness", "claude", "--dry-run")[0], 1)
+
     def test_the_json_report_names_the_backup_and_never_the_contents(self):
         code, out, err = self.cli("install", "--json")
         self.assertEqual(code, 0, err)
