@@ -3,10 +3,19 @@
     store = RevisionStore(paths, repository)        # rejects any repository but the approved one
     upstream = store.refresh()                       # fetch the default branch once
     version = store.retrieve("v1.2", upstream=upstream, expected=pinned_sha)
-    manifest = record_provenance(manifest, version.sha, version.provenance)
+    manifest = record_provenance(manifest, version.sha, version.provenance, version.digest)
 
     version = store.export_local(checkout)           # a local export, `local` provenance
-    version = store.retained(manifest, sha)          # offline: a retained version as recorded
+    version = store.retained(manifest, sha)          # offline: a retained version, digest verified
+
+Stable transitions run inside an `install_transaction.session`:
+
+    with install_transaction.session(paths, writer) as tx:
+        activate(tx, version)                        # switch `current`, reconcile every stable harness
+        rollback(tx)                                 # offline, to the previous successful activation
+        rollback(tx, sha)                            # offline, to a specific retained version
+        prune(tx)                                    # remove verified inactive versions
+    survey(paths, manifest)                          # read-only: what prune would keep and remove
 
 `retrieve` resolves a branch or tag to an exact commit, fetches it into the
 disposable Git cache under `$XDG_CACHE_HOME/agent-suite`, checks that the
@@ -22,23 +31,44 @@ The store writes no state. Recording provenance is the caller's transaction.
 History is always retained: fetches are full, never `--depth`, so a commit
 missing after the default branch is fetched is not on that branch.
 
+`activate` plans the switch of `current` with `install_plan`, which expands
+it to every installed stable harness, and applies it as one journaled
+transaction: the `current` link is replaced atomically, each harness's
+membership is reconciled in both directions, and the commit appends the
+activation to the manifest history. Development overrides are never planned
+by a switch. Rollback is an activation of a retained version found offline.
+
+Retention keeps `current` and the `KEEP_PREVIOUS` most recent other
+revisions in the activation history. `prune` removes only recorded versions
+that are outside retention, protected by nothing, and still match their
+recorded digest; it never runs as part of an activation. Unrecorded version
+directories are left alone, since a bootstrap materializes a version before
+it takes the operation lock to record it.
+
 Standard library only, Python 3.12+.
 """
 
 from __future__ import annotations
 
 import dataclasses
+import datetime
 import hashlib
 import os
 import re
 import secrets
 import subprocess
+from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import Literal
 
 import install_bootstrap as ib
 import install_cli
-from install_state import Manifest, Paths, VersionRecord
+import install_plan as ip
+import install_state
+import install_transaction as it
+from install_state import Manifest, Paths, record_provenance
+
+__all__ = ["record_provenance"]  # re-exported: provenance recording lives with the manifest
 
 APPROVED_REPOSITORY = "https://github.com/crallen/agent-suite.git"
 
@@ -150,16 +180,8 @@ class RevisionStore:
         return Version(sha, "local", self.paths.version(sha), digest)
 
     def retained(self, manifest: Manifest, sha: str) -> Version:
-        """A retained version on its recorded provenance, without network access."""
-        if not _SHA.fullmatch(sha):
-            raise VersionError(f"revision {sha!r} is not a full commit ID")
-        record = manifest.versions.get(sha)
-        if record is None:
-            raise RevisionUnavailable(f"version {sha} is not retained")
-        path = self.paths.version(sha)
-        if path.is_symlink() or not path.is_dir():
-            raise RevisionUnavailable(f"version {sha} is recorded but {path} is missing")
-        return Version(sha, record.provenance, path, ib.tree_digest(path))
+        """A retained version on its recorded provenance and digest, without network access."""
+        return retained_version(self.paths, manifest, sha)
 
     # ------------------------------------------------------------ Git
 
@@ -244,14 +266,257 @@ class RevisionStore:
         return cache
 
 
-def record_provenance(manifest: Manifest, sha: str, provenance: Provenance) -> Manifest:
-    """`manifest` with `sha` recorded at `provenance`; `upstream` is never downgraded to `local`."""
-    if provenance not in ("upstream", "local"):
-        raise ValueError(f"unknown provenance {provenance!r}")
-    recorded = manifest.versions.get(sha)
-    if recorded is not None and (recorded.provenance == "upstream" or provenance == "local"):
-        return manifest
-    return dataclasses.replace(manifest, versions={**manifest.versions, sha: VersionRecord(provenance)})
+def retained_version(paths: Paths, manifest: Manifest, sha: str) -> Version:
+    """A retained version, verified offline against the digest recorded when it was materialized."""
+    if not _SHA.fullmatch(sha):
+        raise VersionError(f"revision {sha!r} is not a full commit ID")
+    record = manifest.versions.get(sha)
+    if record is None:
+        raise RevisionUnavailable(f"version {sha} is not retained")
+    path = paths.version(sha)
+    if path.is_symlink() or not path.is_dir():
+        raise RevisionUnavailable(f"version {sha} is recorded but {path} is missing")
+    digest = ib.tree_digest(path)
+    if digest != record.digest:
+        raise RevisionRejected(f"{path} no longer matches its recorded digest ({digest}, recorded "
+                               f"{record.digest}); it changed after installation and is not activated")
+    return Version(sha, record.provenance, path, digest)
+
+
+# ---------------------------------------------------------------- stable transitions
+
+KEEP_PREVIOUS = 2  # successful stable revisions retained besides `current`
+
+
+class ActivationBlocked(VersionError):
+    """The activation plan has conflicts; nothing was written."""
+
+    def __init__(self, plan: ip.Plan) -> None:
+        self.plan = plan
+        detail = "; ".join(f"{c.harness} {c.path or '-'}: {c.detail}" for c in plan.conflicts)
+        super().__init__(f"activating {plan.current_after} is blocked by {len(plan.conflicts)} conflicts: {detail}",
+                         install_cli.EXIT_DRIFT)
+
+
+class NoRollbackTarget(VersionError):
+    """The history holds no successful activation to return to."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message, install_cli.EXIT_DRIFT)
+
+
+@dataclasses.dataclass(frozen=True)
+class Transition:
+    """A committed stable transition: the plan it applied and the manifest it committed."""
+
+    plan: ip.Plan
+    manifest: Manifest
+
+
+def plan_activation(paths: Paths, manifest: Manifest, sha: str, *, install: Sequence[str] = (),
+                    recognizers: Sequence[ip.Recognizer] = (),
+                    directory_recognizers: Sequence[ip.DirectoryRecognizer] = ()) -> ip.Plan:
+    """Plan making `sha` the stable version, reconciling every installed stable harness. Never mutates.
+
+    `install` adds harnesses to install at the same time; a dry run reports this plan.
+    """
+    return ip.plan(paths, manifest, ip.Request(install=tuple(install), revision=sha),
+                   recognizers, directory_recognizers)
+
+
+def activate(tx: it.Session, version: Version, *, install: Sequence[str] = (),
+             recognizers: Sequence[ip.Recognizer] = (),
+             directory_recognizers: Sequence[ip.DirectoryRecognizer] = (),
+             verifiers: Sequence[it.Verifier] = (), now: datetime.datetime | None = None) -> Transition:
+    """Make `version` the stable version in one journaled transaction.
+
+    The version directory must still match `version.digest`. Its provenance
+    and digest are recorded with the commit, and a change of `current` is
+    appended to the history. Raises `ActivationBlocked` before writing
+    anything, and the transaction's `TransactionAborted` or `RecoveryError`
+    when applying fails.
+    """
+    path = tx.paths.version(version.sha)
+    if path.is_symlink() or not path.is_dir():
+        raise RevisionUnavailable(f"version {version.sha} is not materialized at {path}")
+    digest = ib.tree_digest(path)
+    if digest != version.digest:
+        raise RevisionRejected(f"{path} does not match the verified digest {version.digest} (found {digest})")
+    try:
+        recorded = record_provenance(tx.manifest, version.sha, version.provenance, version.digest)
+    except ValueError as error:
+        raise RevisionRejected(str(error)) from None
+    plan = plan_activation(tx.paths, tx.manifest, version.sha, install=install, recognizers=recognizers,
+                           directory_recognizers=directory_recognizers)
+    if plan.blocked:
+        raise ActivationBlocked(plan)
+    committed = tx.apply(plan, new_versions={version.sha: recorded.versions[version.sha]},
+                         verifiers=verifiers, now=now)
+    return Transition(plan, committed)
+
+
+def rollback_target(manifest: Manifest, revision: str | None = None) -> str:
+    """The revision a rollback activates: `revision`, or the previous successful activation."""
+    if revision is None:
+        previous = install_state.previous_activation(manifest)
+        if previous is None:
+            raise NoRollbackTarget("no previous successful stable activation is recorded; "
+                                   "name a retained version with its full commit ID")
+        return previous
+    if not _SHA.fullmatch(revision):
+        raise VersionError(f"rollback needs the full commit ID of a retained version, got {revision!r}")
+    return revision
+
+
+def rollback(tx: it.Session, revision: str | None = None, *, verifiers: Sequence[it.Verifier] = (),
+             now: datetime.datetime | None = None) -> Transition:
+    """Activate a retained version offline: the previous successful activation, or `revision`.
+
+    Membership is reconciled in both directions, development overrides are
+    left alone, and the rollback is itself recorded as an activation.
+    """
+    sha = rollback_target(tx.manifest, revision)
+    version = retained_version(tx.paths, tx.manifest, sha)
+    return activate(tx, version, verifiers=verifiers, now=now)
+
+
+# ---------------------------------------------------------------- retention and pruning
+
+KEEP = "keep"      # retained or protected
+REMOVE = "remove"  # a verified inactive version prune deletes
+FORGET = "forget"  # recorded, but its directory is gone: prune drops the record
+SKIP = "skip"      # not provably the suite's unused version; left in place
+
+_PRUNING = ".pruning-"
+
+
+@dataclasses.dataclass(frozen=True)
+class VersionStatus:
+    sha: str
+    recorded: bool
+    action: str
+    reasons: tuple[str, ...]  # why it is kept or skipped
+
+    def to_json(self) -> dict[str, object]:
+        return {"revision": self.sha, "recorded": self.recorded, "action": self.action, "reasons": list(self.reasons)}
+
+
+@dataclasses.dataclass(frozen=True)
+class Survey:
+    """Every version the store holds or the manifest records, and what pruning does with it."""
+
+    versions: tuple[VersionStatus, ...]
+
+    def of(self, action: str) -> tuple[str, ...]:
+        return tuple(v.sha for v in self.versions if v.action == action)
+
+    def to_json(self) -> list[dict[str, object]]:
+        return [v.to_json() for v in self.versions]
+
+
+def survey(paths: Paths, manifest: Manifest, *, keep: int = KEEP_PREVIOUS,
+           writers: Iterable[str] = ()) -> Survey:
+    """What `prune` would keep, remove, forget and skip. Reads only; needs no lock or network.
+
+    `writers` names installer revisions that must survive, such as the one
+    running; the writer of an unfinished journal is always protected.
+    """
+    if keep < 0:
+        raise ValueError("keep must not be negative")
+    protected: dict[str, list[str]] = {}
+
+    def protect(sha: str | None, reason: str) -> None:
+        if sha is not None and _SHA.fullmatch(sha):
+            protected.setdefault(sha, []).append(reason)
+
+    retained = install_state.retained_activations(manifest, keep)
+    protect(manifest.current, "current")
+    for sha in retained[1 if manifest.current is not None else 0:]:
+        protect(sha, "recent activation")
+    protect(_version_named(paths, paths.current), "current link")
+    protect(_version_named(paths, paths.cli), "cli")
+    for writer in writers:
+        protect(writer, "running installer")
+    pending = it.pending_recovery(paths)
+    unreadable_journal = pending is not None and pending.writer is None
+    if pending is not None and pending.writer is not None:
+        protect(pending.writer.revision, "journal writer")
+    for entry in manifest.entries:
+        if entry.source.kind == "revision":
+            protect(entry.source.value, "managed entry source")
+    for harness in install_state.HARNESSES:
+        protect(_version_named(paths, paths.active_link(harness)), f"{harness} activation")
+        record = manifest.harnesses.get(harness)
+        if record is not None and record.source is not None:
+            protect(_version_named(paths, Path(record.source)), f"{harness} development source")
+
+    present = _stored_versions(paths)
+    statuses = []
+    for sha in sorted(set(present) | set(manifest.versions)):
+        recorded = sha in manifest.versions
+        if sha in protected:
+            statuses.append(VersionStatus(sha, recorded, KEEP, tuple(protected[sha])))
+        elif unreadable_journal:
+            statuses.append(VersionStatus(sha, recorded, KEEP, ("an unfinished journal cannot be read",)))
+        elif not recorded:
+            statuses.append(VersionStatus(sha, False, SKIP, ("not recorded in the manifest; "
+                                                             "a bootstrap may be installing it",)))
+        elif sha not in present:
+            statuses.append(VersionStatus(sha, True, FORGET, ("directory is missing",)))
+        elif ib.tree_digest(paths.version(sha)) != manifest.versions[sha].digest:
+            statuses.append(VersionStatus(sha, True, SKIP, ("changed since it was recorded",)))
+        else:
+            statuses.append(VersionStatus(sha, True, REMOVE, ()))
+    return Survey(tuple(statuses))
+
+
+def prune(tx: it.Session, *, keep: int = KEEP_PREVIOUS) -> Survey:
+    """Remove verified inactive versions and drop their records; return the survey it acted on.
+
+    Each directory is first renamed aside within the version store, so a
+    concurrent bootstrap sees it whole or not at all, then unsealed and
+    removed. The manifest drops the records last: a crash in between leaves a
+    recorded but missing version, which the next prune forgets, and a
+    renamed-aside directory, which it removes.
+    """
+    _discard_pruned(tx.paths)
+    found = survey(tx.paths, tx.manifest, keep=keep, writers=(tx.writer.revision,))
+    for sha in found.of(REMOVE):
+        aside = tx.paths.versions / f"{_PRUNING}{sha}-{secrets.token_hex(8)}"
+        os.rename(tx.paths.version(sha), aside)
+        ib.remove_tree(aside)
+    gone = set(found.of(REMOVE)) | set(found.of(FORGET))
+    if gone:
+        versions = {sha: r for sha, r in tx.manifest.versions.items() if sha not in gone}
+        tx.record(dataclasses.replace(tx.manifest, versions=versions))
+    return found
+
+
+def _discard_pruned(paths: Paths) -> None:
+    """Finish removing directories an interrupted prune renamed aside."""
+    if not paths.versions.is_dir():
+        return
+    for child in paths.versions.iterdir():
+        if child.name.startswith(_PRUNING) and not child.is_symlink() and child.is_dir():
+            ib.remove_tree(child)
+
+
+def _stored_versions(paths: Paths) -> list[str]:
+    """SHAs with a real version directory; staging and pruning directories are not versions."""
+    if not paths.versions.is_dir():
+        return []
+    return [child.name for child in paths.versions.iterdir()
+            if _SHA.fullmatch(child.name) and not child.is_symlink() and child.is_dir()]
+
+
+def _version_named(paths: Paths, path: Path) -> str | None:
+    """The version a link or path resolves into, if any."""
+    resolved = Path(os.path.realpath(path))
+    if resolved.is_relative_to(paths.versions):
+        parts = resolved.relative_to(paths.versions).parts
+        if parts and _SHA.fullmatch(parts[0]):
+            return parts[0]
+    return None
 
 
 def _is_usable_cache(cache: Path) -> bool:

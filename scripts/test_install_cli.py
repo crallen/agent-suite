@@ -19,6 +19,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import install_bootstrap as ib  # noqa: E402
 import install_cli as install  # noqa: E402
 import install_state  # noqa: E402
 import install_transaction as it  # noqa: E402
@@ -67,7 +68,9 @@ class Sandbox(unittest.TestCase):
 
     def cli(self, *argv: str, version: str | None = SHA_A, writer=WRITER) -> tuple[int, str, str]:
         out, err = io.StringIO(), io.StringIO()
-        materialized = install.MaterializedVersion(version, "local") if version else None
+        materialized = None
+        if version:
+            materialized = install.MaterializedVersion(version, "local", ib.tree_digest(self.paths.version(version)))
         code = install.run(list(argv), environ=self.environ, version=materialized, writer=writer,
                            stdout=out, stderr=err)
         return code, out.getvalue(), err.getvalue()

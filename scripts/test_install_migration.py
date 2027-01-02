@@ -23,6 +23,8 @@ import install_state  # noqa: E402
 from install_state import Entry, HarnessRecord, Manifest, Source, VersionRecord  # noqa: E402
 from test_install_harnesses import make_suite, write  # noqa: E402
 
+DIGEST = "sha256:" + "0" * 64
+
 SHA = "a" * 40
 GIT_ENV = {
     "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
@@ -80,7 +82,7 @@ class Sandbox(unittest.TestCase):
         self.checkout = self.dotfiles / "agent-suite"
         self.paths = install_state.resolve_paths({"HOME": str(self.home)})
         make_suite(self.paths.version(SHA))
-        self.manifest = Manifest(versions={SHA: VersionRecord("upstream")})
+        self.manifest = Manifest(versions={SHA: VersionRecord("upstream", DIGEST)})
 
     def legacy(self) -> None:
         make_suite(self.checkout)
@@ -410,7 +412,7 @@ class StateTest(Sandbox):
 
     def test_recorded_entries_with_no_legacy_links_are_migrated(self):
         self.manifest = Manifest(harnesses={"codex": HarnessRecord("stable")}, current=SHA,
-                                 versions={SHA: VersionRecord("upstream")})
+                                 versions={SHA: VersionRecord("upstream", DIGEST)})
         self.assertEqual(self.recognize().harnesses["codex"].state, im.MIGRATED)
 
     def test_a_missing_legacy_link_is_partial(self):
@@ -428,7 +430,7 @@ class StateTest(Sandbox):
         self.legacy()
         entry = Entry(str(self.home / ".codex/skills/beta"), "codex", install_state.DIRECTORY_LINK,
                       "x", "y", Source("revision", SHA), "created")
-        self.manifest = Manifest(entries=(entry,), versions={SHA: VersionRecord("upstream")})
+        self.manifest = Manifest(entries=(entry,), versions={SHA: VersionRecord("upstream", DIGEST)})
         self.assertEqual(self.recognize().harnesses["codex"].state, im.PARTIAL)
 
 

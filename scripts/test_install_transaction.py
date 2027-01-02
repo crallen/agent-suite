@@ -28,6 +28,8 @@ import install_transaction as it  # noqa: E402
 from install_state import Activation, HarnessRecord, VersionRecord  # noqa: E402
 from test_install_harnesses import make_suite  # noqa: E402
 
+DIGEST = "sha256:" + "0" * 64
+
 SHA_A = "a" * 40
 SHA_B = "b" * 40
 WRITER = it.Writer(revision="c" * 40, tree_digest="sha256:" + "d" * 64)
@@ -80,7 +82,7 @@ class Sandbox(unittest.TestCase):
                              recognizers=recognizers)
             if before_apply:
                 before_apply()
-            versions = {sha: VersionRecord("upstream") for sha in (SHA_A, SHA_B)}
+            versions = {sha: VersionRecord("upstream", DIGEST) for sha in (SHA_A, SHA_B)}
             return tx.apply(plan, new_versions=versions, verifiers=verifiers, now=NOW)
 
     def installed(self) -> None:
@@ -180,7 +182,7 @@ class ApplyTest(Sandbox):
             plan = ip.plan(self.paths, tx.manifest, ip.Request(("codex",), (), SHA_A))
             self.assertTrue(plan.blocked)
             with self.assertRaises(ValueError):
-                tx.apply(plan, new_versions={SHA_A: VersionRecord("upstream")})
+                tx.apply(plan, new_versions={SHA_A: VersionRecord("upstream", DIGEST)})
         self.assertFalse(os.path.lexists(self.paths.current))
         self.assertFalse(self.paths.manifest.exists())
         self.assertNoJournal()

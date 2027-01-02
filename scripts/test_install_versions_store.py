@@ -27,6 +27,7 @@ import install_versions as iv  # noqa: E402
 from install_state import Manifest, VersionRecord  # noqa: E402
 
 MISSING_SHA = "0" * 39 + "1"
+DIGEST = "sha256:" + "0" * 64
 
 
 def git(cwd: Path, *args: str) -> str:
@@ -210,16 +211,21 @@ class Store(unittest.TestCase):
 
     def test_a_later_passing_check_upgrades_local_to_upstream(self) -> None:
         local = self.store.export_local(self.work)
-        manifest = iv.record_provenance(Manifest(), local.sha, local.provenance)
-        self.assertEqual(manifest.versions[local.sha], VersionRecord("local"))
+        manifest = iv.record_provenance(Manifest(), local.sha, local.provenance, local.digest)
+        self.assertEqual(manifest.versions[local.sha], VersionRecord("local", local.digest))
         verified = self.store.retrieve(local.sha)
         self.assertEqual(verified.digest, local.digest)
-        manifest = iv.record_provenance(manifest, verified.sha, verified.provenance)
-        self.assertEqual(manifest.versions[local.sha], VersionRecord("upstream"))
+        manifest = iv.record_provenance(manifest, verified.sha, verified.provenance, verified.digest)
+        self.assertEqual(manifest.versions[local.sha], VersionRecord("upstream", local.digest))
 
     def test_upstream_provenance_is_never_downgraded(self) -> None:
-        manifest = Manifest(versions={self.first: VersionRecord("upstream")})
-        self.assertIs(iv.record_provenance(manifest, self.first, "local"), manifest)
+        manifest = Manifest(versions={self.first: VersionRecord("upstream", DIGEST)})
+        self.assertIs(iv.record_provenance(manifest, self.first, "local", DIGEST), manifest)
+
+    def test_a_different_digest_for_a_recorded_version_is_refused(self) -> None:
+        manifest = Manifest(versions={self.first: VersionRecord("local", DIGEST)})
+        with self.assertRaises(ValueError):
+            iv.record_provenance(manifest, self.first, "upstream", "sha256:" + "1" * 64)
 
     def test_a_local_fork_export_fails_the_later_check(self) -> None:
         fork = self.push_fork_commit()
@@ -233,7 +239,8 @@ class Store(unittest.TestCase):
     def test_offline_a_retained_version_is_accepted_on_its_recorded_provenance(self) -> None:
         upstream = self.store.retrieve(self.first)
         local = self.store.export_local(self.work)
-        manifest = Manifest(versions={self.first: VersionRecord("upstream"), self.second: VersionRecord("local")})
+        manifest = Manifest(versions={self.first: VersionRecord("upstream", upstream.digest),
+                                      self.second: VersionRecord("local", local.digest)})
         shutil.rmtree(self.remote)
         ib.remove_tree(self.paths.cache)
         self.assertEqual(self.store.retained(manifest, self.first), upstream)
@@ -245,9 +252,17 @@ class Store(unittest.TestCase):
         self.store.retrieve(self.first)
         with self.assertRaises(iv.RevisionUnavailable):
             self.store.retained(Manifest(), self.first)
-        manifest = Manifest(versions={self.second: VersionRecord("upstream")})
+        manifest = Manifest(versions={self.second: VersionRecord("upstream", DIGEST)})
         with self.assertRaises(iv.RevisionUnavailable):
             self.store.retained(manifest, self.second)
+
+    def test_offline_a_version_that_changed_since_it_was_recorded_is_rejected(self) -> None:
+        version = self.store.retrieve(self.first)
+        manifest = Manifest(versions={self.first: VersionRecord("upstream", version.digest)})
+        os.chmod(version.path, 0o700)
+        (version.path / "extra").write_text("tampered")
+        with self.assertRaises(iv.RevisionRejected):
+            self.store.retained(manifest, self.first)
 
 
 if __name__ == "__main__":

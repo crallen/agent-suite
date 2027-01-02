@@ -124,6 +124,7 @@ class FreshInstallTest(Bootstrap):
         manifest = install_state.read_manifest(self.paths)
         self.assertEqual(manifest.current, self.sha)
         self.assertEqual(manifest.versions[self.sha].provenance, "local")
+        self.assertEqual(manifest.versions[self.sha].digest, ib.tree_digest(version))
         self.assertEqual(set(manifest.harnesses), {"claude", "codex", "antigravity"})
 
     def test_the_installation_works_after_the_checkout_and_cache_are_removed(self):

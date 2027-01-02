@@ -517,8 +517,9 @@ def run_installed(argv: Sequence[str], environ: Mapping[str, str], paths: Paths,
     `current`.
     """
     sha = root.name
-    version = install_cli.MaterializedVersion(sha, "local") if environ.get(HANDOFF) == sha else None
-    writer = it.Writer(sha, tree_digest(root))
+    digest = tree_digest(root)
+    version = install_cli.MaterializedVersion(sha, "local", digest) if environ.get(HANDOFF) == sha else None
+    writer = it.Writer(sha, digest)
     return install_cli.run(argv, environ=environ, version=version, writer=writer)
 
 
