@@ -34,6 +34,33 @@ as a step or declared by a workflow skill the user invoked, with "run the `<name
 workflow".
 _Avoid_: pipeline
 
+### Installation
+
+**Version**:
+One commit's runtime content, exported from Git, verified and sealed read-only in
+the installer's version store.
+_Avoid_: release, snapshot, install
+
+**Pin**:
+The exact commit, named by its full SHA in a lock file, that selects the **stable**
+**version**. Never a branch, tag or local path.
+_Avoid_: lock (the file that holds the pin), revision pointer
+
+**Stable**:
+The mode of a harness whose **activation** follows the one **version** every stable
+harness shares. The default for a newly installed harness.
+_Avoid_: release mode, production
+
+**Activation**:
+The source one installed harness's links resolve through: the **stable** **version**
+or a **development override**'s checkout.
+_Avoid_: deployment, current
+
+**Development override**:
+An **activation** that points one harness at a developer's working checkout,
+leaving the other harnesses and the **pin** unchanged.
+_Avoid_: dev install, local link
+
 ### Evals
 
 **Style case**:
