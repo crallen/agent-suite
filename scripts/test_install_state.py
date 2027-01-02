@@ -100,7 +100,7 @@ def sample_manifest() -> Manifest:
             Entry(
                 destination="/home/example/.codex/skills/architecture",
                 harness="codex",
-                entry_type="symlink",
+                entry_type="directory-link",
                 link_target="/home/example/.local/share/agent-suite/active/codex/platforms/codex/skills/architecture",
                 resolved_target=f"/home/example/.local/share/agent-suite/versions/{SHA_B}/skills/architecture",
                 source=Source("revision", SHA_B),
