@@ -421,11 +421,18 @@ class HostileCommitTest(Bootstrap):
         self.assertFalse(self.paths.versions.exists() and any(self.paths.versions.iterdir()))
 
     def test_paths_that_collide_when_case_is_folded_are_refused(self):
-        os.symlink("architecture", self.checkout / "skills/Collide")
-        (self.checkout / "skills/collide").mkdir()
-        (self.checkout / "skills/collide/SKILL.md").write_text("x\n")
-        git(self.checkout, "add", "skills/Collide", "skills/collide/SKILL.md")
-        git(self.checkout, "commit", "--quiet", "-m", "test: case collision")
+        # Built with plumbing: a case-insensitive file system (macOS) cannot hold both names.
+        (self.root / "link-text").write_text("architecture")
+        (self.root / "skill-text").write_text("x\n")
+        target = git(self.checkout, "hash-object", "-w", str(self.root / "link-text"))
+        skill = git(self.checkout, "hash-object", "-w", str(self.root / "skill-text"))
+        collide = literal_tree(self.checkout, [("100644", "SKILL.md", skill)])
+        top = tree_entries(self.checkout, "HEAD^{tree}")
+        skills = next(oid for mode, name, oid in top if name == "skills")
+        entries = [*tree_entries(self.checkout, skills), ("120000", "Collide", target), ("40000", "collide", collide)]
+        new_skills = literal_tree(self.checkout, entries)
+        self.commit_tree(literal_tree(self.checkout, [e if e[1] != "skills" else ("40000", "skills", new_skills)
+                                                      for e in top]))
         result = self.bootstrap("install")
         self.assertExit(1, result)
         self.assertIn("case", result.stderr)
