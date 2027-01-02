@@ -479,6 +479,13 @@ class ArgumentTest(Bootstrap):
         self.assertEqual(os.readlink(self.paths.cli), str(self.paths.version(self.sha)))
         self.assertTrue(self.paths.version(newer).is_dir())
 
+    def test_a_storage_error_while_exporting_is_a_clean_exit_2(self):
+        from unittest import mock
+        with mock.patch.object(ib, "materialize", side_effect=OSError(28, "No space left on device")):
+            code = ib.main(["install"], self.environ, code_root=self.checkout)
+        self.assertEqual(code, 2)
+        self.assertFalse(os.path.lexists(self.paths.cli))
+
     def test_the_launcher_ignores_python_environment_variables(self):
         self.assertExit(0, self.bootstrap("install"))
         shadow = self.root / "shadow"
@@ -486,6 +493,65 @@ class ArgumentTest(Bootstrap):
         (shadow / "argparse.py").write_text("raise SystemExit(97)\n")
         result = self.run_script(self.paths.launcher, "status", environ={**self.environ, "PYTHONPATH": str(shadow)})
         self.assertExit(0, result)
+
+
+class HandoverTest(Bootstrap):
+    def crash_upgrade(self) -> str:
+        """Install this commit, then leave a newer version's upgrade interrupted with its journal."""
+        from unittest import mock
+        import install_cli
+        import install_transaction as it
+
+        self.assertExit(0, self.bootstrap("install"))
+        newer = self.commit_change("skills/architecture/SKILL.md", "newer\n")
+        digest = ib.materialize(self.paths, self.checkout, newer)
+
+        def crash(stage: str) -> None:
+            if stage == "apply:0:after":
+                raise KeyboardInterrupt(stage)
+        with mock.patch.object(it, "_checkpoint", crash), self.assertRaises(KeyboardInterrupt):
+            install_cli.run(["install"], environ=self.environ, version=install_cli.MaterializedVersion(newer, "local"),
+                            writer=it.Writer(newer, digest))
+        self.assertEqual(os.readlink(self.paths.current), str(self.paths.version(newer)))
+        self.assertEqual(os.readlink(self.paths.cli), str(self.paths.version(self.sha)))
+        return newer
+
+    def test_the_installed_cli_sends_recovery_to_the_journals_writer(self):
+        self.crash_upgrade()
+        check = self.launcher("check")
+        self.assertExit(1, check)
+        self.assertIn("agent-suite recover", check.stderr)
+        result = self.launcher("repair")
+        self.assertExit(0, result)
+        self.assertIn("recovering the unfinished transaction", result.stderr)
+        self.assertFalse(os.path.lexists(self.paths.journal))
+        self.assertEqual(os.readlink(self.paths.current), str(self.paths.version(self.sha)))
+        self.assertExit(0, self.launcher("check"))
+
+    def test_the_checkout_sends_recovery_to_the_journals_writer(self):
+        self.crash_upgrade()
+        self.assertExit(0, self.bootstrap("repair"))
+        self.assertFalse(os.path.lexists(self.paths.journal))
+
+    def test_a_writer_that_no_longer_matches_its_digest_keeps_the_journal(self):
+        newer = self.crash_upgrade()
+        version = self.paths.version(newer)
+        os.chmod(version, 0o700)
+        (version / "NOTICE").chmod(0o600)
+        (version / "NOTICE").write_text("changed\n")
+        result = self.launcher("repair")
+        self.assertExit(4, result)
+        self.assertIn("journal is preserved", result.stderr)
+        self.assertTrue(self.paths.journal.exists())
+
+    def test_a_blocked_first_install_finishes_through_the_launcher(self):
+        (self.home / ".codex").mkdir()
+        (self.home / ".codex/AGENTS.md").write_text("personal\n")
+        self.assertExit(1, self.bootstrap("install"))
+        self.assertEqual(os.readlink(self.paths.cli), str(self.paths.version(self.sha)))
+        (self.home / ".codex/AGENTS.md").unlink()
+        self.assertExit(0, self.launcher("install"))
+        self.assertEqual(install_state.read_manifest(self.paths).current, self.sha)
 
 
 class OlderPythonTest(Bootstrap):

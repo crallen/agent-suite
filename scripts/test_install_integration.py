@@ -10,10 +10,12 @@ are disposable, and PATH holds only Git and Python, so no model CLI is
 reachable. Expected link membership comes from the clone's Git tree, not
 from the adapters that compute it.
 
-Interruptions are injected through a `sitecustomize` module on PYTHONPATH:
-it replaces `install_transaction._checkpoint` in the installed version's
-interpreter, then either kills the process at the named stage, the way a
-crash or power loss would, or raises an I/O error there.
+Interruptions are injected through a `sitecustomize` module in a disposable
+virtual environment's site-packages, since installed versions run with
+`-E -s` and ignore PYTHONPATH: it replaces `install_transaction._checkpoint`
+in the installed version's interpreter, then either kills the process at
+the named stage, the way a crash or power loss would, or raises an I/O
+error there.
 """
 
 from __future__ import annotations
@@ -91,9 +93,29 @@ def git(cwd: Path, *args: str) -> str:
         raise AssertionError(f"git {' '.join(args)} failed: {error.stderr}") from None
 
 
+class CrashInterpreter:
+    """A virtual environment whose site-packages holds the crash hook, shared by every test."""
+
+    directory: tempfile.TemporaryDirectory | None = None
+    bin: Path
+
+    @classmethod
+    def get(cls) -> Path:
+        if cls.directory is None:
+            cls.directory = tempfile.TemporaryDirectory()
+            venv = Path(os.path.realpath(cls.directory.name)) / "venv"
+            subprocess.run([sys.executable, "-m", "venv", "--without-pip", str(venv)], check=True)
+            cls.bin = venv / "bin"
+            site = subprocess.run([str(cls.bin / "python3"), "-c", "import site; print(site.getsitepackages()[0])"],
+                                  capture_output=True, text=True, check=True).stdout.strip()
+            (Path(site) / "sitecustomize.py").write_text(CRASH_HOOK)
+        return cls.bin
+
+
 def tearDownModule() -> None:
-    if Template.directory is not None:
-        Template.directory.cleanup()
+    for holder in (Template, CrashInterpreter):
+        if holder.directory is not None:
+            holder.directory.cleanup()
 
 
 def tree(root: Path) -> dict[str, tuple]:
@@ -156,7 +178,9 @@ class Installation(unittest.TestCase):
     # ------------------------------------------------------------ running
 
     def run_script(self, script: Path, *argv: str, environ: dict | None = None) -> subprocess.CompletedProcess:
-        return subprocess.run([sys.executable, str(script), *argv], env=environ or self.environ,
+        environ = environ or self.environ
+        python = shutil.which("python3", path=environ["PATH"]) or sys.executable
+        return subprocess.run([python, str(script), *argv], env=environ,
                               cwd=self.root, capture_output=True, text=True, check=False)
 
     def bootstrap(self, *argv: str, environ: dict | None = None) -> subprocess.CompletedProcess:
@@ -169,10 +193,7 @@ class Installation(unittest.TestCase):
                               capture_output=True, text=True, check=False)
 
     def failing_at(self, stage: str, mode: str = "kill") -> dict:
-        hook = self.root / "hook"
-        hook.mkdir(exist_ok=True)
-        (hook / "sitecustomize.py").write_text(CRASH_HOOK)
-        return {**self.environ, "PYTHONPATH": str(hook),
+        return {**self.environ, "PATH": f"{CrashInterpreter.get()}:{self.environ['PATH']}",
                 "AGENT_SUITE_TEST_FAIL_AT": stage, "AGENT_SUITE_TEST_FAIL_MODE": mode}
 
     def report(self, result: subprocess.CompletedProcess) -> dict:
@@ -629,12 +650,10 @@ class RecoveryTest(Installation):
 
         result = self.launcher("install")
 
-        # No version was offered and none was ever committed, so only recovery runs.
-        self.assertExit(2, result)
-        self.assertIn("no suite version is materialized", result.stderr)
+        # Nothing was ever committed, so after recovery the launcher's own version installs.
+        self.assertExit(0, result)
         self.assertFalse(os.path.lexists(self.paths.journal))
-        self.assertEqual(self.suite_links(), [])
-        self.install()
+        self.assertEqual(install_state.read_manifest(self.paths).current, self.sha)
         self.assertExit(0, self.launcher("check"))
 
     def test_a_user_edit_between_the_crash_and_recovery_is_preserved_with_the_journal(self):

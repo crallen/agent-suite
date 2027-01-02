@@ -622,25 +622,75 @@ def main(argv: Sequence[str], environ: Mapping[str, str], *, code_root: Path | N
         paths = install_state.resolve_paths(environ)
     except install_state.PathConfigError as error:
         return _error(str(error), install_cli.EXIT_USAGE)
-    if root.parent == paths.versions and _SHA.fullmatch(root.name):
-        return run_installed(argv, environ, paths, root)
     try:
+        if root.parent == paths.versions and _SHA.fullmatch(root.name):
+            return run_installed(argv, environ, paths, root)
         return bootstrap(argv, environ, paths, root)
     except BootstrapError as error:
         return _error(str(error), error.exit_code)
+    except OSError as error:  # raised before any transaction starts, so nothing was activated
+        return _error(f"installer storage cannot be used: {error}; nothing was activated", install_cli.EXIT_USAGE)
 
 
 def run_installed(argv: Sequence[str], environ: Mapping[str, str], paths: Paths, root: Path) -> int:
     """Run a command with this installed version as the journal writer.
 
-    Given the bootstrap's handoff naming this revision, `install` activates
-    this version with `local` provenance; otherwise it keeps the recorded
+    A mutation first sends an unfinished transaction written by another
+    installer to that writer's `recover`. Given the bootstrap's handoff
+    naming this revision, or with no `current` recorded yet (a first
+    install that stopped after placing the CLI), `install` activates this
+    version with `local` provenance; otherwise it keeps the recorded
     `current`.
     """
     sha = root.name
-    version = install_cli.MaterializedVersion(sha, "local") if environ.get(HANDOFF) == sha else None
     writer = it.Writer(sha, tree_digest(root))
+    offered = environ.get(HANDOFF) == sha or _recorded_current(paths) is None
+    version = install_cli.MaterializedVersion(sha, "local") if offered else None
+    args = install_cli.parse_args(argv)
+    if args is not None and args.command in _MUTATING and not getattr(args, "dry_run", False):
+        try:
+            code = _dispatch_recovery(paths, writer, environ)
+        except BootstrapError as error:
+            return _error(str(error), error.exit_code)
+        if code not in (None, install_cli.EXIT_OK):
+            return code
     return install_cli.run(argv, environ=environ, version=version, writer=writer)
+
+
+_MUTATING = frozenset({"install", "repair", "uninstall", "recover"})
+
+
+def _recorded_current(paths: Paths) -> str | None:
+    """The recorded `current`, or a placeholder when the manifest cannot be read (the CLI reports it)."""
+    try:
+        manifest = install_state.read_manifest(paths)
+    except install_state.StateError:
+        return "unreadable"
+    return manifest.current if manifest is not None else None
+
+
+def _dispatch_recovery(paths: Paths, running: it.Writer, environ: Mapping[str, str]) -> int | None:
+    """Run `recover` in the installer that wrote a pending journal, when that is not this one.
+
+    Returns None when there is nothing to dispatch (no journal, an
+    unreadable header, or this installer's own), else the writer's exit
+    code. A writer that is missing or no longer matches its journaled
+    digest leaves the journal in place: exit 4.
+    """
+    try:
+        header = json.loads(paths.journal.read_bytes())["writer"]
+        writer = it.Writer(header["revision"], header["tree_digest"])
+    except (OSError, ValueError, TypeError, KeyError):
+        return None  # the running installer reports an unreadable journal and preserves it
+    if writer == running:
+        return None
+    root = paths.version(writer.revision)
+    if root.is_symlink() or not root.is_dir() or tree_digest(root) != writer.tree_digest:
+        raise BootstrapError(f"the unfinished transaction was written by installer {writer.revision}, which is "
+                             f"missing or no longer matches its digest at {root}; the journal is preserved at "
+                             f"{paths.journal}", install_cli.EXIT_MANUAL)
+    _note(f"recovering the unfinished transaction with its writer {writer.revision}")
+    return _run_version(root / ENTRY_SCRIPT, ["recover"], {k: v for k, v in environ.items() if k != HANDOFF})
 
 
 def bootstrap(argv: Sequence[str], environ: Mapping[str, str], paths: Paths, checkout: Path) -> int:
