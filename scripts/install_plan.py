@@ -19,7 +19,11 @@ a conflict in any planned harness blocks the whole plan.
 
 Legacy adoption is not decided here. A `Recognizer` may declare an unowned
 entry at a required path `Adoptable`; without one, an unknown link, file or
-directory at a required path is a conflict.
+directory at a required path is a conflict. A `DirectoryRecognizer` may
+likewise vouch for a link where the layout needs a real directory, such as a
+legacy `~/.claude/skills` package link; the plan then replaces it with a real
+directory and treats everything below as missing. Without one, that link is a
+redirected ancestor and nothing below it is inspected.
 
 Standard library only, Python 3.12+.
 """
@@ -46,6 +50,7 @@ CREATE_LINK = "create-link"            # an expected entry is missing
 REPLACE_LINK = "replace-link"          # a verified managed link whose target is outdated
 REPAIR_LINK = "repair-link"            # a verified managed link that no longer resolves
 ADOPT = "adopt"                        # an unowned entry a recognizer vouched for
+ADOPT_DIRECTORY = "adopt-directory"    # replace a vouched-for link with a real directory
 REMOVE_LINK = "remove-link"            # a verified managed link no longer desired
 REMOVE_DIRECTORY = "remove-directory"  # a suite-created directory, removed only if empty
 RELEASE = "release"                    # drop the ownership record and leave the path alone
@@ -90,6 +95,10 @@ class Adoptable:
 # Consulted in order for an unowned, unexpected entry at a required path.
 # Return Adoptable to plan adoption, or None to leave it a conflict.
 Recognizer = Callable[[DesiredEntry, Observed], Adoptable | None]
+
+# Consulted with (harness, directory, observed) when a directory the layout
+# requires to be real is an unowned link. Return Adoptable to replace the link.
+DirectoryRecognizer = Callable[[str, Path, Observed], Adoptable | None]
 
 
 @dataclass(frozen=True)
@@ -176,14 +185,15 @@ class Plan:
 
 
 def plan(paths: Paths, manifest: Manifest, request: Request,
-         recognizers: Sequence[Recognizer] = ()) -> Plan:
+         recognizers: Sequence[Recognizer] = (),
+         directory_recognizers: Sequence[DirectoryRecognizer] = ()) -> Plan:
     """Plan `request` against `manifest` and the filesystem under `paths`. Never mutates."""
     install, uninstall = _validate(request)
     current_after = request.revision or manifest.current
     if request.revision is not None and request.revision != manifest.current:
         install |= {h for h, r in manifest.harnesses.items() if r.mode == "stable"} - uninstall
 
-    planner = _Planner(paths, manifest, tuple(recognizers))
+    planner = _Planner(paths, manifest, tuple(recognizers), tuple(directory_recognizers))
     records: dict[str, HarnessRecord | None] = {}
     for harness in HARNESSES:
         if harness in install:
@@ -218,17 +228,21 @@ def _validate(request: Request) -> tuple[set[str], set[str]]:
 
 
 class _Planner:
-    def __init__(self, paths: Paths, manifest: Manifest, recognizers: tuple[Recognizer, ...]) -> None:
+    def __init__(self, paths: Paths, manifest: Manifest, recognizers: tuple[Recognizer, ...],
+                 directory_recognizers: tuple[DirectoryRecognizer, ...]) -> None:
         self.paths = paths
         self.home = paths.home
         self.recognizers = recognizers
+        self.directory_recognizers = directory_recognizers
         self.owned: dict[Path, Entry] = {Path(e.destination): e for e in manifest.entries}
         self.harness_records = manifest.harnesses
         self.actions: list[Action] = []
         self.conflicts: list[Conflict] = []
         self.settings: dict[str, SettingsRequirements] = {}
-        # Directory status below home: "ok", "missing" or "blocked".
+        # Directory status below home: "ok", "missing", "blocked", or "adopt"
+        # for a link a directory recognizer vouched for, with its verdict.
         self._directories: dict[Path, str] = {self.home: "ok"}
+        self._adoptions: dict[Path, tuple[Observed, Adoptable]] = {}
 
     # ------------------------------------------------------------ harnesses
 
@@ -298,6 +312,11 @@ class _Planner:
         if status == "missing":
             record = Entry(str(directory), harness, DIRECTORY, None, None, source, "created")
             self._act(CREATE_DIRECTORY, harness, directory, MISSING, entry_type=DIRECTORY, record=record)
+        elif status == "adopt":
+            observed, verdict = self._adoptions[directory]
+            record = Entry(str(directory), harness, DIRECTORY, None, None, source, "adopted")
+            self._act(ADOPT_DIRECTORY, harness, directory, observed, entry_type=DIRECTORY,
+                      record=record, reason=verdict.evidence)
         elif status == "ok":
             record = None
             if owned is not None and owned.entry_type == DIRECTORY:
@@ -309,7 +328,7 @@ class _Planner:
         parent = self._directory_status(harness, path.parent)
         if parent == "blocked":
             return  # the ancestor's conflict covers it; nothing below a redirect is inspected
-        observed = MISSING if parent == "missing" else _observe(path)
+        observed = MISSING if parent in ("missing", "adopt") else _observe(path)
         owned = self.owned.get(path)
 
         def act(kind: str, origin: str, reason: str = "") -> None:
@@ -355,7 +374,7 @@ class _Planner:
         parent = self._directory_status(harness, path.parent)
         if parent == "blocked":
             return
-        observed = MISSING if parent == "missing" else _observe(path)
+        observed = MISSING if parent in ("missing", "adopt") else _observe(path)
         if observed.kind == "unreadable":
             self._conflict(UNREADABLE, harness, path, "cannot be inspected")
         elif observed.kind == "missing":
@@ -386,7 +405,7 @@ class _Planner:
             return "blocked"
         parent = self._directory_status(harness, directory.parent)
         if parent != "ok":
-            status = parent
+            status = "blocked" if parent == "blocked" else "missing"
         else:
             observed = _observe(directory)
             if observed.kind == "directory":
@@ -395,7 +414,11 @@ class _Planner:
                 status = "missing"
             else:
                 status = "blocked"
-                if observed.kind == "link":
+                verdict = self._recognize_directory(harness, directory, observed)
+                if verdict is not None:
+                    status = "adopt"
+                    self._adoptions[directory] = (observed, verdict)
+                elif observed.kind == "link":
                     self._conflict(REDIRECTED_ANCESTOR, harness, directory,
                                    f"must be a real directory but links to {observed.link_text}")
                 elif observed.kind == "unreadable":
@@ -409,6 +432,15 @@ class _Planner:
     def _recognize(self, entry: DesiredEntry, observed: Observed) -> Adoptable | None:
         for recognizer in self.recognizers:
             verdict = recognizer(entry, observed)
+            if verdict is not None:
+                return verdict
+        return None
+
+    def _recognize_directory(self, harness: str, directory: Path, observed: Observed) -> Adoptable | None:
+        if observed.kind != "link" or directory in self.owned:
+            return None
+        for recognizer in self.directory_recognizers:
+            verdict = recognizer(harness, directory, observed)
             if verdict is not None:
                 return verdict
         return None
@@ -473,7 +505,7 @@ def _depth_first(path: Path) -> tuple[int, str]:
 
 _PHASES = {
     SET_ACTIVATION: 0, REMOVE_ACTIVATION: 0, KEEP: 1,
-    CREATE_DIRECTORY: 1, REMOVE_LINK: 2, RELEASE: 2, REPLACE_LINK: 3, REPAIR_LINK: 3,
+    CREATE_DIRECTORY: 1, ADOPT_DIRECTORY: 1, REMOVE_LINK: 2, RELEASE: 2, REPLACE_LINK: 3, REPAIR_LINK: 3,
     ADOPT: 3, CREATE_LINK: 3, REMOVE_DIRECTORY: 4,
 }
 
