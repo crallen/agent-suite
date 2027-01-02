@@ -5,7 +5,8 @@
     if found.blocked:
         ...report found.blockers with their instructions and stop before any change...
     plan = install_plan.plan(paths, manifest, request, recognizers=(found.recognizer,),
-                             directory_recognizers=(found.directory_recognizer,))
+                             directory_recognizers=(found.directory_recognizer,),
+                             stale_links=found.stale_links)
 
 Before the standalone installer, dotfiles Stow packages linked each harness
 entry through a package link into the `agent-suite` submodule:
@@ -31,6 +32,12 @@ writes into. A child there is managed only when the legacy checkout's
 committed `HEAD` tree holds it; every other child is personal, and any
 personal child, or an unavailable commit, stops the whole selected plan.
 
+Claude's settings were never a suite entry: Stow linked
+`~/.claude/settings.json` to the gitignored, machine-local package file
+`<dotfiles>/claude/.claude/settings.json`. When that link is verified, or the
+destination is absent while the package file exists, `Recognition.settings`
+describes the file a migration must preserve locally.
+
 Recognition only inspects. It never mutates, and it reads nothing below a
 folded root. Standard library only, Python 3.12+.
 """
@@ -46,7 +53,7 @@ from pathlib import Path
 from typing import Any
 
 from install_harnesses import CODEX_SYSTEM_SKILLS, DesiredEntry
-from install_plan import Adoptable, Observed
+from install_plan import Adoptable, Observed, StaleLink
 from install_state import HARNESSES, Manifest
 
 CLAUDE, CODEX, ANTIGRAVITY = HARNESSES
@@ -74,6 +81,9 @@ CODEX_SKILLS = ".codex/skills"
 CODEX_SKILL_SOURCE = "platforms/codex/skills"
 # Claude links whose children are checked against the committed tree.
 CLAUDE_DIRECTORIES = {".claude/skills": "skills", ".claude/agents": "agents"}
+
+# The machine-local settings file the Claude package held, gitignored by dotfiles.
+CLAUDE_SETTINGS = ".claude/settings.json"
 
 # Directories that must be real before anything below them is inspected, outermost first.
 ROOTS: Mapping[str, tuple[str, ...]] = {
@@ -175,6 +185,24 @@ class Blocker:
 
 
 @dataclass(frozen=True)
+class LegacySettings:
+    """Claude settings held in the dotfiles package, to be preserved as a local file.
+
+    `prior` is the destination's state before migration: "missing", or
+    "link" with `link_text` the verified Stow link to `package`.
+    """
+
+    destination: Path
+    package: Path
+    prior: str
+    link_text: str | None
+
+    def to_json(self) -> dict[str, Any]:
+        return {"destination": str(self.destination), "package": str(self.package),
+                "prior": self.prior, "link_text": self.link_text}
+
+
+@dataclass(frozen=True)
 class HarnessRecognition:
     harness: str
     selected: bool
@@ -197,10 +225,26 @@ class Recognition:
     dotfiles: Path
     harnesses: Mapping[str, HarnessRecognition]
     blockers: tuple[Blocker, ...] = field(default=())  # only for selected harnesses
+    settings: LegacySettings | None = None  # only when Claude is selected
 
     @property
     def blocked(self) -> bool:
         return bool(self.blockers)
+
+    @property
+    def stale_links(self) -> tuple[StaleLink, ...]:
+        """Stale links to hand the plan: proven ones to remove, unproven ones claiming the dotfiles root.
+
+        An unproven stale link that does not even point into the dotfiles
+        root is personal content and stays out of the plan entirely.
+        """
+        found = [StaleLink(link.harness, link.destination, link.link_text, True, _evidence(link))
+                 for link in self.removable]
+        for link in self.unproven_stale:
+            target = os.path.normpath(link.destination.parent / link.link_text)
+            if Path(target).is_relative_to(self.dotfiles):
+                found.append(StaleLink(link.harness, link.destination, link.link_text, False, link.detail))
+        return tuple(found)
 
     @property
     def removable(self) -> tuple[LegacyLink, ...]:
@@ -246,6 +290,7 @@ class Recognition:
             "blocked": self.blocked,
             "blockers": [b.to_json() for b in self.blockers],
             "harnesses": {name: h.to_json() for name, h in self.harnesses.items()},
+            "settings": None if self.settings is None else self.settings.to_json(),
         }
 
 
@@ -279,7 +324,24 @@ def recognize(home: Path, dotfiles: Path, *, selected: Iterable[str],
             if found.folded is not None:
                 blockers.append(found.folded)
             blockers.extend(_claude_blockers(found, root))
-    return Recognition(root, harnesses, tuple(blockers))
+    settings = None
+    if CLAUDE in selected and harnesses[CLAUDE].folded is None:
+        settings = _legacy_settings(home, root)
+    return Recognition(root, harnesses, tuple(blockers), settings)
+
+
+def _legacy_settings(home: Path, root: Path) -> LegacySettings | None:
+    """The package settings file to migrate, when the destination is its verified link or absent."""
+    destination = home / CLAUDE_SETTINGS
+    package = root / PACKAGES[CLAUDE] / CLAUDE_SETTINGS
+    if _real_ancestors(root, package.parent) is not None or _observe(package).kind != "file":
+        return None
+    observed = _observe(destination)
+    if observed.kind == "missing":
+        return LegacySettings(destination, package, "missing", None)
+    if observed.kind == "link" and observed.link_text == os.path.relpath(package, destination.parent):
+        return LegacySettings(destination, package, "link", observed.link_text)
+    return None  # a local file, or a link the chain does not prove: never migrated
 
 
 # -------------------------------------------------------------- harnesses

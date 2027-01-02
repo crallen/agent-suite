@@ -106,7 +106,7 @@ class Sandbox(unittest.TestCase):
     def plan(self, found: im.Recognition, *harnesses: str) -> ip.Plan:
         request = ip.Request(install=harnesses or install_state.HARNESSES, revision=SHA)
         return ip.plan(self.paths, self.manifest, request, recognizers=(found.recognizer,),
-                       directory_recognizers=(found.directory_recognizer,))
+                       directory_recognizers=(found.directory_recognizer,), stale_links=found.stale_links)
 
     def link_of(self, found: im.Recognition, rel: str) -> im.LegacyLink:
         destination = self.home / rel
@@ -450,6 +450,72 @@ class StaleCodexLinkTest(Sandbox):
     def test_without_membership_nothing_is_stale(self):
         self.legacy()
         self.assertEqual(self.recognize().removable, ())
+
+    def test_the_plan_removes_proven_stale_links_and_reports_unproven_ones_into_the_dotfiles(self):
+        self.legacy()
+        link(self.dotfiles / "codex/.codex/skills/retired", "../../../agent-suite/platforms/codex/skills/retired")
+        link(self.home / ".codex/skills/retired", "../../dotfiles/codex/.codex/skills/retired")
+        link(self.dotfiles / "codex/.codex/skills/odd", "../../../elsewhere/odd")
+        link(self.home / ".codex/skills/odd", "../../dotfiles/codex/.codex/skills/odd")
+        link(self.home / ".codex/skills/mine", "../../my-skills/mine")
+        members = {e.destination for e in _layout_entries(self, "codex")}
+        found = self.recognize("codex", membership={"codex": members})
+        self.assertEqual([(l.path.name, l.proven) for l in found.stale_links], [("retired", True), ("odd", False)])
+        result = self.plan(found, "codex")
+        self.assertEqual(self.kinds(result)[".codex/skills/retired"], ip.REMOVE_LINK)
+        self.assertEqual(self.conflicts(result), {".codex/skills/odd": ip.LEGACY_LINK})
+        self.assertNotIn(".codex/skills/mine", self.kinds(result))
+
+    def test_a_stale_link_changed_since_recognition_is_left_in_place(self):
+        self.legacy()
+        link(self.dotfiles / "codex/.codex/skills/retired", "../../../agent-suite/platforms/codex/skills/retired")
+        link(self.home / ".codex/skills/retired", "../../dotfiles/codex/.codex/skills/retired")
+        members = {e.destination for e in _layout_entries(self, "codex")}
+        found = self.recognize("codex", membership={"codex": members})
+        os.unlink(self.home / ".codex/skills/retired")
+        link(self.home / ".codex/skills/retired", "../../personal/retired")
+        self.assertEqual(self.conflicts(self.plan(found, "codex")), {".codex/skills/retired": ip.LEGACY_LINK})
+
+
+class LegacySettingsTest(Sandbox):
+    def setUp(self) -> None:
+        super().setUp()
+        self.legacy()
+        self.package = self.dotfiles / "claude/.claude/settings.json"
+        self.destination = self.home / ".claude/settings.json"
+        self.package.write_text("{}")
+
+    def test_a_verified_link_to_the_package_file_is_migrated_from_a_link(self):
+        link(self.destination, "../dotfiles/claude/.claude/settings.json")
+        found = self.recognize("claude")
+        self.assertEqual(found.settings, im.LegacySettings(self.destination, self.package, "link",
+                                                           "../dotfiles/claude/.claude/settings.json"))
+
+    def test_an_absent_destination_beside_a_package_file_is_migrated_from_absence(self):
+        self.assertEqual(self.recognize("claude").settings,
+                         im.LegacySettings(self.destination, self.package, "missing", None))
+
+    def test_nothing_is_migrated_without_a_package_file_or_through_an_unproven_link(self):
+        link(self.destination, str(self.package))  # absolute: not what Stow writes
+        self.assertIsNone(self.recognize("claude").settings)
+        os.unlink(self.destination)
+        self.destination.write_text("{}")
+        self.assertIsNone(self.recognize("claude").settings)
+        os.unlink(self.destination)
+        os.unlink(self.package)
+        self.assertIsNone(self.recognize("claude").settings)
+
+    def test_a_redirected_package_directory_proves_nothing(self):
+        moved = self.root / "moved"
+        os.rename(self.dotfiles / "claude/.claude", moved)
+        (self.dotfiles / "claude/.claude").symlink_to(moved)
+        self.assertIsNone(self.recognize("claude").settings)
+
+    def test_settings_are_left_alone_when_claude_is_unselected_or_folded(self):
+        self.assertIsNone(self.recognize("codex").settings)
+        shutil.rmtree(self.home / ".claude")
+        link(self.home / ".claude", "dotfiles/claude/.claude")
+        self.assertIsNone(self.recognize("claude").settings)
 
 
 class DotfilesRootTest(Sandbox):

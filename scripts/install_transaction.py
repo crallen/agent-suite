@@ -27,8 +27,16 @@ recovery is simply run again.
 The journal is a list of typed records: destination paths (`"path"`) and a
 pin change (`"pin"`, `install_lock.PinRecord`), which `apply` writes after
 verification and before the commit point, so a failed pin write rolls back
-the activation. An installer that meets a type it does not know stops with
-exit 4 rather than guessing.
+the activation. A Claude settings migration (`install_settings.Migration`) adds
+two more: `"settings"`, the local file written in place of the destination's
+prior state, absent or a link to the legacy package file, and
+`"settings-retire"`, the package copy's removal, undone from the private
+backup under `backups/<transaction>/settings.json`. The local file is written
+after the destinations, verified with them, and the package copy retired
+just before the commit point, once the backup and the local file verify and
+the package is rechecked. If either file changed after the local write,
+both are preserved with the journal (`RecoveryError`, exit 4). An installer
+that meets a type it does not know stops with exit 4 rather than guessing.
 
 Standard library only, Python 3.12+.
 """
@@ -50,6 +58,7 @@ from typing import Any
 
 import install_lock
 import install_plan as ip
+import install_settings
 from install_state import (
     DIRECTORY,
     DIRECTORY_LINK,
@@ -197,14 +206,18 @@ class Session:
         self.paths = paths
         self.writer = writer
         self.manifest = manifest
+        self.transaction: str | None = None  # the last transaction `apply` journaled
 
     def apply(self, plan: ip.Plan, *, new_versions: Mapping[str, VersionRecord] | None = None,
               verifiers: Sequence[Verifier] = (), now: datetime.datetime | None = None,
-              pin: install_lock.PinRecord | None = None) -> Manifest:
+              pin: install_lock.PinRecord | None = None,
+              settings: install_settings.Migration | None = None) -> Manifest:
         """Apply, verify and commit `plan`, and replace the lock file when `pin` is given.
 
         `pin` comes from `install_lock.plan_change`; it is written only after
         verification passes and restored with everything else on failure.
+        `settings` migrates legacy Claude settings into a local file in the
+        same transaction; the backup it leaves is never removed.
 
         Raises ValueError for a blocked plan before anything is written,
         `TransactionAborted` when it failed and was restored, and
@@ -217,7 +230,7 @@ class Session:
         after = manifest_from_json(manifest_to_json(after), self.paths.manifest)  # canonical order
         steps = self._steps(plan)
         before_json = _manifest_json(self.paths)
-        if not steps and pin is None and before_json == manifest_to_json(after):
+        if not steps and pin is None and settings is None and before_json == manifest_to_json(after):
             problems = self._verify(plan, verifiers)  # nothing to change, but never report drift as success
             if problems:
                 raise TransactionAborted(f"nothing was changed: {_VerificationFailed(problems)}")
@@ -225,14 +238,21 @@ class Session:
 
         journal = _Journal(self.paths, uuid.uuid4().hex, self.writer, APPLYING,
                            before_json, manifest_to_json(after), [])
+        self.transaction = journal.transaction
         journal.write()
         try:
             for index, step in enumerate(steps):
                 self._mutate(journal, index, step)
+            if settings is not None:
+                self._write_settings(journal, settings)
             _fsync_parents(step.path for step in steps)
             problems = self._verify(plan, verifiers)
+            if settings is not None and (problem := settings.live_problem()):
+                problems.append(problem)
             if problems:
                 raise _VerificationFailed(problems)
+            if settings is not None:
+                self._retire_settings(journal, settings)
             if pin is not None:
                 self._replace_pin(journal, pin)
             journal.phase = COMMITTING
@@ -240,6 +260,10 @@ class Session:
             _checkpoint("commit:before-manifest")
             write_manifest(self.paths, after)
             _checkpoint("commit:after-manifest")
+        except _SettingsChanged as error:
+            # Someone edited one of the files since the local write: keep both and the journal.
+            raise RecoveryError(f"{error}; both settings files are preserved", self.paths.journal,
+                                [str(settings.destination), str(settings.package)]) from None
         except Exception as error:
             if _recover_journal(journal) == "committed":
                 self.manifest = after
@@ -309,8 +333,50 @@ class Session:
             backup.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
             os.rename(path, backup)
             _checkpoint(f"apply:{index}:moved-aside")
+        if step.kind == ip.ADOPT_DIRECTORY:
+            # Only the legacy link goes; whatever it reached is never touched.
+            os.unlink(path)
+            _checkpoint(f"apply:{index}:unlinked")
         _reach(path, step.after, journal.transaction)
         _checkpoint(f"apply:{index}:after")
+
+    def _write_settings(self, journal: _Journal, migration: install_settings.Migration) -> None:
+        """Back the package settings up privately, then write them as the local file."""
+        live = migration.destination
+        if not _safe_ancestors(self.paths, live):
+            raise _Mismatch(f"{live}: an ancestor is no longer a real directory")
+        if _state(live) != migration.prior_state:
+            raise _Mismatch(f"{live}: changed since planning")
+        try:
+            payload = migration.read_package()
+        except install_settings.SettingsError as error:
+            raise _Mismatch(str(error)) from None
+        install_settings.write_backup(migration.backup(self.paths.backups, journal.transaction), payload)
+
+        record = install_settings.LiveRecord(str(live), migration.prior_state, migration.digest,
+                                             journal.transaction)
+        journal.records.append(record)
+        journal.write()
+        _checkpoint("settings:before")
+        install_settings.write_live(record, payload)
+        _checkpoint("settings:after")
+
+    def _retire_settings(self, journal: _Journal, migration: install_settings.Migration) -> None:
+        """Remove the package copy once the backup and the local file verify and the package is unchanged."""
+        changed = migration.live_problem() or migration.package_problem()
+        if changed:
+            raise _SettingsChanged(changed)
+        backup = migration.backup(self.paths.backups, journal.transaction)
+        problem = install_settings.backup_problem(backup, migration.digest)
+        if problem:
+            raise _Mismatch(problem)
+        record = install_settings.RetireRecord(str(migration.package), str(backup), migration.digest,
+                                               migration.mode, journal.transaction)
+        journal.records.append(record)
+        journal.write()
+        _checkpoint("settings:retire:before")
+        record.retire()
+        _checkpoint("settings:retire:after")
 
     def _replace_pin(self, journal: _Journal, pin: install_lock.PinRecord) -> None:
         record = dataclasses.replace(pin, transaction=journal.transaction)
@@ -431,6 +497,20 @@ class _PathRecord:
                 os.unlink(path)
             os.rename(backup, path)
             return True
+        if before["kind"] == "link" and self.after["kind"] == "directory":
+            # An adopted directory link: remove the directory while it is still
+            # empty, then restore the link, also when interrupted between the two.
+            if now == self.after:
+                try:
+                    os.rmdir(path)
+                except OSError as error:
+                    if error.errno in (errno.ENOTEMPTY, errno.EEXIST):
+                        return False  # content appeared inside the adopted directory
+                    raise
+            elif now != _ABSENT:
+                return False
+            _reach(path, before, self.transaction)
+            return True
         if now != self.after:
             return False
         if before["kind"] == "missing" and now["kind"] == "directory":
@@ -450,6 +530,8 @@ class _PathRecord:
 _RECORD_TYPES: dict[str, Callable[[dict[str, Any], str], Any]] = {
     PATH_RECORD: _PathRecord.from_json,
     install_lock.PIN_RECORD: install_lock.PinRecord.from_json,
+    install_settings.LIVE_RECORD: install_settings.LiveRecord.from_json,
+    install_settings.RETIRE_RECORD: install_settings.RetireRecord.from_json,
 }
 
 
@@ -461,7 +543,7 @@ class _Journal:
     phase: str
     manifest_before: dict[str, Any] | None
     manifest_after: dict[str, Any]
-    records: list[_PathRecord | install_lock.PinRecord]
+    records: list[Any]  # _PathRecord, install_lock.PinRecord or install_settings records
 
     def write(self) -> None:
         atomic_write_json(self.paths.journal, {
@@ -553,6 +635,10 @@ class _Mismatch(Exception):
     pass
 
 
+class _SettingsChanged(Exception):
+    """A migrated settings file or its package copy changed after the local write."""
+
+
 class _VerificationFailed(Exception):
     def __init__(self, problems: list[str]) -> None:
         super().__init__("verification failed: " + "; ".join(problems))
@@ -562,6 +648,7 @@ _ABSENT = {"kind": "missing", "link_text": None}
 
 _INTENDED: dict[str, Callable[[ip.Action], dict[str, Any]]] = {
     ip.CREATE_DIRECTORY: lambda a: {"kind": "directory", "link_text": None},
+    ip.ADOPT_DIRECTORY: lambda a: {"kind": "directory", "link_text": None},
     ip.REMOVE_DIRECTORY: lambda a: _ABSENT,
     ip.REMOVE_LINK: lambda a: _ABSENT,
     ip.REMOVE_ACTIVATION: lambda a: _ABSENT,
