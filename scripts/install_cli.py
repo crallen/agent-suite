@@ -597,7 +597,7 @@ def _rollback(outcome: Outcome, args: argparse.Namespace, ctx: Context) -> None:
     version = iv.retained_version(paths, manifest, target)
     pin = _read_pin(args, required=False)
     if args.lock_file:
-        version = dataclasses.replace(version, provenance=_trust(ctx, manifest, version.sha, version.provenance))
+        version = dataclasses.replace(version, provenance=_recheck_for_pin(outcome, ctx, manifest, version.sha))
     outcome.revision.update({"pinned": pin.revision if pin else None, "installed": manifest.current,
                              "target": target, "development": _development(manifest)})
     outcome.pin = _pin_json(args, pin, target)
@@ -781,6 +781,32 @@ def _trust(ctx: Context, manifest: Manifest, sha: str, provenance: str) -> str:
     except iv.RevisionRejected as error:
         raise install_lock.PinUntrusted(f"{error}; a local version is pinned only after it passes the "
                                         "ancestry check") from None
+    install_lock.require_trusted(sha, verified.provenance)
+    return verified.provenance
+
+
+def _recheck_for_pin(outcome: Outcome, ctx: Context, manifest: Manifest, sha: str) -> str:
+    """`upstream`, once a fresh fetch of the default branch shows `sha` on it, before the pin names it.
+
+    A recorded `upstream` provenance is not enough while the upstream can be
+    reached: the check runs again. Offline, rollback still works, on a
+    recorded `upstream` provenance alone, and says so; a `local` version is
+    never pinned without the check.
+    """
+    import install_versions as iv
+
+    try:
+        verified = ctx.services.revision_store(ctx.paths).retrieve(sha, expected=sha)
+    except iv.RevisionRejected as error:
+        raise install_lock.PinUntrusted(f"{error}; a version is pinned only after it passes the "
+                                        "ancestry check") from None
+    except iv.RevisionUnavailable:
+        recorded = manifest.versions.get(sha)
+        if recorded is None or recorded.provenance != "upstream":
+            raise
+        outcome.messages.append(f"the upstream cannot be reached, so {sha} is pinned on its recorded upstream "
+                                "provenance without a fresh ancestry check")
+        return "upstream"
     install_lock.require_trusted(sha, verified.provenance)
     return verified.provenance
 

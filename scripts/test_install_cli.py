@@ -775,6 +775,31 @@ class RollbackCommandTest(Versions):
         self.assertEqual((self.manifest().current, self.pinned()), (SHA_A, SHA_A))
         self.assertEqual(self.manifest().versions[SHA_A].provenance, "upstream")
 
+    def test_a_recorded_upstream_version_is_rechecked_before_it_is_pinned(self):
+        manifest = self.manifest()
+        install_state.write_manifest(self.paths, dataclasses.replace(manifest, versions={
+            **manifest.versions, SHA_A: install_state.VersionRecord("upstream", manifest.versions[SHA_A].digest)}))
+        code, _, err = self.cli("rollback", "--lock-file", str(self.lock), version=None,
+                                services=self.services(FakeStore(self.paths, SHA_B)))  # A is not on the branch
+        self.assertEqual(code, 1, err)
+        self.assertIn("not on the default branch", err)
+        self.assertEqual((self.manifest().current, self.pinned()), (SHA_B, SHA_B))
+
+    def test_offline_a_recorded_upstream_version_is_pinned_on_its_record(self):
+        manifest = self.manifest()
+        install_state.write_manifest(self.paths, dataclasses.replace(manifest, versions={
+            **manifest.versions, SHA_A: install_state.VersionRecord("upstream", manifest.versions[SHA_A].digest)}))
+
+        class Offline(FakeStore):
+            def retrieve(self, revision, **kwargs):
+                raise iv.RevisionUnavailable("cannot fetch the default branch")
+
+        code, out, err = self.cli("rollback", "--lock-file", str(self.lock), version=None,
+                                  services=self.services(Offline(self.paths, SHA_B)))
+        self.assertEqual(code, 0, err)
+        self.assertEqual((self.manifest().current, self.pinned()), (SHA_A, SHA_A))
+        self.assertIn("recorded upstream provenance", out + err)
+
     def test_a_local_version_off_the_default_branch_is_never_pinned(self):
         code, _, err = self.cli("rollback", "--lock-file", str(self.lock), version=None,
                                 services=self.services(FakeStore(self.paths, SHA_B)))

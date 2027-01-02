@@ -181,9 +181,10 @@ the version the pin names. A development override changes only
 the named harness and never the pin; `agent-suite repair --harness <name>`
 picks up skills added to or removed from the checkout. `status` and `dev status`
 accept `--lock-file` to report pin drift. Besides `update`, only `--upstream` on
-`status` or `versions`, installing a version that is not retained, and pinning a
-version exported from a local checkout, which must first be found on the default
-branch, reach the network.
+`status` or `versions`, installing a version that is not retained, and moving the
+pin with `rollback --lock-file`, which first checks the version is still on the
+default branch, reach the network. Offline, `rollback --lock-file` pins only a
+version recorded as coming from upstream, and says it skipped that check.
 
 ### Recovery
 
