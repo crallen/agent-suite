@@ -715,7 +715,7 @@ recovery and independent operation. Pass installer, configuration and eval tests
 
 #### Phase 3A — Versions and development (agent-suite)
 
-- [ ] **16. Build the revision store** (blocked by 12). Add `scripts/install_versions.py` for Git retrieval, SHA verification, cache reuse and immutable materialization. Reuse the local export from `install_bootstrap.py`. Test unavailable and mismatched commits.
+- [x] **16. Build the revision store** (blocked by 12). Add `scripts/install_versions.py` for Git retrieval, SHA verification, cache reuse and immutable materialization. Reuse the local export from `install_bootstrap.py`. Test unavailable and mismatched commits.
 - [ ] **17. Implement stable transitions** (blocked by 16). Extend `install_versions.py`, `install_state.py` and `install_transaction.py` under `scripts/` for stable activation, per-harness links, history, offline rollback and protected pruning.
 - [ ] **18. Implement pin handling** (blocked by 16). Create `scripts/install_lock.py` with schema, repository and revision checks plus staged atomic pin replacement. Test invalid pins, failed writes and hash-guarded recovery after external pin changes.
 - [ ] **19. Add development overrides** (blocked by 15, 17). Create `scripts/install_dev.py` to validate sources, enable, reconcile, diagnose and disable per-harness overrides. Test nested Git directory warnings, branch changes, dirty and missing checkouts, and stable upgrades. Extend the task 15 checkout discovery to fall back to the invoking harness's development override when the working directory is not a recognized suite checkout, validating it the same way. Carry an eval report or `evals: n/a` line for these edits.
