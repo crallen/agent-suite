@@ -196,7 +196,11 @@ wrote the journal when that is not the one running. If that version is missing
 or has changed since, nothing is touched and the command exits 4. When recovery
 finds a path changed by something other than the installer, it leaves that path
 alone, keeps the journal, names the affected paths and exits 4; resolve those
-paths by hand, then run `agent-suite repair`.
+paths by hand, then run `agent-suite repair`. An interrupted `update` or
+`rollback` that had already rewritten the pin is recovered only when you name
+the pin file again, as in `agent-suite recover --lock-file agent-suite.lock`;
+the journal alone never decides which file outside the installer's storage to
+restore.
 
 If the launcher is missing or broken, run `python3 scripts/install.py install` from
 a clone again.

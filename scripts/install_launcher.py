@@ -198,18 +198,30 @@ def verified_writer(paths: Paths, writer: it.Writer) -> Path:
 
 
 def dispatch_recovery(paths: Paths, running: it.Writer, environ: Mapping[str, str], *,
-                      runner=run_installer) -> int | None:
+                      argv: Sequence[str] = (), runner=run_installer) -> int | None:
     """Send a pending transaction written by another installer to that writer for recovery.
 
     Returns None when nothing was dispatched (no journal, an unreadable one,
     or one this installer wrote itself), otherwise the writer's exit code;
-    only 0 lets the caller go on. Raises DispatchError (exit 4) when the
-    writer is missing or does not verify.
+    only 0 lets the caller go on. The `--lock-file` of the command in `argv`
+    goes with it, so the writer may restore that pin file. Raises
+    DispatchError (exit 4) when the writer is missing or does not verify.
     """
     writer = journal_writer(paths)
     if writer is None or writer == running:
         return None
     root = verified_writer(paths, writer)
+    lock = lock_file_argument(argv)
     print(f"agent-suite: recovering the unfinished transaction with its writer {writer.revision}",
           file=sys.stderr)
-    return runner(root, ["recover"], environ)
+    return runner(root, ["recover", *(["--lock-file", os.path.abspath(lock)] if lock else [])], environ)
+
+
+def lock_file_argument(argv: Sequence[str]) -> str | None:
+    """The value of `--lock-file` in a command line, or None."""
+    for index, item in enumerate(argv):
+        if item == "--lock-file" and index + 1 < len(argv):
+            return argv[index + 1]
+        if item.startswith("--lock-file="):
+            return item.partition("=")[2]
+    return None

@@ -653,7 +653,7 @@ def run_installed(argv: Sequence[str], environ: Mapping[str, str], paths: Paths,
     if install_launcher.is_mutating(argv):
         # An unfinished transaction of another installer goes to that exact writer first.
         try:
-            code = install_launcher.dispatch_recovery(paths, writer, environ)
+            code = install_launcher.dispatch_recovery(paths, writer, environ, argv=argv)
         except install_launcher.DispatchError as error:
             return _error(str(error), error.exit_code)
         if code not in (None, install_cli.EXIT_OK):

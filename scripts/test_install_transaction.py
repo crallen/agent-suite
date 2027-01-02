@@ -11,6 +11,7 @@ as when the process dies; the operation lock drops with its file descriptor.
 from __future__ import annotations
 
 import datetime
+import hashlib
 import json
 import os
 import stat
@@ -22,6 +23,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import install_lock  # noqa: E402
 import install_plan as ip  # noqa: E402
 import install_state  # noqa: E402
 import install_transaction as it  # noqa: E402
@@ -483,11 +485,92 @@ class TamperedJournalTest(Sandbox):
         self.assertEqual(secret.read_text(), "private\n")
         self.assertEqual(os.readlink(agents), text)
 
+    def test_a_directory_record_for_a_managed_link_is_refused(self):
+        agents = self.home / ".codex/skills/alpha"  # a managed link, never a directory
+        text = os.readlink(agents)
+        self.journal_with({"type": "path", "path": str(agents),
+                           "before": {"kind": "link", "link_text": text},
+                           "after": {"kind": "directory", "link_text": None}})
+        self.assertRefused()
+        self.assertEqual(os.readlink(agents), text)
+
     def test_a_file_state_without_a_backup_is_refused_without_a_traceback(self):
         self.journal_with({"type": "path", "path": str(self.paths.current),
                            "before": {"kind": "file", "link_text": None},
                            "after": {"kind": "link", "link_text": str(self.paths.version(SHA_B))}})
         self.assertRefused()
+
+
+class TamperedTypedRecordTest(TamperedJournalTest):
+    """Pin and settings records are bound to the one file each may touch."""
+
+    def test_a_pin_record_is_recovered_only_for_the_named_lock_file(self):
+        victim = self.root / "victim.conf"
+        victim.write_text("original\n")
+        self.journal_with({"type": "pin", "path": str(victim),
+                           "before": {"digest": install_lock.digest(b"attacker\n"), "text": "attacker\n"},
+                           "after": {"digest": install_lock.digest(b"original\n"), "text": "original\n"}})
+        error = self.assertRefused()
+        self.assertIn("--lock-file", str(error))
+        self.assertEqual(victim.read_text(), "original\n")
+        with self.assertRaises(it.RecoveryError):
+            it.recover(self.paths, WRITER, lock_file=self.root / "agent-suite.lock")
+        self.assertEqual(victim.read_text(), "original\n")
+
+    def test_a_pin_record_recovers_with_its_lock_file(self):
+        lock = self.root / "agent-suite.lock"
+        lock.write_text("new\n")
+        self.journal_with({"type": "pin", "path": str(lock),
+                           "before": {"digest": install_lock.digest(b"old\n"), "text": "old\n"},
+                           "after": {"digest": install_lock.digest(b"new\n"), "text": "new\n"}})
+        self.assertEqual(it.recover(self.paths, WRITER, lock_file=lock), "restored")
+        self.assertEqual(lock.read_text(), "old\n")
+
+    def test_a_settings_record_outside_the_claude_settings_file_is_refused(self):
+        victim = self.root / "victim.txt"
+        victim.write_text("keep me\n")
+        self.journal_with({"type": "settings", "path": str(victim),
+                           "before": {"kind": "missing", "link_text": None},
+                           "digest": hashlib.sha256(b"keep me\n").hexdigest()})
+        self.assertRefused()
+        self.assertEqual(victim.read_text(), "keep me\n")
+
+    def retire_record(self, path: Path, mode: int, backup: Path | None = None) -> Path:
+        self.crash_at("apply:0:after", lambda: self.run_tx(revision=SHA_B))
+        journal = json.loads(self.paths.journal.read_text())
+        planted = self.paths.backups / journal["transaction"] / "settings.json"
+        planted.parent.mkdir(parents=True, exist_ok=True)
+        planted.write_bytes(b"payload\n")
+        planted.chmod(0o600)
+        journal["records"].append({"type": "settings-retire", "path": str(path),
+                                   "backup": str(backup or planted), "mode": mode,
+                                   "digest": hashlib.sha256(b"payload\n").hexdigest()})
+        self.paths.journal.write_text(json.dumps(journal))
+        return planted
+
+    def test_a_retire_record_outside_a_claude_package_is_refused(self):
+        target = self.home / ".ssh/authorized_keys"
+        target.parent.mkdir()
+        self.retire_record(target, 0o600)
+        self.assertRefused()
+        self.assertFalse(target.exists())
+
+    def test_a_retire_record_with_special_mode_bits_is_refused(self):
+        target = self.home / "dotfiles/claude/.claude/settings.json"
+        target.parent.mkdir(parents=True)
+        self.retire_record(target, 0o4755)
+        self.assertRefused()
+        self.assertFalse(target.exists())
+
+    def test_a_retire_record_with_a_foreign_backup_is_refused(self):
+        target = self.home / "dotfiles/claude/.claude/settings.json"
+        target.parent.mkdir(parents=True)
+        elsewhere = self.home / "elsewhere.json"
+        elsewhere.write_bytes(b"payload\n")
+        elsewhere.chmod(0o600)
+        self.retire_record(target, 0o600, backup=elsewhere)
+        self.assertRefused()
+        self.assertFalse(target.exists())
 
 
 class StorageSafetyTest(Sandbox):

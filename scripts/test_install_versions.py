@@ -246,7 +246,8 @@ class PinTest(Versions):
                 self.assertExit(KILLED, result)
                 self.assertEqual(self.pin(), written)
 
-                self.assertExit(0, self.launcher("repair"))  # recovery restores the pin with everything else
+                # recovery restores the pin with everything else, once the owner names the pin file again
+                self.assertExit(0, self.launcher("repair", "--lock-file", str(self.lock)))
                 self.assertEqual(self.lock.read_bytes(), pinned)
                 self.assertStable(self.first)
 
@@ -271,8 +272,14 @@ class PinTest(Versions):
         self.assertExit(KILLED, self.launcher("update", "--lock-file", str(self.lock),
                                               environ=self.failing_at("pin:after")))
         self.assertEqual(self.pin(), newer)  # written, but not committed
+        journal = self.paths.journal.read_bytes()
 
-        self.assertExit(0, self.launcher("repair"))
+        unnamed = self.launcher("repair")  # the journal alone cannot prove which file is the pin
+        self.assertExit(4, unnamed)
+        self.assertIn(f"recover --lock-file {self.lock}", unnamed.stderr)
+        self.assertEqual((self.paths.journal.read_bytes(), self.pin()), (journal, newer))
+
+        self.assertExit(0, self.launcher("recover", "--lock-file", str(self.lock)))
         self.assertEqual(self.lock.read_bytes(), pinned)
         self.assertStable(self.first)
 
@@ -285,7 +292,7 @@ class PinTest(Versions):
         edited = self.write_pin("0123456789abcdef0123456789abcdef01234567")
         journal = self.paths.journal.read_bytes()
 
-        result = self.launcher("repair")
+        result = self.launcher("repair", "--lock-file", str(self.lock))
 
         self.assertExit(4, result)
         self.assertIn(str(self.lock), result.stderr)

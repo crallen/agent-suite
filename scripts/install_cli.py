@@ -3,18 +3,18 @@
 
     install.py install [--harness NAME]... [--revision REV] [--lock-file PATH] [--dotfiles-root PATH]
                        [--dry-run] [--json]
-    install.py repair [--harness NAME]... [--dotfiles-root PATH] [--dry-run] [--json]
-    install.py uninstall --harness NAME [--harness NAME]... [--dry-run] [--json]
+    install.py repair [--harness NAME]... [--lock-file PATH] [--dotfiles-root PATH] [--dry-run] [--json]
+    install.py uninstall --harness NAME [--harness NAME]... [--lock-file PATH] [--dry-run] [--json]
     install.py check [--harness NAME]... [--lock-file PATH] [--dotfiles-root PATH] [--json]
     install.py status [--harness NAME]... [--lock-file PATH] [--dotfiles-root PATH] [--upstream] [--json]
     install.py update [--lock-file PATH] [--dry-run] [--json]
     install.py rollback [--revision SHA] [--lock-file PATH] [--dry-run] [--json]
     install.py versions [--lock-file PATH] [--upstream] [--json]
-    install.py prune [--dry-run] [--json]
-    install.py dev enable NAME --source PATH [--dry-run] [--json]
-    install.py dev disable NAME [--dry-run] [--json]
+    install.py prune [--lock-file PATH] [--dry-run] [--json]
+    install.py dev enable NAME --source PATH [--lock-file PATH] [--dry-run] [--json]
+    install.py dev disable NAME [--lock-file PATH] [--dry-run] [--json]
     install.py dev status [--harness NAME]... [--lock-file PATH] [--json]
-    install.py recover [--json]
+    install.py recover [--lock-file PATH] [--json]
 
 Exit codes: 0 success or healthy, 1 drift, validation failure or conflict,
 2 invalid arguments, configuration or missing prerequisite, 3 the operation
@@ -347,6 +347,9 @@ def _parser() -> argparse.ArgumentParser:
     planned.add_argument("--dry-run", action="store_true", help="plan and report without writing anything")
     pinned = argparse.ArgumentParser(add_help=False)
     pinned.add_argument("--lock-file", metavar="PATH", help="the pin file to verify against or update")
+    recovering = argparse.ArgumentParser(add_help=False)
+    recovering.add_argument("--lock-file", metavar="PATH",
+                            help="the pin file an interrupted transaction changed; recovery restores no other")
     legacy = argparse.ArgumentParser(add_help=False)
     legacy.add_argument("--dotfiles-root", metavar="PATH",
                         help="the dotfiles checkout whose legacy links to adopt or report")
@@ -359,9 +362,9 @@ def _parser() -> argparse.ArgumentParser:
     install = commands.add_parser("install", parents=[mutating, pinned, legacy],
                                   help="install selected harnesses (default: the installed ones, or all on a fresh machine)")
     install.add_argument("--revision", metavar="REV", help="install this commit, branch or tag")
-    commands.add_parser("repair", parents=[mutating, legacy],
+    commands.add_parser("repair", parents=[mutating, recovering, legacy],
                         help="reconcile installed harnesses against their active source")
-    commands.add_parser("uninstall", parents=[mutating],
+    commands.add_parser("uninstall", parents=[mutating, recovering],
                         help="remove verified suite entries of the selected harnesses")
     commands.add_parser("check", parents=[common, pinned, legacy], help="verify installed harnesses without repairing")
     commands.add_parser("status", parents=[common, pinned, upstream, legacy],
@@ -373,15 +376,15 @@ def _parser() -> argparse.ArgumentParser:
     rollback.add_argument("--revision", metavar="SHA", help="the full commit ID of a retained version")
     commands.add_parser("versions", parents=[output, pinned, upstream],
                         help="list installed versions and what protects them")
-    commands.add_parser("prune", parents=[planned], help="remove verified versions nothing needs")
-    commands.add_parser("recover", parents=[output], help="finish an interrupted transaction")
+    commands.add_parser("prune", parents=[planned, pinned], help="remove verified versions nothing needs")
+    commands.add_parser("recover", parents=[output, recovering], help="finish an interrupted transaction")
 
     dev = commands.add_parser("dev", help="manage per-harness development overrides")
     actions = dev.add_subparsers(dest="dev_command", required=True, parser_class=_Parser)
-    enable = actions.add_parser("enable", parents=[planned], help="point a harness at a suite checkout")
+    enable = actions.add_parser("enable", parents=[planned, recovering], help="point a harness at a suite checkout")
     enable.add_argument("harness", choices=HARNESSES)
     enable.add_argument("--source", required=True, metavar="PATH", help="the suite checkout to use")
-    disable = actions.add_parser("disable", parents=[planned], help="return a harness to the stable version")
+    disable = actions.add_parser("disable", parents=[planned, recovering], help="return a harness to the stable version")
     disable.add_argument("harness", choices=HARNESSES)
     actions.add_parser("status", parents=[common, pinned],
                        help="report each harness's mode, source, revision and health")
@@ -636,7 +639,7 @@ def _prune(outcome: Outcome, args: argparse.Namespace, ctx: Context) -> None:
         outcome.messages.append(f"dry run: {len(found.of(iv.REMOVE))} versions would be removed; "
                                 "nothing was written")
         return
-    with it.session(paths, _require_writer(ctx)) as tx:
+    with it.session(paths, _require_writer(ctx), lock_file=_lock_path(args)) as tx:
         found = iv.prune(tx)
     outcome.versions = found.to_json()
     outcome.messages.append(f"prune: removed {len(found.of(iv.REMOVE))} versions, "
@@ -658,7 +661,7 @@ def _dev_enable(outcome: Outcome, args: argparse.Namespace, ctx: Context) -> Non
         plan = install_dev.plan_enable(ctx.paths, _read_manifest(ctx.paths), args.harness, checkout)
         _dev_dry_run(outcome, plan)
         return
-    with it.session(ctx.paths, _require_writer(ctx)) as tx:
+    with it.session(ctx.paths, _require_writer(ctx), lock_file=_lock_path(args)) as tx:
         change = install_dev.enable(tx, args.harness, checkout.root)
     _dev_changed(outcome, change.plan, f"{args.harness} now uses {checkout.root}")
 
@@ -675,7 +678,7 @@ def _dev_disable(outcome: Outcome, args: argparse.Namespace, ctx: Context) -> No
             return
         _dev_dry_run(outcome, install_dev.plan_disable(ctx.paths, manifest, args.harness))
         return
-    with it.session(ctx.paths, _require_writer(ctx)) as tx:
+    with it.session(ctx.paths, _require_writer(ctx), lock_file=_lock_path(args)) as tx:
         change = install_dev.disable(tx, args.harness)
     _dev_changed(outcome, change.plan, f"{args.harness} is back on the stable version")
 
@@ -718,7 +721,7 @@ def _dev_status(outcome: Outcome, args: argparse.Namespace, ctx: Context) -> Non
 
 def _recover(outcome: Outcome, args: argparse.Namespace, ctx: Context) -> None:
     with _storage_errors():
-        result = it.recover(ctx.paths, _require_writer(ctx))
+        result = it.recover(ctx.paths, _require_writer(ctx), lock_file=_lock_path(args))
     outcome.messages.append({None: "no unfinished transaction",
                              "committed": "the unfinished transaction had committed; its journal was removed",
                              "restored": "the unfinished transaction was rolled back"}[result])
@@ -766,7 +769,7 @@ def _activate(outcome: Outcome, args: argparse.Namespace, ctx: Context, version:
     import install_versions as iv
 
     lock = _lock_path(args)
-    with it.session(ctx.paths, _require_writer(ctx)) as tx:
+    with it.session(ctx.paths, _require_writer(ctx), lock_file=_lock_path(args)) as tx:
         change = None
         if lock is not None:
             recorded = tx.manifest.versions.get(version.sha)
@@ -790,7 +793,7 @@ def _hand_off(outcome: Outcome, args: argparse.Namespace, ctx: Context, version:
 
     writer = _require_writer(ctx)
     # Record what this CLI established, so the handed-over installer finds the provenance it needs.
-    with it.session(ctx.paths, writer) as tx:
+    with it.session(ctx.paths, writer, lock_file=_lock_path(args)) as tx:
         try:
             tx.record(install_state.record_provenance(tx.manifest, version.sha, version.provenance, version.digest))
         except ValueError as error:
@@ -925,7 +928,7 @@ def _mutate(outcome: Outcome, args: argparse.Namespace, paths: Paths, writer: it
         raise _Stop(EXIT_USAGE, "the installer identity is unknown, so no transaction can be journaled; "
                                 "run the installer through its bootstrap")
     with _storage_errors():
-        with it.session(paths, writer) as tx:
+        with it.session(paths, writer, lock_file=_lock_path(args)) as tx:
             _transact(outcome, paths, tx, request(tx.manifest), new_versions, seed, dotfiles)
 
 
