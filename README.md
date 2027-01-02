@@ -95,8 +95,9 @@ python3 scripts/install.py install
 ```
 
 This installs the checkout's committed `HEAD` for Claude Code, Codex and
-Antigravity. Uncommitted changes are never installed. Add `--harness claude`,
-`--harness codex` or `--harness antigravity`, repeatable, to install only some,
+Antigravity on a machine without an installation; later runs keep to the harnesses
+already installed. Uncommitted changes are never installed. Add `--harness claude`,
+`--harness codex` or `--harness antigravity`, repeatable, to choose harnesses,
 `--revision <commit, branch or tag>` to install another commit of the checkout, and
 `--dry-run` to see the plan without changing anything.
 
@@ -133,6 +134,7 @@ directories, and exits 1. Move the file aside and run the command again.
 agent-suite status       # each harness's mode, revision and health, and any pending recovery
 agent-suite check        # verify every managed entry; exit 1 on any drift
 agent-suite repair       # restore missing or wrong suite links from the installed version
+agent-suite recover      # finish an interrupted transaction
 ```
 
 `status` and `check` write nothing and need no network. Each command accepts
@@ -152,14 +154,16 @@ commit is left unchanged.
 ### Recovery
 
 Every change runs as a transaction. The installer takes a lock, writes a journal to
-`~/.local/state/agent-suite/journal.json` before touching anything, and keeps
-backups of replaced entries under `backups/` in the same directory. If a step fails,
-it restores the previous links and exits 3. If the process is interrupted, `status`
-and `check` report the unfinished transaction, and the next `install` or `repair`
-recovers it before doing anything else. When recovery finds a path changed by
-something other than the installer, it leaves that path alone, keeps the journal,
-names the affected paths and exits 4; resolve those paths by hand, then run
-`agent-suite repair`.
+`~/.local/state/agent-suite/journal.json` before touching anything, and names in
+it the installed version doing the work. If a step fails, it restores the previous
+links and exits 3. If the process is interrupted, `status` and `check` report the
+unfinished transaction, and `agent-suite recover`, or the next `install` or
+`repair`, finishes it before doing anything else, handing it to the version that
+wrote the journal when that is not the one running. If that version is missing
+or has changed since, nothing is touched and the command exits 4. When recovery
+finds a path changed by something other than the installer, it leaves that path
+alone, keeps the journal, names the affected paths and exits 4; resolve those
+paths by hand, then run `agent-suite repair`.
 
 If the launcher is missing or broken, run `python3 scripts/install.py install` from
 a clone again.
