@@ -91,6 +91,17 @@ class AssertionShapeTest(unittest.TestCase):
                 self.assertIn(problem, eval_assertions.assertion_problem(assertion))
 
 
+    def test_bad_matchers_fail_before_execution(self):
+        for assertion in ({"action_called": "shells"}, {"action_called": "shell:["},
+                          {"action_called": []}, {"action_not_called": []},
+                          {"action_not_called": ["file_read:"]},
+                          {"order": {"first": "shell", "before": "Edit"}},
+                          {"order": {"first": "shells", "before": "file_change"}},
+                          {"order": {"first": "shell", "before": "file_edit", "typo": 1}}):
+            with self.subTest(assertion=assertion):
+                self.assertIsNotNone(eval_assertions.assertion_problem(assertion))
+
+
 class PortableAssertionTest(unittest.TestCase):
     def judge(self, assertion, *actions, kinds=("file_edit", "shell"), error="none"):
         case = h.BehaviorCase("behavior/c", "go", (), 60, False, (assertion,), None)
