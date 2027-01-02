@@ -735,7 +735,7 @@ Resolve critical and high findings before publishing. Record the tested
 revision and checks in the installer PR. Dotfiles may pin only the verified
 merged revision.
 
-- [ ] **24. Publish a verified installer** (blocked by 14, 15, 21, 23). Update `README.md` and `AGENTS.md` for versions, overrides and migration, replacing submodule-based setup with standalone and pinned installation while keeping legacy migration notes. Complete review and CI. After the approved upstream merge, verify a clean fetch and record the reachable full commit for the dotfiles pin.
+- [x] **24. Publish a verified installer** (blocked by 14, 15, 21, 23). Update `README.md` and `AGENTS.md` for versions, overrides and migration, replacing submodule-based setup with standalone and pinned installation while keeping legacy migration notes. Complete review and CI. After the approved upstream merge, verify a clean fetch and record the reachable full commit for the dotfiles pin.
 
 #### Phase 3C — Adoption and retirement (dotfiles unless indicated)
 

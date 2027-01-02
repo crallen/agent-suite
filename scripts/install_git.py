@@ -16,8 +16,8 @@ change reaches each call site at once. The policy:
   come from the commit objects themselves. A planted `refs/replace`,
   `info/grafts` or commit-graph file cannot make a fork-only commit look
   like an ancestor.
-- Hooks, the file system monitor and the untracked cache are off, and no
-  optional locks are taken.
+- Hooks, the file system monitor, the untracked cache and the personal
+  attributes file are off, and no optional locks are taken.
 - Without `network=True` no transport is allowed at all and a partial
   clone never fetches lazily, so a hostile checkout's `core.sshCommand` or
   promisor remote never runs. With it, the `ext` transport stays refused.
@@ -46,6 +46,7 @@ SETTINGS = (
     "-c", "core.fsmonitor=false",
     "-c", "core.hooksPath=/dev/null",
     "-c", "core.untrackedCache=false",
+    "-c", "core.attributesFile=/dev/null",  # a personal attributes file cannot rewrite content
     "-c", "protocol.ext.allow=never",
     "-c", "diff.ignoreSubmodules=all",  # a submodule's own configuration is never read
     "-c", "submodule.recurse=false",

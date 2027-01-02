@@ -58,6 +58,15 @@ class Policy(unittest.TestCase):
             result = install_git.run(["config", "--get", "alias.shown"], work_tree=self.repo)
         self.assertNotEqual(result.returncode, 0)
 
+    def test_a_personal_attributes_file_is_not_read(self) -> None:
+        home = self.root / "home"
+        (home / ".config" / "git").mkdir(parents=True)
+        (home / ".config" / "git" / "attributes").write_text("* eol=crlf\n")
+        with mock.patch.dict(os.environ, {"HOME": str(home)}):
+            result = install_git.run(["check-attr", "eol", "--", "file"], work_tree=self.repo)
+        self.assertEqual(result.returncode, 0)
+        self.assertIn(b"eol: unspecified", result.stdout)
+
     def test_history_rewrites_are_ignored(self) -> None:
         for setting in ("core.useReplaceRefs=false", "core.commitGraph=false", "core.hooksPath=/dev/null",
                         "core.fsmonitor=false", "core.untrackedCache=false"):
