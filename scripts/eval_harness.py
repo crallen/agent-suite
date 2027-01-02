@@ -9,6 +9,10 @@ from typing import ContextManager, Literal, Mapping, Protocol
 Permission = Literal["read-only", "workspace-write", "git-write"]
 ActionKind = Literal["skill_load", "agent_start", "file_read", "file_edit", "shell", "final_response"]
 
+# The tool that spawns a subagent: `Task` in the init event's tool list,
+# `Agent` in tool_use blocks. Native-tool matchers treat the two as one.
+AGENT_TOOLS = frozenset({"Agent", "Task"})
+
 
 @dataclass(frozen=True)
 class Verdict:
