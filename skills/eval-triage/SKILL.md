@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 Load the `skill-design` and `skill-builder` skills, then diagnose the eval failures in the findings file the request names and write a fix brief. If you are running without the conversation history, the findings file and the suite files it names are the whole record. Write only the brief; the fixes are applied later, a section at a time.
 
-Start by finding the suite root, against which every path in the findings resolves: `git -C <this skill's directory> rev-parse --show-toplevel`. If that fails, report that this skill is not running from a suite checkout and stop.
+Start by finding the suite root, against which every path in the findings resolves: the working directory's Git root (`git rev-parse --show-toplevel`), accepted only when it holds `skills/`, `platforms/claude/` and `scripts/validate-config.py`. Otherwise stop before running any script or writing any file, and report that triage needs a suite checkout: run it from inside a clone of agent-suite.
 
 ## Read
 
