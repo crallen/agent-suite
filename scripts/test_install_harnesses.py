@@ -131,10 +131,10 @@ class ClaudeLayoutTest(Sandbox):
     def test_runtime_and_unknown_children_of_the_canonical_tree_are_excluded(self):
         write(self.suite / "skills/synced/gamma/SKILL.md")
         write(self.suite / "skills/.trash/old/SKILL.md")
-        (self.suite / "skills/drafts").mkdir()
+        (self.suite / "skills/.trash/empty").mkdir()
         write(self.suite / "skills/README.txt")
         names = {e.destination.name for e in self.describe("claude").entries}
-        self.assertEqual(names & {"synced", ".trash", "drafts", "README.txt", "gamma"}, set())
+        self.assertEqual(names & {"synced", ".trash", "README.txt", "gamma"}, set())
 
     def test_runtime_skill_children_are_preserved_names(self):
         layout = self.describe("claude")
@@ -252,6 +252,10 @@ class IncompleteInventoryTest(Sandbox):
         (self.suite / "skills").rename(self.suite / "moved")
         self.assertRaisesInventory("claude")
         self.assertRaisesInventory("codex")
+
+    def test_canonical_skill_directory_without_skill_md(self):
+        (self.suite / "skills/drafts").mkdir()
+        self.assertRaisesInventory("claude")
 
     def test_canonical_tree_with_no_skills(self):
         for name in ("alpha", "beta"):

@@ -191,6 +191,8 @@ def plan(paths: Paths, manifest: Manifest, request: Request,
         elif harness in uninstall:
             records[harness] = None
             planner.uninstall(harness)
+    if current_after is not None:
+        planner.current(tuple(records) or HARNESSES[:1])
 
     return Plan(
         harnesses=tuple(records),
@@ -279,6 +281,14 @@ class _Planner:
             self._conflict(UNSAFE_PATH, harness, active, f"activation path holds a {observed.kind}, not a link")
         for owned in self._owned_by(harness):
             self._stale(owned, reason="harness uninstalled")
+
+    def current(self, harnesses: Sequence[str]) -> None:
+        """`current` is replaced only while it is a link or absent; anything else is never touched."""
+        observed = _observe(self.paths.current)
+        if observed.kind not in ("missing", "link"):
+            for harness in harnesses:
+                self._conflict(UNSAFE_PATH, harness, self.paths.current,
+                               f"the stable content link holds a {observed.kind}, not a link")
 
     # ------------------------------------------------------------- entries
 

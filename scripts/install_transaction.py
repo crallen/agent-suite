@@ -50,16 +50,19 @@ from typing import Any
 import install_plan as ip
 from install_state import (
     DIRECTORY,
+    HARNESSES,
     DIRECTORY_LINK,
     FILE_LINK,
     Activation,
     Manifest,
     Paths,
     StateError,
+    UnsafePathError,
     VersionRecord,
     atomic_write_json,
     empty_manifest,
     manifest_from_json,
+    make_directories,
     manifest_to_json,
     operation_lock,
     read_manifest,
@@ -237,7 +240,11 @@ class Session:
                 self.manifest = after
                 return after
             raise TransactionAborted(f"transaction failed and was restored: {error}") from error
-        journal.remove()
+        try:
+            journal.remove()
+        except OSError as error:
+            raise RecoveryError(f"the transaction committed, but its journal cannot be removed ({error.strerror}); "
+                                "the next repair or install removes it", self.paths.journal) from None
         _checkpoint("commit:after-journal")
         self.manifest = after
         return after
@@ -266,7 +273,7 @@ class Session:
     def _mutate(self, journal: _Journal, index: int, step: _Step) -> None:
         path = step.path
         if step.kind in ("current", ip.SET_ACTIVATION):
-            path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)  # installer storage
+            _make_directories(self.paths, path.parent)  # installer storage
         if not _safe_ancestors(self.paths, path):
             raise _Mismatch(f"{path}: an ancestor is no longer a real directory")
         if _state(path) != step.observed:
@@ -281,7 +288,7 @@ class Session:
 
         if step.backup:
             backup = Path(before["backup"])
-            backup.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            _make_directories(self.paths, backup.parent)
             os.rename(path, backup)
             _checkpoint(f"apply:{index}:moved-aside")
         _reach(path, step.after, journal.transaction)
@@ -329,7 +336,7 @@ def _recover_journal(journal: _Journal) -> str:
     paths = journal.paths
     recorded = _manifest_json(paths)
     if journal.phase == COMMITTING and recorded == journal.manifest_after:
-        journal.remove()
+        _remove_journal(journal)
         return "committed"
     if recorded != journal.manifest_before:
         raise RecoveryError("the manifest changed since the transaction began", paths.journal,
@@ -342,14 +349,25 @@ def _recover_journal(journal: _Journal) -> str:
         except OSError as error:
             restored, conflicts = False, [*conflicts, f"{record.path}: {error.strerror}"]
             continue
+        except ValueError as error:  # a state the transaction can never produce
+            restored, conflicts = False, [*conflicts, f"{record.path}: {error}"]
+            continue
         if not restored:
             conflicts.append(record.path)
         _checkpoint(f"recover:{index}:after")
     if conflicts:
         raise RecoveryError("recovery cannot safely restore these paths", paths.journal, conflicts)
-    journal.remove()
+    _remove_journal(journal)
     _checkpoint("recover:after-journal")
     return "restored"
+
+
+def _remove_journal(journal: _Journal) -> None:
+    try:
+        journal.remove()
+    except OSError as error:
+        raise RecoveryError(f"recovery finished, but the journal cannot be removed ({error.strerror})",
+                            journal.paths.journal) from None
 
 
 # ---------------------------------------------------------------- journal
@@ -466,6 +484,7 @@ class _Journal:
                 if kind not in _RECORD_TYPES:
                     raise _Malformed(f"record type {kind!r} is unknown to this installer")
                 records.append(_RECORD_TYPES[kind](record, transaction))
+            _check_records(paths, transaction, records, data["manifest_before"], data["manifest_after"])
             return cls(paths, transaction, Writer(writer["revision"], writer["tree_digest"]),
                        data["phase"], data["manifest_before"], data["manifest_after"], records)
         except (OSError, UnicodeDecodeError, json.JSONDecodeError, _Malformed, StateError, ValueError) as error:
@@ -479,6 +498,31 @@ class _Malformed(Exception):
 def _fields(value: object, expected: set[str], where: str) -> None:
     if not isinstance(value, dict) or value.keys() != expected:
         raise _Malformed(f"{where} must be an object with {', '.join(sorted(expected))}")
+
+
+def _check_records(paths: Paths, transaction: str, records: Sequence[_PathRecord],
+                   before: dict[str, Any] | None, after: dict[str, Any]) -> None:
+    """Accept only records a transaction could have written, so a tampered journal cannot steer recovery.
+
+    A record names `current`, an activation link, or a destination either
+    manifest owns; its intended state is one `apply` produces; a moved-aside
+    entry's backup is this transaction's own, numbered by the record.
+    """
+    managed = {str(paths.current), *(str(paths.active_link(h)) for h in HARNESSES)}
+    for data in (before, after):
+        if data is not None:
+            managed.update(e.destination for e in manifest_from_json(data, paths.journal).entries)
+    for index, record in enumerate(records):
+        if record.path not in managed:
+            raise _Malformed(f"record {index} names {record.path}, which the transaction does not manage")
+        if record.after["kind"] not in ("link", "directory", "missing"):
+            raise _Malformed(f"record {index} intends a {record.after['kind']}, which no transaction produces")
+        backup = record.before.get("backup")
+        expected = str(paths.backups / transaction / f"{index:04d}-{Path(record.path).name}")
+        if backup is not None and backup != expected:
+            raise _Malformed(f"record {index} keeps its backup at {backup}, not {expected}")
+        if record.before["kind"] == "file" and backup is None:
+            raise _Malformed(f"record {index} replaced a file without moving it aside")
 
 
 def _path_state(value: object, backup: bool = False) -> dict[str, Any]:
@@ -575,6 +619,13 @@ def _discard_staged(path: Path, transaction: str) -> None:
     staged = _staged(path, transaction)
     if os.path.islink(staged):
         os.unlink(staged)
+
+
+def _make_directories(paths: Paths, directory: Path) -> None:
+    try:
+        make_directories(paths, directory)
+    except UnsafePathError as error:
+        raise _Mismatch(str(error)) from None
 
 
 def _safe_ancestors(paths: Paths, path: Path) -> bool:
