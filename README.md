@@ -69,9 +69,131 @@ on Claude Code and Antigravity and `$name` on Codex. See
 
 ## Installation
 
-Consumed as a git submodule by the `dotfiles` repo, which symlinks these directories
-into the paths each harness expects and applies them with GNU Stow. Nothing here is
-stowed directly.
+There are two ways to install the suite. A standalone installation, described
+below, needs only this repository. The `dotfiles` repository still consumes the
+suite as a Git submodule and links it into each harness with GNU Stow; machines set
+up that way keep working as before, and nothing here is stowed directly. Use one
+method per machine: the standalone installer does not adopt links that `dotfiles`
+created, so it reports them as conflicts and changes nothing.
+
+### Prerequisites
+
+- Linux or macOS. No elevated privileges are needed.
+- Git.
+- Python 3.12 or newer as `python3`. An older interpreter gets setup instructions
+  and exit code 2.
+
+The installer uses the Python standard library only. It needs neither Stow, Make
+nor `uv`, and none of the harness CLIs have to be installed.
+
+### Install
+
+```sh
+git clone https://github.com/crallen/agent-suite.git
+cd agent-suite
+python3 scripts/install.py install
+```
+
+This installs the checkout's committed `HEAD` for Claude Code, Codex and
+Antigravity. Uncommitted changes are never installed. Add `--harness claude`,
+`--harness codex` or `--harness antigravity`, repeatable, to install only some,
+`--revision <commit, branch or tag>` to install another commit of the checkout, and
+`--dry-run` to see the plan without changing anything.
+
+The installer exports the runtime files of that commit (skills, platform views,
+and the installer itself) into `~/.local/share/agent-suite/versions/<sha>`,
+verifies them against Git's object IDs and makes them read-only. It then links
+each harness to that version and puts a launcher at `~/.local/bin/agent-suite`.
+After that the clone is no longer needed; the launcher runs the installed copy.
+Add `~/.local/bin` to `PATH`, or call the launcher by its full path.
+
+`XDG_DATA_HOME` and `XDG_STATE_HOME` move the version store and the state directory
+when set to absolute paths.
+
+### What the installer owns
+
+| Harness | Entries the installer manages |
+|---|---|
+| Claude Code | `~/.claude/CLAUDE.md`, one link per suite agent in `~/.claude/agents` and per skill in `~/.claude/skills`, and `~/.claude/settings.json` when none exists yet |
+| Codex | `~/.codex/AGENTS.md` and one link per Codex skill in `~/.codex/skills` |
+| Antigravity | `AGENTS.md`, `skills`, `hooks` and `hooks.json` in `~/.gemini/config` |
+
+The skill and agent directories themselves stay real directories, so personal
+skills, Codex's `.system` skills, Claude's own `synced/` and `.trash/` entries,
+and any other file beside the suite's links are left alone. The installer records
+every link it created in an ownership manifest under
+`~/.local/state/agent-suite` and removes only links it can verify as its own.
+A real file, or a link it did not create, at a path the suite needs is a
+conflict: the installer lists every conflict, writes nothing to the harness
+directories, and exits 1. Move the file aside and run the command again.
+
+### Check, status and repair
+
+```sh
+agent-suite status       # each harness's mode, revision and health, and any pending recovery
+agent-suite check        # verify every managed entry; exit 1 on any drift
+agent-suite repair       # restore missing or wrong suite links from the installed version
+```
+
+`status` and `check` write nothing and need no network. Each command accepts
+`--harness` to narrow it and `--json` for machine-readable output; `repair`
+also accepts `--dry-run`. To install a newer commit, pull in your clone and run
+`python3 scripts/install.py install` again; a healthy installation of the same
+commit is left unchanged.
+
+| Exit code | Meaning |
+|---|---|
+| 0 | Success, or a healthy installation |
+| 1 | Drift, a validation failure or an ownership conflict |
+| 2 | Invalid arguments or configuration, or a missing prerequisite |
+| 3 | The operation failed and the previous state was restored |
+| 4 | Recovery needs manual intervention |
+
+### Recovery
+
+Every change runs as a transaction. The installer takes a lock, writes a journal to
+`~/.local/state/agent-suite/journal.json` before touching anything, and keeps
+backups of replaced entries under `backups/` in the same directory. If a step fails,
+it restores the previous links and exits 3. If the process is interrupted, `status`
+and `check` report the unfinished transaction, and the next `install` or `repair`
+recovers it before doing anything else. When recovery finds a path changed by
+something other than the installer, it leaves that path alone, keeps the journal,
+names the affected paths and exits 4; resolve those paths by hand, then run
+`agent-suite repair`.
+
+If the launcher is missing or broken, run `python3 scripts/install.py install` from
+a clone again.
+
+### Removal
+
+```sh
+agent-suite uninstall --harness codex
+```
+
+This removes the suite's verified links for the named harnesses (repeat `--harness`
+for several) and keeps personal content, including `~/.claude/settings.json`. It
+leaves the launcher and installed versions in place. After every harness is
+uninstalled, remove those too; the version directories are read-only, so make them
+writable first:
+
+```sh
+chmod -R u+w ~/.local/share/agent-suite
+rm -rf ~/.local/share/agent-suite ~/.local/state/agent-suite ~/.local/bin/agent-suite
+```
+
+### Developer hooks
+
+A clone runs the suite's validator before each commit touching `skills/`,
+`platforms/` or `scripts/` once Git uses its hooks directory. `dotfiles` sets this
+for its submodule; in a standalone clone, set it yourself:
+
+```sh
+git config core.hooksPath .githooks
+```
+
+The hook runs `scripts/validate-config.py`, which needs
+[`uv`](https://docs.astral.sh/uv/). Any hook already installed in the clone's
+`.git/hooks/pre-commit` still runs first.
 
 ### Claude Code settings
 
@@ -85,8 +207,13 @@ marketplaces a machine enables is a property of that machine, and a work laptop
 should be able to register a private marketplace without that path landing in a
 public repo. `dotfiles` gitignores it.
 
-`dotfiles` seeds it on `make install`, copying the example into the Stow package
-when no settings file is there yet:
+The standalone installer seeds `~/.claude/settings.json` from the example when the
+file does not exist, and never changes an existing one. When an existing file lacks
+the suite's required rules, `install` and `repair` print what is missing and still
+succeed, and `check` exits 1.
+
+On a `dotfiles` machine, `make install` seeds it instead, copying the example into
+the Stow package when no settings file is there yet:
 
 ```sh
 cp agent-suite/platforms/claude/settings.json.example claude/.claude/settings.json
