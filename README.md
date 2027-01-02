@@ -73,8 +73,13 @@ There are two ways to install the suite. A standalone installation, described
 below, needs only this repository. The `dotfiles` repository still consumes the
 suite as a Git submodule and links it into each harness with GNU Stow; machines set
 up that way keep working as before, and nothing here is stowed directly. Use one
-method per machine: the standalone installer does not adopt links that `dotfiles`
-created, so it reports them as conflicts and changes nothing.
+method per machine. On its own the standalone installer reports links that
+`dotfiles` created as conflicts and changes nothing. Given the checkout with
+`--dotfiles-root <path>`, it adopts the links it can prove `dotfiles` created, moves
+Claude settings kept in the Claude package into a private local file with a backup
+under `~/.local/state/agent-suite/backups/`, and stops with manual steps when a
+harness directory is folded into the package or Claude wrote its own entries into the
+old skills or agents directory. `--dry-run` previews the adoption.
 
 ### Prerequisites
 

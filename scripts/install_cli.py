@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """The agent-suite installer commands.
 
-    install.py install [--harness NAME]... [--revision REV] [--lock-file PATH] [--dry-run] [--json]
-    install.py repair [--harness NAME]... [--dry-run] [--json]
+    install.py install [--harness NAME]... [--revision REV] [--lock-file PATH] [--dotfiles-root PATH]
+                       [--dry-run] [--json]
+    install.py repair [--harness NAME]... [--dotfiles-root PATH] [--dry-run] [--json]
     install.py uninstall --harness NAME [--harness NAME]... [--dry-run] [--json]
-    install.py check [--harness NAME]... [--lock-file PATH] [--json]
-    install.py status [--harness NAME]... [--lock-file PATH] [--upstream] [--json]
+    install.py check [--harness NAME]... [--lock-file PATH] [--dotfiles-root PATH] [--json]
+    install.py status [--harness NAME]... [--lock-file PATH] [--dotfiles-root PATH] [--upstream] [--json]
     install.py update [--lock-file PATH] [--dry-run] [--json]
     install.py rollback [--revision SHA] [--lock-file PATH] [--dry-run] [--json]
     install.py versions [--lock-file PATH] [--upstream] [--json]
@@ -55,6 +56,21 @@ command still succeeds. `check` reports the same gap and exits 1. Output
 names paths and the suite's own requirements, never a settings file's
 contents.
 
+Legacy migration. `--dotfiles-root` names the dotfiles checkout whose Stow
+packages once linked the suite into each harness; it is the only evidence
+`install_migration` accepts. With it, install and repair adopt every legacy
+link whose chain it proves, remove proven stale Codex links, and move Claude
+settings the package held into a private local file, keeping a private backup
+under `$XDG_STATE_HOME/agent-suite/backups/<transaction>/` that pruning never
+touches. The adoptions are listed in the normal output, and `--dry-run`
+previews them. A folded harness root, or a Claude skills or agents link that
+reaches personal or unverifiable children, stops the whole selected plan
+before any harness changes and prints the manual steps; so does an unproven
+stale link into the dotfiles root, which is left in place. Dangling legacy
+links of unselected harnesses are reported, never adopted. `check` and
+`status` report the same findings and change nothing. Without the option, a
+legacy link is an ordinary conflict.
+
 Standard library only, Python 3.12+.
 """
 
@@ -72,11 +88,12 @@ from pathlib import Path
 from typing import Any, NoReturn, TextIO
 
 import install_lock
+import install_migration as im
 import install_plan as ip
 import install_settings
 import install_state
 import install_transaction as it
-from install_harnesses import SettingsRequirements
+from install_harnesses import InventoryError, SettingsRequirements, describe
 from install_state import HARNESSES, Manifest, Paths, VersionRecord
 
 EXIT_OK = 0
@@ -94,6 +111,7 @@ DRIFT = "drift"                            # any other repairable difference
 OWNERSHIP_CONFLICT = "ownership-conflict"  # something not the suite's at a path it needs
 BROKEN_OVERRIDE = "broken-override"        # a development checkout that is missing or invalid
 INCOMPLETE_TRANSACTION = "incomplete-transaction"
+LEGACY_DANGLING = "legacy-dangling"        # a dangling legacy link of an unselected harness, never adopted
 
 
 @dataclasses.dataclass(frozen=True)
@@ -157,6 +175,7 @@ class Outcome:
     issues: list[dict[str, Any]] = dataclasses.field(default_factory=list)
     messages: list[str] = dataclasses.field(default_factory=list)
     errors: list[str] = dataclasses.field(default_factory=list)
+    migration: dict[str, Any] | None = None  # legacy recognition, with --dotfiles-root
     # Set when another installer ran the operation and already reported it.
     delegated: bool = False
 
@@ -191,6 +210,7 @@ class Outcome:
             "issues": self.issues,
             "messages": self.messages,
             "errors": self.errors,
+            "migration": self.migration,
         }
 
     def text(self) -> list[str]:
@@ -222,6 +242,8 @@ class Outcome:
         for conflict in self.conflicts:
             lines.append(f"conflict {conflict['kind']} {conflict['harness']} {conflict['path'] or '-'}: "
                          f"{conflict['detail']}")
+        for line in _migration_text(self.migration):
+            lines.append(line)
         for report in self.settings:
             if report["seeded"]:
                 lines.append(f"seeded {report['path']} from the suite defaults")
@@ -311,21 +333,24 @@ def _parser() -> argparse.ArgumentParser:
     planned.add_argument("--dry-run", action="store_true", help="plan and report without writing anything")
     pinned = argparse.ArgumentParser(add_help=False)
     pinned.add_argument("--lock-file", metavar="PATH", help="the pin file to verify against or update")
+    legacy = argparse.ArgumentParser(add_help=False)
+    legacy.add_argument("--dotfiles-root", metavar="PATH",
+                        help="the dotfiles checkout whose legacy links to adopt or report")
     upstream = argparse.ArgumentParser(add_help=False)
     upstream.add_argument("--upstream", action="store_true",
                           help="also fetch the upstream default branch and report it")
 
     parser = _Parser(prog="agent-suite", description="Install and verify the agent suite.")
     commands = parser.add_subparsers(dest="command", required=True, parser_class=_Parser)
-    install = commands.add_parser("install", parents=[mutating, pinned],
+    install = commands.add_parser("install", parents=[mutating, pinned, legacy],
                                   help="install selected harnesses (default: all)")
     install.add_argument("--revision", metavar="REV", help="install this commit, branch or tag")
-    commands.add_parser("repair", parents=[mutating],
+    commands.add_parser("repair", parents=[mutating, legacy],
                         help="reconcile installed harnesses against their active source")
     commands.add_parser("uninstall", parents=[mutating],
                         help="remove verified suite entries of the selected harnesses")
-    commands.add_parser("check", parents=[common, pinned], help="verify installed harnesses without repairing")
-    commands.add_parser("status", parents=[common, pinned, upstream],
+    commands.add_parser("check", parents=[common, pinned, legacy], help="verify installed harnesses without repairing")
+    commands.add_parser("status", parents=[common, pinned, upstream, legacy],
                         help="report modes, revisions, health and recovery")
     commands.add_parser("update", parents=[planned, pinned],
                         help="activate the upstream default branch and move the pin to it")
@@ -401,7 +426,8 @@ def _install_exact(outcome: Outcome, args: argparse.Namespace, ctx: Context) -> 
     if not args.dry_run and ctx.writer is not None:
         choice = install_launcher.choose_installer(ctx.paths, version.path, install_launcher.own_meta())
         if choice.installer == install_launcher.TARGET and version.sha != ctx.writer.revision:
-            argv = ["install", *(f"--harness={h}" for h in args.harness)]
+            argv = ["install", *(f"--harness={h}" for h in args.harness),
+                    *([f"--dotfiles-root={args.dotfiles_root}"] if args.dotfiles_root else [])]
             _hand_off(outcome, args, ctx, version, argv)
             return
         outcome.messages.append(choice.reason)
@@ -450,10 +476,13 @@ def _check(outcome: Outcome, args: argparse.Namespace, ctx: Context) -> None:
     manifest = _read_manifest(paths)
     _report_pending(outcome, paths)
     selected = tuple(args.harness) or tuple(h for h in HARNESSES if h in manifest.harnesses)
+    found = _recognize(paths, manifest, selected or HARNESSES, _dotfiles(args), manifest.current)
     if not selected:
         outcome.fail(EXIT_DRIFT, "no harness is installed")
         return
-    _report_state(outcome, paths, manifest, selected, ctx.writer, _read_pin(args, required=True))
+    _report_state(outcome, paths, manifest, selected, ctx.writer, _read_pin(args, required=True), found)
+    if found is not None and found.blocked:
+        outcome.fail(EXIT_DRIFT, f"legacy migration is blocked by {len(found.blockers)} findings")
     for harness in selected:
         if outcome.health[harness]["healthy"] is None:
             outcome.fail(EXIT_DRIFT, f"{harness} is not installed")
@@ -468,8 +497,9 @@ def _check(outcome: Outcome, args: argparse.Namespace, ctx: Context) -> None:
 def _status(outcome: Outcome, args: argparse.Namespace, ctx: Context) -> None:
     manifest = _read_manifest(ctx.paths)
     _report_pending(outcome, ctx.paths)
-    _report_state(outcome, ctx.paths, manifest, tuple(args.harness) or HARNESSES, ctx.writer,
-                  _read_pin(args, required=False))
+    selected = tuple(args.harness) or HARNESSES
+    found = _recognize(ctx.paths, manifest, selected, _dotfiles(args), manifest.current)
+    _report_state(outcome, ctx.paths, manifest, selected, ctx.writer, _read_pin(args, required=False), found)
     if args.upstream:
         _report_upstream(outcome, ctx, manifest)
 
@@ -867,16 +897,17 @@ def _mutate(outcome: Outcome, args: argparse.Namespace, paths: Paths, writer: it
             request: Callable[[Manifest], ip.Request], *, new_versions: Mapping[str, VersionRecord],
             seed: bool) -> None:
     """Plan and apply `request(manifest)`, with the manifest read after any recovery."""
+    dotfiles = _dotfiles(args)
     if args.dry_run or writer is None:  # no recovery will run, so judge the recorded state
         unrecovered = request(_read_manifest(paths))
         if args.dry_run:
-            _dry_run(outcome, paths, unrecovered, seed)
+            _dry_run(outcome, paths, unrecovered, seed, dotfiles)
             return
         raise _Stop(EXIT_USAGE, "the installer identity is unknown, so no transaction can be journaled; "
                                 "run the installer through its bootstrap")
     try:
         with it.session(paths, writer) as tx:
-            _transact(outcome, paths, tx, request(tx.manifest), new_versions, seed)
+            _transact(outcome, paths, tx, request(tx.manifest), new_versions, seed, dotfiles)
     except install_state.LockHeldError as error:
         raise _Stop(EXIT_USAGE, str(error)) from None
     except install_state.StateError as error:
@@ -885,16 +916,25 @@ def _mutate(outcome: Outcome, args: argparse.Namespace, paths: Paths, writer: it
         raise _Stop(EXIT_MANUAL, str(error)) from None
 
 
-def _dry_run(outcome: Outcome, paths: Paths, request: ip.Request, seed: bool) -> None:
+def _dry_run(outcome: Outcome, paths: Paths, request: ip.Request, seed: bool, dotfiles: Path | None) -> None:
     manifest = _read_manifest(paths)
     _report_pending(outcome, paths)
-    plan = _plan(paths, manifest, request)
+    plan, found = _legacy_plan(paths, manifest, request, dotfiles)
+    if found is not None:
+        _report_migration(outcome, found)
+        if found.blocked:
+            _block(outcome, plan, found, written=False)
+            return
     outcome.record_plan(plan)
+    migrating = found.settings if found is not None and seed else None
     if seed:
         for harness, requirements in sorted(plan.settings.items()):
             report = install_settings.check_settings(requirements)
             entry = _settings_json(harness, report)
-            if report.state == install_settings.ABSENT:
+            if migrating is not None and requirements.destination == migrating.destination:
+                entry["remediation"] = [f"{report.destination}: would become a private local copy of "
+                                        f"{migrating.package}, backed up under {paths.backups}"]
+            elif report.state == install_settings.ABSENT:
                 entry["remediation"] = [f"{report.destination}: would be seeded from the suite defaults"]
             outcome.settings.append(entry)
     if plan.blocked:
@@ -905,12 +945,29 @@ def _dry_run(outcome: Outcome, paths: Paths, request: ip.Request, seed: bool) ->
 
 
 def _transact(outcome: Outcome, paths: Paths, tx: it.Session, request: ip.Request,
-              new_versions: Mapping[str, VersionRecord], seed: bool) -> None:
-    first = _plan(paths, tx.manifest, request)
+              new_versions: Mapping[str, VersionRecord], seed: bool, dotfiles: Path | None) -> None:
+    first, found = _legacy_plan(paths, tx.manifest, request, dotfiles)
+    if found is not None:
+        _report_migration(outcome, found)
+        if found.blocked:  # stop the whole selected plan before any harness changes
+            _block(outcome, first, found, written=True)
+            return
     outcome.record_plan(first)
     if first.blocked:
         outcome.fail(EXIT_DRIFT, f"blocked by {len(first.conflicts)} conflicts; nothing was written")
         return
+
+    # Legacy package settings become a local file inside the transaction;
+    # they are never seeded over.
+    migration = None
+    if seed and found is not None and found.settings is not None and im.CLAUDE in first.settings:
+        legacy = found.settings
+        try:
+            migration = install_settings.Migration.observe(legacy.destination, legacy.package,
+                                                           legacy.prior, legacy.link_text)
+        except install_settings.SettingsError as error:
+            outcome.fail(EXIT_DRIFT, f"{error}; nothing was written")
+            return
 
     # Settings are seeded before the final plan, so a seed that creates
     # ~/.claude does not invalidate a planned directory creation; the
@@ -919,18 +976,30 @@ def _transact(outcome: Outcome, paths: Paths, tx: it.Session, request: ip.Reques
     try:
         if seed:
             for harness, requirements in sorted(first.settings.items()):
-                _seed(harness, requirements, seeds)
-        plan = _plan(paths, tx.manifest, request) if seeds else first
+                if migration is None or requirements.destination != migration.destination:
+                    _seed(harness, requirements, seeds)
+        plan = _plan(paths, tx.manifest, request, found) if seeds else first
         outcome.record_plan(plan)
         if plan.blocked:
             _unseed(seeds)
             outcome.fail(EXIT_DRIFT, f"blocked by {len(plan.conflicts)} conflicts; nothing was written")
             return
-        tx.apply(plan, new_versions=new_versions, verifiers=[s.verify for s in seeds])
+        tx.apply(plan, new_versions=new_versions, verifiers=[s.verify for s in seeds], settings=migration)
     except (it.TransactionAborted, install_settings.SettingsError) as error:
         _unseed(seeds)
         outcome.fail(EXIT_RESTORED, f"{error}; the previous state was restored")
         return
+
+    if migration is not None and tx.transaction is not None:
+        backup = migration.backup(paths.backups, tx.transaction)
+        outcome.messages.append(f"settings: {migration.destination} is now a private local copy of "
+                                f"{migration.package}, which was removed; its backup is {backup}, "
+                                "kept until you delete it")
+        if outcome.migration is not None:
+            outcome.migration["settings_backup"] = str(backup)
+    adopted = [a for a in plan.changes if a.kind in (ip.ADOPT, ip.ADOPT_DIRECTORY)]
+    if adopted:
+        outcome.messages.append(f"adopted {len(adopted)} legacy entries verified through {dotfiles}")
 
     seeded = {s.harness for s in seeds}
     for harness, requirements in sorted(plan.settings.items()):
@@ -997,9 +1066,15 @@ def _unseed(seeds: Sequence[_Seed]) -> None:
 
 
 def _report_state(outcome: Outcome, paths: Paths, manifest: Manifest, selected: Sequence[str],
-                  writer: it.Writer | None, pin: install_lock.Pin | None = None) -> None:
+                  writer: it.Writer | None, pin: install_lock.Pin | None = None,
+                  found: im.Recognition | None = None) -> None:
     """Fill revisions, per-harness health, settings and issues for `selected`, reading only."""
     import install_dev
+
+    if found is not None:
+        _report_migration(outcome, found)
+        if found.blocked:
+            found = None  # nothing is vouched for; plan as without legacy evidence
 
     actual = _current_revision(paths)
     outcome.harnesses = list(selected)
@@ -1017,7 +1092,7 @@ def _report_state(outcome: Outcome, paths: Paths, manifest: Manifest, selected: 
     if pin is not None and pin.revision != manifest.current:
         outcome.issue(PIN_DRIFT, f"the pin names {pin.revision}, but {manifest.current or 'nothing'} is installed")
     installed = tuple(h for h in selected if h in manifest.harnesses)
-    plan = _plan(paths, manifest, ip.Request(install=installed)) if installed else None
+    plan = _plan(paths, manifest, ip.Request(install=installed), found) if installed else None
     current_problem = None
     if manifest.current is not None and actual != manifest.current:
         current_problem = f"{paths.current}: does not link to version {manifest.current}"
@@ -1137,11 +1212,111 @@ def _state_help(error: Exception) -> str:
     return f"{error}; nothing was changed. Restore the file from a backup or remove the installation state by hand"
 
 
-def _plan(paths: Paths, manifest: Manifest, request: ip.Request) -> ip.Plan:
+def _plan(paths: Paths, manifest: Manifest, request: ip.Request, found: im.Recognition | None = None) -> ip.Plan:
     try:
-        return ip.plan(paths, manifest, request)
+        if found is None:
+            return ip.plan(paths, manifest, request)
+        return ip.plan(paths, manifest, request, recognizers=(found.recognizer,),
+                       directory_recognizers=(found.directory_recognizer,), stale_links=found.stale_links)
     except ValueError as error:
         raise _Stop(EXIT_USAGE, str(error)) from None
+
+
+# ---------------------------------------------------------------- legacy migration
+
+
+def _dotfiles(args: argparse.Namespace) -> Path | None:
+    value = getattr(args, "dotfiles_root", None)
+    return Path(os.path.abspath(value)) if value else None
+
+
+def _legacy_plan(paths: Paths, manifest: Manifest, request: ip.Request,
+                 dotfiles: Path | None) -> tuple[ip.Plan, im.Recognition | None]:
+    """Plan `request`, adopting what legacy recognition under `dotfiles` proves.
+
+    A blocked recognition returns the plan without legacy evidence; the
+    caller must stop before applying anything.
+    """
+    base = _plan(paths, manifest, request)
+    if dotfiles is None:
+        return base, None
+    selected = [h for h, record in base.harness_records.items() if record is not None]
+    found = _recognize(paths, manifest, selected, dotfiles, base.current_after)
+    assert found is not None
+    if found.blocked:
+        return base, found
+    return _plan(paths, manifest, request, found), found
+
+
+def _recognize(paths: Paths, manifest: Manifest, selected: Sequence[str], dotfiles: Path | None,
+               revision: str | None) -> im.Recognition | None:
+    if dotfiles is None:
+        return None
+    try:
+        return im.recognize(paths.home, dotfiles, selected=selected, manifest=manifest,
+                            membership=_membership(paths, manifest, selected, revision))
+    except im.MigrationError as error:
+        raise _Stop(EXIT_USAGE, str(error)) from None
+
+
+def _membership(paths: Paths, manifest: Manifest, harnesses: Sequence[str],
+                revision: str | None) -> dict[str, set[Path]]:
+    """Each harness's desired destinations; a harness whose source has no inventory has none, so nothing is stale."""
+    members = {}
+    for harness in harnesses:
+        record = manifest.harnesses.get(harness)
+        if record is not None and record.mode == "development" and record.source:
+            root = Path(record.source)
+        elif revision is not None:
+            root = paths.version(revision)
+        else:
+            continue
+        try:
+            layout = describe(harness, suite_root=root, active_root=paths.active_link(harness), home=paths.home)
+        except InventoryError:
+            continue
+        members[harness] = {entry.destination for entry in layout.entries}
+    return members
+
+
+def _report_migration(outcome: Outcome, found: im.Recognition) -> None:
+    """Record what legacy recognition found: blockers, dangling links left alone, and settings to migrate."""
+    outcome.migration = {
+        "dotfiles": str(found.dotfiles),
+        "blocked": found.blocked,
+        "blockers": [b.to_json() for b in found.blockers],
+        "states": {h: r.state for h, r in found.harnesses.items() if r.selected},
+        "unselected_dangling": [{"harness": l.harness, "path": str(l.destination)}
+                                for l in found.unselected_dangling],
+        "settings": None if found.settings is None else found.settings.to_json(),
+        "settings_backup": None,
+    }
+    for link in found.unselected_dangling:
+        outcome.issue(LEGACY_DANGLING, f"{link.destination}: dangling legacy link of {link.harness}, which "
+                                       "is not selected; left unchanged", link.harness)
+
+
+def _block(outcome: Outcome, plan: ip.Plan, found: im.Recognition, *, written: bool) -> None:
+    outcome.harnesses = list(plan.harnesses)
+    outcome.revision.update({"current_before": plan.current_before, "current_after": plan.current_after})
+    outcome.actions = []
+    outcome.conflicts = [b.to_json() for b in found.blockers]
+    suffix = "; nothing was written" if written else ""
+    outcome.fail(EXIT_DRIFT, f"legacy migration is blocked by {len(found.blockers)} findings in the selected "
+                             f"harnesses; no harness was changed{suffix}")
+
+
+def _migration_text(migration: dict[str, Any] | None) -> list[str]:
+    if migration is None:
+        return []
+    lines = []
+    for blocker in migration["blockers"]:
+        lines.append(f"to resolve {blocker['path']}: {blocker['instructions']}")
+    settings = migration["settings"]
+    if settings is not None and not migration["blocked"] and migration["settings_backup"] is None:
+        lines.append(f"migrate-settings claude {settings['destination']} (a private local copy of "
+                     f"{settings['package']}, which is then removed after a private backup)")
+    return lines
 
 
 def _new_versions(manifest: Manifest, version: MaterializedVersion) -> dict[str, VersionRecord]:

@@ -25,6 +25,10 @@ legacy `~/.claude/skills` package link; the plan then replaces it with a real
 directory and treats everything below as missing. Without one, that link is a
 redirected ancestor and nothing below it is inspected.
 
+`stale_links` names links outside the desired layout that legacy recognition
+judged: a proven one is removed like a managed link no longer desired, and
+an unproven one is a `LEGACY_LINK` conflict, left where it is.
+
 Standard library only, Python 3.12+.
 """
 
@@ -67,6 +71,7 @@ UNKNOWN_LINK = "unknown-link"
 REDIRECTED_LINK = "redirected-link"      # a managed link someone pointed elsewhere
 REAL_ENTRY = "real-entry"                # a real file or directory at a required path
 UNREADABLE = "unreadable"
+LEGACY_LINK = "legacy-link"              # a stale link claiming legacy ownership it cannot prove
 
 ObservedKind = Literal["missing", "link", "directory", "file", "other", "unreadable"]
 
@@ -99,6 +104,17 @@ Recognizer = Callable[[DesiredEntry, Observed], Adoptable | None]
 # Consulted with (harness, directory, observed) when a directory the layout
 # requires to be real is an unowned link. Return Adoptable to replace the link.
 DirectoryRecognizer = Callable[[str, Path, Observed], Adoptable | None]
+
+
+@dataclass(frozen=True)
+class StaleLink:
+    """A link outside the desired layout, and whether legacy recognition proved it the suite's."""
+
+    harness: str
+    path: Path
+    link_text: str
+    proven: bool
+    evidence: str
 
 
 @dataclass(frozen=True)
@@ -191,7 +207,8 @@ class Plan:
 
 def plan(paths: Paths, manifest: Manifest, request: Request,
          recognizers: Sequence[Recognizer] = (),
-         directory_recognizers: Sequence[DirectoryRecognizer] = ()) -> Plan:
+         directory_recognizers: Sequence[DirectoryRecognizer] = (),
+         stale_links: Sequence[StaleLink] = ()) -> Plan:
     """Plan `request` against `manifest` and the filesystem under `paths`. Never mutates."""
     install, uninstall = _validate(request)
     current_after = request.revision or manifest.current
@@ -206,6 +223,9 @@ def plan(paths: Paths, manifest: Manifest, request: Request,
         elif harness in uninstall:
             records[harness] = None
             planner.uninstall(harness)
+    for stale in stale_links:
+        if records.get(stale.harness) is not None:
+            planner.legacy(stale)
 
     return Plan(
         harnesses=tuple(records),
@@ -307,6 +327,23 @@ class _Planner:
             self._conflict(UNSAFE_PATH, harness, active, f"activation path holds a {observed.kind}, not a link")
         for owned in self._owned_by(harness):
             self._stale(owned, reason="harness uninstalled")
+
+    def legacy(self, stale: StaleLink) -> None:
+        """Remove a proven stale legacy link; report an unproven one and leave it."""
+        harness, path = stale.harness, stale.path
+        if path in self.owned or any(a.path == path for a in self.actions):
+            return  # managed or desired: planned already
+        parent = self._directory_status(harness, path.parent)
+        if parent == "blocked":
+            return
+        observed = _observe(path)
+        if not stale.proven:
+            self._conflict(LEGACY_LINK, harness, path, f"left in place: {stale.evidence}")
+        elif observed.kind != "link" or observed.link_text != stale.link_text:
+            self._conflict(LEGACY_LINK, harness, path, "changed since legacy recognition; left in place")
+        else:
+            self._act(REMOVE_LINK, harness, path, observed, entry_type=None,
+                      link_target=stale.link_text, reason=f"stale legacy link: {stale.evidence}")
 
     # ------------------------------------------------------------- entries
 
