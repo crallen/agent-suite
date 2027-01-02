@@ -81,7 +81,9 @@ under `~/.local/state/agent-suite/backups/`, and stops with manual steps when a
 harness directory is folded into the package or Claude wrote its own entries into the
 old skills or agents directory. When `~/.claude/settings.json` is absent and the
 package copy lacks the suite's required deny rules or hooks, it stops and names them
-instead of installing a less protected file. `--dry-run` previews the adoption.
+instead of installing a less protected file. It also stops when the package copy is
+a hard link or belongs to another user, since moving it would carry another file's
+contents along. `--dry-run` previews the adoption.
 
 ### Prerequisites
 

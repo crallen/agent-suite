@@ -1056,7 +1056,8 @@ def _dry_run(outcome: Outcome, paths: Paths, request: ip.Request, seed: bool, do
             if migrating is not None and requirements.destination == migrating.destination:
                 entry["remediation"] = [f"{report.destination}: would become a private local copy of "
                                         f"{migrating.package}, backed up under {paths.backups}"]
-                gap = _unprotected_migration(requirements, migrating.package, migrating.prior)
+                gap = (install_settings.package_problem(migrating.package)
+                       or _unprotected_migration(requirements, migrating.package, migrating.prior))
                 if gap is not None:
                     outcome.fail(EXIT_DRIFT, gap)
             elif report.state == install_settings.ABSENT:
@@ -1087,7 +1088,9 @@ def _transact(outcome: Outcome, paths: Paths, tx: it.Session, request: ip.Reques
     migration = None
     if seed and found is not None and found.settings is not None and im.CLAUDE in first.settings:
         legacy = found.settings
-        gap = _unprotected_migration(first.settings[im.CLAUDE], legacy.package, legacy.prior)
+        problem = install_settings.package_problem(legacy.package)
+        gap = (problem and f"{problem}; nothing was written") or _unprotected_migration(
+            first.settings[im.CLAUDE], legacy.package, legacy.prior)
         if gap is not None:
             outcome.fail(EXIT_DRIFT, gap)
             return

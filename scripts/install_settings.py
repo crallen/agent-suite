@@ -167,7 +167,7 @@ class Migration:
 
     @classmethod
     def observe(cls, destination: Path, package: Path, prior: str, link_text: str | None) -> Migration:
-        status = _regular(package)
+        status = _package_status(package)
         return cls(destination, package, prior, link_text, digest(package),
                    (status.st_dev, status.st_ino), stat.S_IMODE(status.st_mode))
 
@@ -181,7 +181,7 @@ class Migration:
     def package_problem(self) -> str | None:
         """Why the package file is no longer the one planning saw, or None."""
         try:
-            status = _regular(self.package)
+            status = _package_status(self.package)
             same = (status.st_dev, status.st_ino) == self.identity and digest(self.package) == self.digest
         except SettingsError as error:
             return str(error)
@@ -199,6 +199,7 @@ class Migration:
         if (not stat.S_ISREG(status.st_mode) or (status.st_dev, status.st_ino) != self.identity
                 or hashlib.sha256(payload).hexdigest() != self.digest):
             raise SettingsError(f"{self.package}: changed since planning")
+        _check_sole_owner(self.package, status)
         return payload
 
     def live_problem(self) -> str | None:
@@ -459,6 +460,32 @@ def _regular(path: Path) -> os.stat_result:
     if not stat.S_ISREG(status.st_mode):
         raise SettingsError(f"{path}: is not a regular file")
     return status
+
+
+def _package_status(path: Path) -> os.stat_result:
+    """`path`'s status if it is a regular file only the user owns and no other name shares."""
+    status = _regular(path)
+    _check_sole_owner(path, status)
+    return status
+
+
+def _check_sole_owner(path: Path, status: os.stat_result) -> None:
+    # A hard link would copy another file's contents into the local settings
+    # and retire the shared inode into the backups.
+    if status.st_nlink != 1:
+        raise SettingsError(f"{path}: is a hard link shared with {status.st_nlink - 1} other name(s); "
+                            "replace it with a plain copy")
+    if status.st_uid != os.getuid():
+        raise SettingsError(f"{path}: is not owned by the current user")
+
+
+def package_problem(path: Path) -> str | None:
+    """Why the legacy package settings file at `path` cannot be migrated, or None."""
+    try:
+        _package_status(path)
+    except SettingsError as error:
+        return str(error)
+    return None
 
 
 def _private_problem(path: Path, expected: str, *, mode: bool = True) -> str | None:

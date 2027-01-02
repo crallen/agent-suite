@@ -511,6 +511,23 @@ class SettingsMigrationTest(Sandbox):
         self.assertNoPrivateText(out, err)
         self.assertEqual(self.cli("install", "--harness", "claude", "--dry-run")[0], 1)
 
+    def test_a_hard_linked_package_file_is_never_migrated(self):
+        # A package path hard-linked to another file would copy that file's contents into the
+        # local settings and move the shared inode into the backups; refuse it before any write.
+        private = self.home / "elsewhere.json"
+        private.write_bytes(self.package_settings.read_bytes())
+        self.package_settings.unlink()
+        os.link(private, self.package_settings)
+        before = self.world()
+        for argv in (("install", "--harness", "claude", "--dry-run"), ("install", "--harness", "claude")):
+            code, out, err = self.cli(*argv)
+            self.assertEqual(code, 1, err)
+            self.assertIn(str(self.package_settings), err)
+            self.assertIn("hard link", err)
+            self.assertNoPrivateText(out, err)
+        self.assertEqual(self.world(), before)
+        self.assertEqual(os.stat(private).st_nlink, 2)
+
     def test_the_json_report_names_the_backup_and_never_the_contents(self):
         code, out, err = self.cli("install", "--json")
         self.assertEqual(code, 0, err)
